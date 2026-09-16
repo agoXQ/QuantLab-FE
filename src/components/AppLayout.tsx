@@ -17,7 +17,10 @@ import {
   MenuUnfoldOutlined,
 } from '@ant-design/icons';
 import { Outlet, useNavigate, useLocation } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { userApi } from '@/api/user';
 import { useTokenStore } from '@/store/auth';
+import { safeAvatarUrl } from '@/utils/avatar';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -38,6 +41,11 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, userId, logout } = useTokenStore();
+  const { data: currentUser } = useQuery({
+    queryKey: ['user', userId],
+    queryFn: () => userApi.getUser(userId!),
+    enabled: isAuthenticated && !!userId,
+  });
 
   const selectedKey =
     menuItems.find((m) => m.key !== '/' && location.pathname.startsWith(m.key))?.key ??
@@ -142,6 +150,7 @@ export default function AppLayout() {
               >
                 <Avatar
                   size={32}
+                  src={safeAvatarUrl(currentUser?.avatar)}
                   style={{ background: '#1c2330', border: '1px solid #2a313c', cursor: 'pointer' }}
                   icon={<UserOutlined />}
                 />

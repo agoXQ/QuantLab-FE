@@ -25,6 +25,7 @@ import dayjs from 'dayjs';
 import { userApi } from '@/api/user';
 import { useTokenStore } from '@/store/auth';
 import { ApiError } from '@/api/client';
+import { avatarUrlError, safeAvatarUrl } from '@/utils/avatar';
 
 const { Title, Text } = Typography;
 
@@ -191,12 +192,20 @@ function ProfileTab({
       onFinish={onSave}
     >
       <Form.Item label="头像">
-        <Avatar size={64} src={avatar} icon={<UserOutlined />} style={{ background: '#1c2330' }} />
+        <Avatar size={64} src={safeAvatarUrl(avatar)} icon={<UserOutlined />} style={{ background: '#1c2330' }} />
       </Form.Item>
       <Form.Item
         name="avatar"
         label="头像链接"
         tooltip="填写图片 URL"
+        rules={[
+          {
+            validator: async (_, value?: string) => {
+              const error = avatarUrlError(value);
+              if (error) throw new Error(error);
+            },
+          },
+        ]}
       >
         <Input placeholder="https://..." />
       </Form.Item>

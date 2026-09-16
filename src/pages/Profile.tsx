@@ -21,6 +21,7 @@ import { userApi } from '@/api/user';
 import { strategyApi } from '@/api/strategy';
 import { useTokenStore } from '@/store/auth';
 import { ApiError } from '@/api/client';
+import { safeAvatarUrl } from '@/utils/avatar';
 import type { Strategy } from '@/types';
 
 const { Title, Text, Paragraph } = Typography;
@@ -91,7 +92,12 @@ export default function Profile() {
       <Card>
         <Row gutter={24} align="middle">
           <Col>
-            <Avatar size={72} style={{ background: '#1c2330', border: '1px solid #2a313c' }} icon={<UserOutlined />} />
+            <Avatar
+              size={72}
+              src={safeAvatarUrl(u.avatar)}
+              style={{ background: '#1c2330', border: '1px solid #2a313c' }}
+              icon={<UserOutlined />}
+            />
           </Col>
           <Col flex="auto">
             <Space align="center" size={12}>
