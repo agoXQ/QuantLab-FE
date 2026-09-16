@@ -5,6 +5,7 @@ import { useNavigate, Link } from 'react-router-dom';
 import { userApi } from '@/api/user';
 import { useTokenStore } from '@/store/auth';
 import { ApiError } from '@/api/client';
+import BrandIcon from '@/components/BrandIcon';
 
 const { Title, Text } = Typography;
 
@@ -75,22 +76,8 @@ export default function Login() {
         }}
       >
         <div style={{ textAlign: 'center', marginBottom: 28 }}>
-          <div
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: 12,
-              background: 'linear-gradient(135deg, #16c784 0%, #0ea968 100%)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: 26,
-              color: '#0b0e11',
-              marginBottom: 16,
-            }}
-          >
-            Q
+          <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+            <BrandIcon size={48} />
           </div>
           <Title level={4} style={{ margin: 0, marginBottom: 4 }}>
             QuantLab

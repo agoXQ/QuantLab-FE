@@ -21,6 +21,7 @@ import { useQuery } from '@tanstack/react-query';
 import { userApi } from '@/api/user';
 import { useTokenStore } from '@/store/auth';
 import { safeAvatarUrl } from '@/utils/avatar';
+import BrandIcon from '@/components/BrandIcon';
 
 const { Header, Sider, Content } = Layout;
 const { Text } = Typography;
@@ -70,23 +71,7 @@ export default function AppLayout() {
             borderBottom: '1px solid #21262d',
           }}
         >
-          <div
-            style={{
-              width: 28,
-              height: 28,
-              borderRadius: 6,
-              background: 'linear-gradient(135deg, #16c784 0%, #0ea968 100%)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontWeight: 800,
-              fontSize: 15,
-              color: '#0b0e11',
-              flexShrink: 0,
-            }}
-          >
-            Q
-          </div>
+          <BrandIcon size={28} />
           {!collapsed && (
             <Text strong style={{ fontSize: 15, letterSpacing: 0.5 }}>
               QuantLab
