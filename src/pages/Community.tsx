@@ -2,6 +2,7 @@ import { type ReactNode, useMemo, useState } from 'react';
 import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   App,
+  Alert,
   Button,
   Card,
   Empty,
@@ -147,6 +148,9 @@ export default function Community() {
     () => feedQuery.data?.pages.flatMap((page) => page.items) ?? [],
     [feedQuery.data],
   );
+  const emptyDescription = feedQuery.isError
+    ? '暂时无法加载社区内容'
+    : '社区还没有内容，来抢第一帖吧';
 
   const actionMutation = useMutation({
     mutationFn: ({ id, action }: { id: number; action: 'like' | 'favorite' }) =>
@@ -270,11 +274,21 @@ export default function Community() {
 
       <Space size={16} align="start" style={{ width: '100%' }}>
         <div style={{ flex: 1, minWidth: 0 }}>
+          {feedQuery.isError && (
+            <Alert
+              type="error"
+              showIcon
+              title="社区内容加载失败"
+              description={feedQuery.error instanceof Error ? feedQuery.error.message : '请稍后重试'}
+              action={<Button size="small" onClick={() => feedQuery.refetch()}>重试</Button>}
+              style={{ marginBottom: 12 }}
+            />
+          )}
           <List
             loading={feedQuery.isLoading}
             dataSource={items}
             renderItem={renderItem}
-            locale={{ emptyText: <Empty description="社区还没有内容，来抢第一帖吧" /> }}
+            locale={{ emptyText: <Empty description={emptyDescription} /> }}
             split={false}
             style={{ display: 'grid', gap: 12 }}
           />

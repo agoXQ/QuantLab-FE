@@ -25,6 +25,9 @@ fi
 
 echo "==> 发布到 $REMOTE:$REMOTE_DIR"
 ssh "$REMOTE" "mkdir -p $REMOTE_DIR"
-rsync -avz --delete dist/ "$REMOTE:$REMOTE_DIR/"
+# 先上传资源，再更新入口页；已打开的页面仍可能请求旧版按需加载的文件。
+# 保留旧版 hash 文件，避免用户进入尚未加载的页面时出错。
+rsync -avz --exclude='/index.html' dist/ "$REMOTE:$REMOTE_DIR/"
+rsync -avz dist/index.html "$REMOTE:$REMOTE_DIR/index.html"
 
 echo "==> 完成: $URL"

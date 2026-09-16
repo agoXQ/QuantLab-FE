@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider, App as AntdApp, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -49,48 +49,55 @@ function PageFallback() {
   );
 }
 
+function AppRoutes() {
+  const location = useLocation();
+  return (
+    <ErrorBoundary resetKey={location.pathname}>
+      <Suspense fallback={<PageFallback />}>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route
+            element={
+              <Protected>
+                <AppLayout />
+              </Protected>
+            }
+          >
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/strategies" element={<StrategyList />} />
+            <Route path="/strategies/new" element={<StrategyEditor />} />
+            <Route path="/strategies/:id" element={<StrategyDetail />} />
+            <Route path="/strategies/:id/edit" element={<StrategyEditor />} />
+            <Route path="/strategies/:id/backtest" element={<BacktestCreate />} />
+            <Route path="/rankings" element={<Rankings />} />
+            <Route path="/backtests" element={<Backtests />} />
+            <Route path="/backtests/:id" element={<BacktestDetail />} />
+            <Route path="/trainings" element={<Trainings />} />
+            <Route path="/trainings/records/:sessionId" element={<TrainingRecordDetail />} />
+            <Route path="/community" element={<Community />} />
+            <Route path="/community/:id" element={<CommunityDetail />} />
+            <Route path="/portfolios" element={<Portfolios />} />
+            <Route path="/portfolios/:id" element={<PortfolioDetail />} />
+            <Route path="/u/:id" element={<Profile />} />
+            <Route path="/settings" element={<Settings />} />
+            <Route path="/formulas" element={<FormulaWorkshop />} />
+            <Route path="/formulas/sandbox" element={<FormulaSandbox />} />
+            <Route path="/formulas/screener" element={<FormulaScreener />} />
+          </Route>
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
+  );
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ConfigProvider theme={quantlabTheme} locale={zhCN}>
         <AntdApp>
           <BrowserRouter>
-            <ErrorBoundary>
-            <Suspense fallback={<PageFallback />}>
-              <Routes>
-                <Route path="/login" element={<Login />} />
-                <Route
-                  element={
-                    <Protected>
-                      <AppLayout />
-                    </Protected>
-                  }
-                >
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/strategies" element={<StrategyList />} />
-                  <Route path="/strategies/new" element={<StrategyEditor />} />
-                  <Route path="/strategies/:id" element={<StrategyDetail />} />
-                  <Route path="/strategies/:id/edit" element={<StrategyEditor />} />
-                  <Route path="/strategies/:id/backtest" element={<BacktestCreate />} />
-                  <Route path="/rankings" element={<Rankings />} />
-                  <Route path="/backtests" element={<Backtests />} />
-                  <Route path="/backtests/:id" element={<BacktestDetail />} />
-                  <Route path="/trainings" element={<Trainings />} />
-                  <Route path="/trainings/records/:sessionId" element={<TrainingRecordDetail />} />
-                  <Route path="/community" element={<Community />} />
-                  <Route path="/community/:id" element={<CommunityDetail />} />
-                  <Route path="/portfolios" element={<Portfolios />} />
-                  <Route path="/portfolios/:id" element={<PortfolioDetail />} />
-                  <Route path="/u/:id" element={<Profile />} />
-                  <Route path="/settings" element={<Settings />} />
-                  <Route path="/formulas" element={<FormulaWorkshop />} />
-                  <Route path="/formulas/sandbox" element={<FormulaSandbox />} />
-                  <Route path="/formulas/screener" element={<FormulaScreener />} />
-                </Route>
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </Suspense>
-            </ErrorBoundary>
+            <AppRoutes />
           </BrowserRouter>
         </AntdApp>
       </ConfigProvider>

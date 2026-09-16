@@ -7,37 +7,47 @@ type AxiosWithMeta<T> = {
 };
 
 function withCursor<T>(resp: AxiosWithMeta<{ items?: T[] }>): Page<T> {
+  if (!resp.data || !Array.isArray(resp.data.items)) {
+    throw new Error('社区数据格式异常，请刷新重试');
+  }
   return {
-    items: resp.data.items ?? [],
+    items: resp.data.items,
     cursor: resp.meta,
   };
 }
 
+function finiteNumber(value: unknown, fallback = 0): number {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !value.trim())) {
+    return fallback;
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
 function normalizeContent(content?: Partial<CommunityContent>): CommunityContent {
   return {
-    ...content,
-    id: content?.id ?? 0,
-    content_type: content?.content_type ?? 'post',
-    object_id: content?.object_id ?? 0,
-    author_id: content?.author_id ?? 0,
-    title: content?.title ?? '',
-    summary: content?.summary ?? '',
-    visibility: content?.visibility ?? 2,
-    status: content?.status ?? 2,
-    like_count: content?.like_count ?? 0,
-    favorite_count: content?.favorite_count ?? 0,
-    comment_count: content?.comment_count ?? 0,
-    view_count: content?.view_count ?? 0,
-    created_at: content?.created_at ?? 0,
+    id: finiteNumber(content?.id),
+    content_type: typeof content?.content_type === 'string' ? content.content_type : 'post',
+    object_id: finiteNumber(content?.object_id),
+    author_id: finiteNumber(content?.author_id),
+    title: typeof content?.title === 'string' ? content.title : '',
+    summary: typeof content?.summary === 'string' ? content.summary : '',
+    visibility: finiteNumber(content?.visibility, 2),
+    status: finiteNumber(content?.status, 2),
+    like_count: finiteNumber(content?.like_count),
+    favorite_count: finiteNumber(content?.favorite_count),
+    comment_count: finiteNumber(content?.comment_count),
+    view_count: finiteNumber(content?.view_count),
+    created_at: finiteNumber(content?.created_at),
   };
 }
 
 function normalizeFeedItem(item: CommunityFeedItem): CommunityFeedItem {
+  const content = normalizeContent(item.content);
   return {
-    ...item,
-    content: normalizeContent(item.content),
-    score: item.score ?? 0,
-    created_at: item.created_at ?? item.content?.created_at ?? 0,
+    content,
+    score: finiteNumber(item.score),
+    created_at: finiteNumber(item.created_at ?? content.created_at),
   };
 }
 
