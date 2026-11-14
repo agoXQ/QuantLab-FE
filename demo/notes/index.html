@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10243a" />
+    <meta name="description" content="agoXQ 的量化策略笔记与研究记录：记录策略假设、回测方法和风险观察，供学习与交流。" />
+    <title>agoXQ · 量化策略笔记与研究记录</title>
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳转到正文</a>
+    <header class="site-header">
+      <div class="wrap header-inner">
+        <a class="brand" href="#top" aria-label="agoXQ，返回页面顶部">
+          <span class="brand-mark" aria-hidden="true">a<span>/</span></span>
+          <span>agoXQ<span class="brand-divider">/</span><small>研究笔记</small></span>
+        </a>
+        <nav aria-label="页面导航">
+          <a href="#notes">研究笔记</a>
+          <a href="#method">研究方法</a>
+          <a href="#about">关于本站</a>
+        </nav>
+      </div>
+    </header>
+
+    <main id="main">
+      <section class="hero" id="top" aria-labelledby="hero-title">
+        <div class="wrap hero-grid">
+          <div class="hero-copy">
+            <p class="eyebrow"><span class="eyebrow-line" aria-hidden="true"></span> QUANTITATIVE RESEARCH NOTES</p>
+            <h1 id="hero-title">把每一个策略想法，<br /><em>写成可以检验的笔记。</em></h1>
+            <p class="hero-description">这里是 agoXQ 的量化策略笔记与研究记录。围绕趋势、风险控制和回测方法，整理研究问题、验证思路与尚待解决的偏差。</p>
+            <a class="primary-link" href="#notes">阅读研究笔记 <span aria-hidden="true">↗</span></a>
+          </div>
+          <div class="research-panel" aria-label="研究流程：提出假设、设定检验、记录结果、复盘限制">
+            <div class="panel-top"><span>研究框架</span><span>NOTE / 001</span></div>
+            <ol class="process-list">
+              <li><span class="process-index">01</span><span><strong>提出假设</strong><small>说明策略试图捕捉的现象</small></span></li>
+              <li><span class="process-index">02</span><span><strong>设定检验</strong><small>先定义数据、成本与比较基准</small></span></li>
+              <li><span class="process-index">03</span><span><strong>记录结果</strong><small>同时保留有效与无效的观察</small></span></li>
+              <li><span class="process-index">04</span><span><strong>复盘限制</strong><small>检查偏差、风险与适用边界</small></span></li>
+            </ol>
+            <div class="panel-bottom"><span>观察 ≠ 结论</span><span>持续更新的研究方式</span></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="notes-section wrap" id="notes" aria-labelledby="notes-title">
+        <div class="section-heading">
+          <div><p class="section-kicker">RESEARCH / NOTES</p><h2 id="notes-title">研究笔记</h2></div>
+          <p>从一个具体问题出发，记录可验证的思路。以下内容是方法笔记，不是交易信号。</p>
+        </div>
+        <div class="note-grid">
+          <article class="note-card" id="trend">
+            <div class="card-top"><span>01 / 趋势研究</span><span class="card-symbol" aria-hidden="true">↗</span></div>
+            <h3>均线交叉，不等于趋势已经成立</h3>
+            <p>短周期均线上穿长周期均线，是对既有价格变化的描述。检验这类规则时，应明确观察区间、信号延迟、调仓频率，并与简单持有基准比较。</p>
+            <div class="card-foot"><span>观察重点</span><strong>信号滞后 · 交易成本</strong></div>
+          </article>
+          <article class="note-card" id="risk">
+            <div class="card-top"><span>02 / 风险控制</span><span class="card-symbol" aria-hidden="true">◎</span></div>
+            <h3>收益曲线之外，还要看回撤</h3>
+            <p>两条最终收益相近的曲线，过程中的风险体验可能完全不同。记录最大回撤、波动和亏损持续时间，才能更完整地讨论策略的承受边界。</p>
+            <div class="card-foot"><span>观察重点</span><strong>回撤幅度 · 恢复时间</strong></div>
+          </article>
+          <article class="note-card" id="backtest">
+            <div class="card-top"><span>03 / 回测方法</span><span class="card-symbol" aria-hidden="true">≠</span></div>
+            <h3>回测表现，不能直接外推到未来</h3>
+            <p>历史数据中的幸存者偏差、未来信息、参数反复筛选，以及忽略滑点和手续费，都可能抬高结果。先检查数据与执行假设，再讨论绩效数字。</p>
+            <div class="card-foot"><span>观察重点</span><strong>样本外验证 · 偏差检查</strong></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="method-section" id="method" aria-labelledby="method-title">
+        <div class="wrap method-grid">
+          <div class="method-intro">
+            <p class="section-kicker">HOW I STUDY</p>
+            <h2 id="method-title">先写清问题，<br />再看结果。</h2>
+            <p>一份有用的研究记录，应当让之后的自己知道当时测试了什么、没有测试什么，以及结论依赖哪些条件。</p>
+          </div>
+          <div class="method-list">
+            <div class="method-item"><span>01</span><div><h3>定义可复现的规则</h3><p>写明标的范围、数据频率、入场与退出条件，避免只留下模糊的“感觉有效”。</p></div></div>
+            <div class="method-item"><span>02</span><div><h3>保留现实约束</h3><p>将手续费、滑点与仓位限制纳入讨论；无法估计时，明确标出结果的局限。</p></div></div>
+            <div class="method-item"><span>03</span><div><h3>记录失败的假设</h3><p>不只展示较好的区间，也关注样本外变化、失效情形和可能的过拟合。</p></div></div>
+          </div>
+        </div>
+      </section>
+
+      <section class="about-section wrap" id="about" aria-labelledby="about-title">
+        <div class="about-label"><span class="section-kicker">ABOUT / AGOXQ</span><h2 id="about-title">关于本站</h2></div>
+        <div class="about-copy"><p>agoXQ 是一个记录量化策略学习与研究过程的个人站点。本站内容侧重研究方法、策略假设与风险认识，随学习进展持续整理。</p><p>所有内容仅供学习和交流，不构成投资建议、收益承诺或具体交易指导。</p></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner"><span>agoXQ <span class="footer-divider">/</span> 量化策略笔记与研究记录</span><a href="#top">返回顶部 ↑</a></div>
+    </footer>
+  </body>
+</html>
