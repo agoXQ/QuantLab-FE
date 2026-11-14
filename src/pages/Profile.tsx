@@ -103,7 +103,7 @@ export default function Profile() {
             <Space align="center" size={12}>
               <Title level={4} style={{ margin: 0 }}>{u.username}</Title>
               {u.verified_status === 2 && <Tag bordered={false} color="blue">已认证</Tag>}
-              {u.creator_status === 2 && <Tag bordered={false} color="green">创作者</Tag>}
+              {u.creator_status > 0 && <Tag bordered={false} color="green">{u.creator_status === 2 ? '认证创作者' : '创作者'}</Tag>}
               {u.membership_tier && u.membership_tier !== 'FREE' && (
                 <Tag bordered={false} color="gold">{u.membership_tier}</Tag>
               )}

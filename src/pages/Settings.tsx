@@ -37,8 +37,9 @@ const statusLabel: Record<number, { text: string; color: string }> = {
   3: { text: '注销', color: 'default' },
 };
 const creatorLabel: Record<number, { text: string; color: string }> = {
-  1: { text: '未开通', color: 'default' },
-  2: { text: '创作者', color: 'green' },
+  0: { text: '未开通', color: 'default' },
+  1: { text: '创作者', color: 'green' },
+  2: { text: '认证创作者', color: 'blue' },
 };
 const verifiedLabel: Record<number, { text: string; color: string }> = {
   1: { text: '未认证', color: 'default' },
