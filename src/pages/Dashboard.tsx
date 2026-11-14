@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { Card, Table, Tag, Typography, Skeleton, Empty, Segmented, Row, Col, Space } from 'antd';
+import { Alert, Card, Table, Tag, Typography, Skeleton, Empty, Segmented, Row, Col, Space } from 'antd';
 import { ArrowUpOutlined, ArrowDownOutlined, TrophyOutlined } from '@ant-design/icons';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { rankingApi } from '@/api/ranking';
 import { strategyApi } from '@/api/strategy';
+import { dashboardApi } from '@/api/dashboard';
 import MetricValue from '@/components/MetricValue';
 import type { RankingItem, Strategy } from '@/types';
 
@@ -23,6 +24,13 @@ function numberValue(value?: number | null) {
 export default function Dashboard() {
   const navigate = useNavigate();
   const [period, setPeriod] = useState<string>('全部');
+
+  const { data: metrics, isError: metricsError } = useQuery({
+    queryKey: ['dashboard', 'metrics'],
+    queryFn: dashboardApi.metrics,
+    staleTime: 60_000,
+    refetchInterval: 5 * 60_000,
+  });
 
   const { data: ranking, isLoading: rankLoading } = useQuery({
     queryKey: ['ranking', period],
@@ -113,9 +121,9 @@ export default function Dashboard() {
       {/* Hero metrics strip */}
       <Row gutter={16}>
         {[
-          { label: '活跃策略', value: '—', sub: '实时统计' },
-          { label: '今日回测', value: '—', sub: '平台级' },
-          { label: '社区创作者', value: '—', sub: '持续增长' },
+          { label: '活跃策略', value: metrics?.active_strategies.toLocaleString('zh-CN') ?? '—', sub: '近30天执行回测' },
+          { label: '今日回测', value: metrics?.today_backtests.toLocaleString('zh-CN') ?? '—', sub: '北京时间' },
+          { label: '社区创作者', value: metrics?.community_creators.toLocaleString('zh-CN') ?? '—', sub: '已开通且账户正常' },
           { label: '数据覆盖', value: '5000+', sub: 'A股全市场' },
         ].map((m) => (
           <Col span={6} key={m.label}>
@@ -127,6 +135,8 @@ export default function Dashboard() {
           </Col>
         ))}
       </Row>
+
+      {metricsError && <Alert type="warning" showIcon message="平台统计暂时不可用，请稍后重试" />}
 
       <Row gutter={24}>
         {/* Ranking table */}
