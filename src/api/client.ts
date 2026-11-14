@@ -39,6 +39,14 @@ type RetryConfig = InternalAxiosRequestConfig & { _retry?: boolean };
 
 let refreshPromise: Promise<string | null> | null = null;
 
+// randomUUID requires a secure context; getRandomValues also works when the
+// initial deployment is accessed over HTTP by its public IP.
+function newRequestId(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  return Array.from(crypto.getRandomValues(new Uint8Array(16)),
+    (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
 // Attach access token + request id.
 apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
   const token = useTokenStore.getState().accessToken;
@@ -46,7 +54,7 @@ apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
     config.headers.Authorization = `Bearer ${token}`;
   }
   if (!config.headers['X-Request-Id']) {
-    config.headers['X-Request-Id'] = crypto.randomUUID();
+    config.headers['X-Request-Id'] = newRequestId();
   }
   return config;
 });
