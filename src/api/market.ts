@@ -43,10 +43,12 @@ export interface TradingCalendarDay {
 
 // Market Data Service, mounted under /api/v1/markets by the gateway.
 export const marketApi = {
-  listSecurities: (params?: { limit?: number; cursor?: string; exchange?: string; market?: string; asset_type?: string }) =>
-    apiClient.get<Page<Security>>('/markets/securities', { params }).then((r) => r.data),
+  listSecurities: (params?: { limit?: number; cursor?: string; keyword?: string; exchange?: string; market?: string; asset_type?: string }) =>
+    apiClient.get<Page<Security>>('/markets/securities', { params }).then((response) => ({
+      ...response.data, cursor: (response as typeof response & { meta?: Page<Security>['cursor'] }).meta ?? response.data.cursor,
+    })),
   getSecurity: (code: string) =>
-    apiClient.get<{ security: Security }>(`/markets/securities/${code}`).then((r) => r.data.security),
+    apiClient.get<{ security: Security }>(`/markets/securities/${encodeURIComponent(code)}`).then((r) => r.data.security),
   getBars: (params: {
     stock_code: string;
     start_date?: string;

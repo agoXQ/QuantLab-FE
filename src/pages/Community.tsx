@@ -8,7 +8,6 @@ import {
   Empty,
   List,
   Space,
-  Statistic,
   Tag,
   Typography,
 } from 'antd';
@@ -24,8 +23,10 @@ import {
   RocketOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { communityApi } from '@/api/community';
+import { useTokenStore } from '@/store/auth';
+import { loginPath, useLoginPath } from '@/utils/loginRedirect';
 import { ApiError } from '@/api/client';
 import CommunityPublishModal from '@/components/CommunityPublishModal';
 import type { CommunityContent, CommunityFeedItem } from '@/types';
@@ -38,6 +39,8 @@ const contentTypeMeta: Record<string, { label: string; color: string }> = {
   portfolio: { label: '组合', color: 'purple' },
   formula: { label: '公式', color: 'cyan' },
   training: { label: '训练', color: 'gold' },
+  prediction: { label: '行情模型', color: 'default' },
+  stock_prediction: { label: '个股预测', color: 'geekblue' },
   post: { label: '动态', color: 'default' },
 };
 
@@ -59,6 +62,12 @@ const visualMeta: Record<string, { icon: ReactNode; accent: string; bg: string; 
     accent: '#f0b90b',
     bg: 'linear-gradient(135deg, rgba(240,185,11,0.16), rgba(240,185,11,0.03))',
     title: '训练复盘',
+  },
+  stock_prediction: {
+    icon: <BarChartOutlined />,
+    accent: '#91a7ff',
+    bg: 'linear-gradient(135deg, rgba(92,124,250,0.18), rgba(92,124,250,0.04))',
+    title: '个股预测',
   },
   post: {
     icon: <RocketOutlined />,
@@ -132,6 +141,8 @@ function renderContentPreview(content: CommunityContent) {
 
 export default function Community() {
   const navigate = useNavigate();
+  const meId = useTokenStore((state) => state.userId);
+  const login = useLoginPath();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const [publishOpen, setPublishOpen] = useState(false);
@@ -150,7 +161,7 @@ export default function Community() {
   );
   const emptyDescription = feedQuery.isError
     ? '暂时无法加载社区内容'
-    : '社区还没有内容，来抢第一帖吧';
+    : '暂无公开内容';
 
   const actionMutation = useMutation({
     mutationFn: ({ id, action }: { id: number; action: 'like' | 'favorite' }) =>
@@ -164,7 +175,9 @@ export default function Community() {
   const renderItem = (item: CommunityFeedItem) => {
     const content = item.content;
     const meta = typeMeta(content.content_type);
-    const target = objectPath(content);
+    const target = content.content_type === 'strategy' || meId === content.author_id ? objectPath(content) : '';
+    const detail = `/community/${content.id}`;
+    const loginToPost = loginPath(detail);
     const visual = visualFor(content.content_type);
     return (
       <List.Item style={{ padding: 0, borderBlockEnd: 'none' }}>
@@ -201,7 +214,7 @@ export default function Community() {
             </Space>
 
             <div>
-              <Title level={5} style={{ margin: 0 }}>{content.title}</Title>
+              <Title level={5} style={{ margin: 0 }}><Link to={detail} onClick={(event) => event.stopPropagation()}>{content.title}</Link></Title>
               <div style={{ marginTop: 8 }}>{renderContentPreview(content)}</div>
             </div>
 
@@ -209,10 +222,12 @@ export default function Community() {
               <Button
                 type="text"
                 size="small"
+                aria-label={meId ? "点赞" : "登录后点赞"}
                 icon={<LikeOutlined />}
                 onClick={(event) => {
                   event.stopPropagation();
-                  actionMutation.mutate({ id: content.id, action: 'like' });
+                  if (meId) actionMutation.mutate({ id: content.id, action: 'like' });
+                  else navigate(loginToPost);
                 }}
               >
                 {content.like_count}
@@ -220,15 +235,17 @@ export default function Community() {
               <Button
                 type="text"
                 size="small"
+                aria-label={meId ? "收藏" : "登录后收藏"}
                 icon={<HeartOutlined />}
                 onClick={(event) => {
                   event.stopPropagation();
-                  actionMutation.mutate({ id: content.id, action: 'favorite' });
+                  if (meId) actionMutation.mutate({ id: content.id, action: 'favorite' });
+                  else navigate(loginToPost);
                 }}
               >
                 {content.favorite_count}
               </Button>
-              <Button type="text" size="small" icon={<CommentOutlined />}>
+              <Button type="text" size="small" icon={<CommentOutlined />} aria-label="查看评论" onClick={(event) => { event.stopPropagation(); navigate(detail + '#comments'); }}>
                 {content.comment_count}
               </Button>
               {target && (
@@ -240,7 +257,7 @@ export default function Community() {
                     navigate(target);
                   }}
                 >
-                  查看原对象
+                  查看关联详情
                 </Button>
               )}
             </Space>
@@ -253,27 +270,26 @@ export default function Community() {
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Card>
-        <Space style={{ justifyContent: 'space-between', width: '100%' }} align="center">
+        <Space className="responsive-toolbar" style={{ justifyContent: 'space-between', width: '100%' }} align="center">
           <div>
             <Space align="center">
               <RocketOutlined style={{ color: '#16c784', fontSize: 20 }} />
               <Title level={4} style={{ margin: 0 }}>社区</Title>
             </Space>
-            <Text type="secondary">分享策略、公式、回测洞察，让好想法长出第二条腿。</Text>
+            <Text type="secondary">浏览公开策略、公式和训练复盘。</Text>
           </div>
           <Space>
             <Button icon={<ReloadOutlined />} onClick={() => feedQuery.refetch()}>
               刷新
             </Button>
-            <Button type="primary" icon={<PlusOutlined />} onClick={() => setPublishOpen(true)}>
-              发布内容
+            <Button type="primary" icon={<PlusOutlined />} onClick={() => meId ? setPublishOpen(true) : navigate(login)}>
+              {meId ? '发布内容' : '登录后发布'}
             </Button>
           </Space>
         </Space>
       </Card>
 
-      <Space size={16} align="start" style={{ width: '100%' }}>
-        <div style={{ flex: 1, minWidth: 0 }}>
+      <div>
           {feedQuery.isError && (
             <Alert
               type="error"
@@ -302,23 +318,13 @@ export default function Community() {
               加载更多
             </Button>
           )}
-        </div>
+      </div>
 
-        <Card style={{ width: 280 }} title="社区概览">
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Statistic title="当前加载内容" value={items.length} suffix="条" />
-            <Paragraph type="secondary" style={{ margin: 0 }}>
-              当前版本优先打通内容发布、信息流、评论和互动。后续可以加热门榜、关注流和审核队列。
-            </Paragraph>
-          </Space>
-        </Card>
-      </Space>
-
-      <CommunityPublishModal
+      {meId && <CommunityPublishModal
         open={publishOpen}
         onOpenChange={setPublishOpen}
         onPublished={(contentId) => navigate(`/community/${contentId}`)}
-      />
+      />}
     </Space>
   );
 }

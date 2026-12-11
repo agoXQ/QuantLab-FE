@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  Alert,
   Card,
   Tabs,
   Form,
@@ -67,7 +69,7 @@ export default function Settings() {
   const [profileForm] = Form.useForm<ProfileForm>();
   const [pwdForm] = Form.useForm<PasswordForm>();
 
-  const { data: user, isLoading } = useQuery({
+  const { data: user, isLoading, isError, refetch } = useQuery({
     queryKey: ['user', userId],
     queryFn: () => userApi.getUser(userId!),
     enabled: !!userId,
@@ -76,13 +78,11 @@ export default function Settings() {
   // Pre-fill the profile form once the user loads.
   useEffect(() => {
     if (!user) return;
-    // The backend User carries bio/avatar but not nickname/location in
-    // the proto (username stands in for display name); seed what we have.
     profileForm.setFieldsValue({
-      nickname: user.username,
+      nickname: user.nickname?.trim() || user.username,
       avatar: user.avatar,
       bio: user.bio,
-      location: '',
+      location: user.location ?? '',
     });
   }, [user, profileForm]);
 
@@ -116,11 +116,15 @@ export default function Settings() {
   });
 
   if (isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
+  if (isError) return <Alert type="error" showIcon title="个人资料加载失败" action={<Button onClick={() => refetch()}>重试</Button>} />;
   if (!user) return <Empty description="未获取到用户信息" />;
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Title level={4} style={{ margin: 0 }}>设置</Title>
+      <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
+        <Title level={4} style={{ margin: 0 }}>设置</Title>
+        <Link to={`/u/${user.id}`}>查看个人主页</Link>
+      </Space>
 
       <Card>
         <Tabs
@@ -213,7 +217,7 @@ function ProfileTab({
       <Form.Item
         name="nickname"
         label="昵称"
-        rules={[{ required: true, message: '请输入昵称' }, { max: 32 }]}
+        rules={[{ required: true, whitespace: true, message: '请输入昵称' }, { max: 32, message: '昵称最多 32 个字符' }]}
       >
         <Input placeholder="展示给其他用户的名称" />
       </Form.Item>

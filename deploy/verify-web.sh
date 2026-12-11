@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
-echo "==> 静态页:"
-curl -sI http://106.75.145.60 | head -3
-echo "==> API 反代:"
-curl -s -o /dev/null -w "%{http_code}\n" http://106.75.145.60/api/health
+URL="${QUANTLAB_URL:-http://43.139.151.228}"
+for path in / /trainings /strategies /backtests /healthz; do
+  echo "Checking $URL$path"
+  curl -fsS -o /dev/null "$URL$path"
+done
+echo 'Frontend routes and gateway health passed.'

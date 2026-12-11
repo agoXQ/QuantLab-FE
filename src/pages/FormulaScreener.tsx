@@ -1,6 +1,7 @@
+import Statistic from '@/components/ResponsiveStatistic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, App, Button, Card, Col, DatePicker, Empty, Form, Input, InputNumber, Modal, Row, Select, Space, Table, Tag, Typography } from 'antd';
 import { AppstoreOutlined, ExperimentOutlined, FilterOutlined, PlayCircleOutlined, SaveOutlined, StockOutlined } from '@ant-design/icons';
 import {
   CandlestickSeries,
@@ -23,9 +24,13 @@ import FormulaEditor from '@/components/FormulaEditor';
 import { formulaApi, type ScreenResult } from '@/api/formula';
 import { marketApi, type MarketBar } from '@/api/market';
 import { strategyApi } from '@/api/strategy';
+import { researchApi } from '@/api/research';
+import { useTokenStore } from '@/store/auth';
 import { useFormulaStore } from '@/store/formula';
 import { ApiError } from '@/api/client';
-import { useSearchParams } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
+import { exchangeNames, parseStockCodes, stockQuotePath } from '@/utils/stocks';
+import { guestWatchlistScope, useWatchlist, useWatchlistStore } from '@/store/watchlist';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -46,45 +51,68 @@ interface ScreenerRow {
   score?: number;
 }
 
-const exchangeLabel: Record<string, string> = {
-  SSE: '上交所',
-  SZSE: '深交所',
-  BSE: '北交所',
-};
-
 function uniqueSorted(values: string[]) {
   return Array.from(new Set(values.filter(Boolean))).sort((a, b) => a.localeCompare(b));
 }
 
-function parseManualCodes(raw: string) {
-  return Array.from(
-    new Set(
-      raw
-        .split(/[\s,，;；]+/)
-        .map((x) => x.trim().toUpperCase())
-        .filter(Boolean),
-    ),
-  );
+export default function FormulaScreener() {
+  const { search } = useLocation();
+  return <Screener key={search} />;
 }
 
-export default function FormulaScreener() {
-  const { message } = App.useApp();
+function Screener() {
+  const { pathname, search } = useLocation();
+  const { message, modal } = App.useApp();
+  const userId = useTokenStore((state) => state.userId);
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
   const sourceStrategyId = Number(searchParams.get('strategy_id') || 0);
   const sourceVersionId = Number(searchParams.get('version_id') || 0);
   const formulaStore = useFormulaStore();
+  const watchlist = useWatchlist();
+  const guestList = useWatchlistStore((state) => state.lists[guestWatchlistScope]);
+  const pool = searchParams.get('pool');
+  const importedStockCodes = pool === 'guest-watchlist' ? guestList?.map((item) => item.stock_code) ?? []
+    : pool === 'watchlist' ? watchlist.items.map((item) => item.stock_code)
+      : parseStockCodes(searchParams.get('stocks') ?? '');
+  const importedDate = searchParams.get('date');
+  const parsedDate = importedDate && /^\d{4}-\d{2}-\d{2}$/.test(importedDate) ? dayjs(importedDate) : null;
   const [expr, setExpr] = useState('CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
-  const [asOf, setAsOf] = useState<Dayjs | null>(dayjs());
-  const [mode, setMode] = useState<UniverseMode>('filtered');
+  const [asOf, setAsOf] = useState<Dayjs | null>(() => parsedDate?.isValid() && parsedDate.format('YYYY-MM-DD') === importedDate ? parsedDate : dayjs());
+  const [mode, setMode] = useState<UniverseMode>(() => importedStockCodes.length || pool ? 'manual' : 'filtered');
   const [exchange, setExchange] = useState<string | undefined>();
   const [industry, setIndustry] = useState<string | undefined>();
-  const [manualCodes, setManualCodes] = useState('');
-  const [maxUniverse, setMaxUniverse] = useState<number>(500);
+  const [manualCodes, setManualCodes] = useState(() => importedStockCodes.join(' '));
+  const [manualSearch, setManualSearch] = useState('');
+  const [manualKeyword, setManualKeyword] = useState('');
+  const [maxUniverse, setMaxUniverse] = useState(() => Math.min(1000, Math.max(500, importedStockCodes.length)));
   const [saveOpen, setSaveOpen] = useState(false);
+  const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
+  const [savedBatch, setSavedBatch] = useState<number>();
   const [selectedStock, setSelectedStock] = useState<ScreenerRow | null>(null);
   const [form] = Form.useForm<SaveFormulaForm>();
   const hasStrategySource = sourceStrategyId > 0 && sourceVersionId > 0;
+  const accountPoolLoaded = useRef(false);
+  useEffect(() => {
+    if (pool === 'watchlist' && !watchlist.loading && !watchlist.error && !accountPoolLoaded.current) {
+      accountPoolLoaded.current = true;
+      setManualCodes((previous) => previous || watchlist.items.map((item) => item.stock_code).join(' '));
+    }
+  }, [pool, watchlist.error, watchlist.items, watchlist.loading]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setManualKeyword(manualSearch.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [manualSearch]);
+
+  const matchingSecurities = useQuery({
+    queryKey: ['market-securities-screener', manualKeyword],
+    queryFn: () => marketApi.listSecurities({ limit: 20, keyword: manualKeyword }),
+    enabled: mode === 'manual' && !!manualKeyword,
+    staleTime: 300_000,
+  });
+  const searching = manualSearch.trim() !== manualKeyword || matchingSecurities.isFetching;
+  const appendCodes = (codes: string[]) => setManualCodes((current) => parseStockCodes([current, ...codes].join(' ')).join(' '));
 
   const { data: exchangeOptions = [] } = useQuery({
     queryKey: ['market-exchanges'],
@@ -136,33 +164,81 @@ export default function FormulaScreener() {
   const industries = useMemo(() => uniqueSorted(industryOptions), [industryOptions]);
 
   const universe = useMemo(() => {
-    if (mode === 'manual') return parseManualCodes(manualCodes).slice(0, maxUniverse);
+    if (mode === 'manual') return parseStockCodes(manualCodes).slice(0, maxUniverse);
     return [];
   }, [manualCodes, maxUniverse, mode]);
 
   const evaluateMutation = useMutation({
-    mutationFn: () => {
-      const formula = expr.trim();
-      if (!formula) throw new Error('请输入选股公式');
-      if (mode === 'manual' && universe.length === 0) throw new Error('请输入手工股票代码');
-      return formulaApi.screen({
-        formula,
-        as_of_date: asOf ? asOf.format('YYYY-MM-DD') : undefined,
-        limit: maxUniverse,
-        universe_filter: mode === 'manual'
-          ? { stock_codes: universe }
-          : { exchange, industry },
-      });
+    mutationFn: (input: Parameters<typeof formulaApi.screen>[0]) => formulaApi.screen(input),
+    onMutate: () => {
+      setSelectedCodes([]);
+      setSavedBatch(undefined);
     },
-    onError: (e) => {
-      message.error(e instanceof ApiError ? e.message : e instanceof Error ? e.message : '选股失败');
-    },
+    onError: (e) => message.error(e instanceof Error ? e.message : '选股失败'),
   });
+
+  const runScreen = () => {
+    const formula = expr.trim();
+    if (!formula) { message.error('请输入选股公式'); return; }
+    if (!asOf) { message.error('请选择选股交易日'); return; }
+    if (mode === 'manual' && universe.length === 0) { message.error('请先添加股票或输入股票代码'); return; }
+    evaluateMutation.mutate({
+      formula,
+      as_of_date: asOf.format('YYYY-MM-DD'),
+      limit: maxUniverse,
+      universe_filter: mode === 'manual' ? { stock_codes: universe } : { exchange, industry },
+    });
+  };
 
   const result = evaluateMutation.data;
   const rows = useMemo(() => buildRows(result), [result]);
+  const executed = result ? evaluateMutation.variables : undefined;
+  const selectedDate = executed?.as_of_date ?? asOf?.format('YYYY-MM-DD') ?? dayjs().format('YYYY-MM-DD');
+  const ownedStrategy = !!userId && sourceStrategy?.author_id === userId && sourceVersion?.strategy_id === sourceStrategyId;
+  const originalFormula = sourceVersion?.formula_text?.trim();
+  const canTrack = ownedStrategy && !!executed && !!originalFormula && executed.formula === originalFormula && result?.plan_type !== 'VALUE';
+  const tracking = useMutation({
+    mutationFn: () => {
+      if (!result || !executed?.as_of_date || !canTrack) throw new Error('请从策略原版本运行选股后再保存');
+      return researchApi.saveSignals(sourceStrategyId, {
+        version_id: sourceVersionId,
+        trade_date: executed.as_of_date,
+        formula_hash: result.formula_hash,
+        data_version: result.data_version,
+        universe_size: result.universe_size,
+        universe_filter: executed.universe_filter ?? {},
+        items: rows,
+      });
+    },
+    onSuccess: ({ batch_id, created }) => {
+      setSavedBatch(batch_id);
+      void qc.invalidateQueries({ queryKey: ['strategy-signals', userId, sourceStrategyId] });
+      message.success(created ? '已保存本次信号，将按后续收盘数据更新' : '该版本当天已有批次，保留了原记录');
+    },
+    onError: (error) => message.error(error instanceof Error ? error.message : '保存未完成，请重试'),
+  });
 
-  const selectedDate = asOf ? asOf.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD');
+  const addResults = () => {
+    const selection = selectedCodes.length ? rows.filter((row) => selectedCodes.includes(row.key)) : rows;
+    const add = async () => {
+      try {
+        const response = await watchlist.addMany(selection);
+        message.success('新增 ' + response.added + ' 只，已在自选 ' + response.unchanged + ' 只');
+        setSelectedCodes([]);
+      } catch (error) {
+        message.error(error instanceof Error ? error.message : '加入未完成，请重试');
+      }
+    };
+    if (!selectedCodes.length && selection.length > 20) {
+      modal.confirm({
+        title: '把全部 ' + selection.length + ' 只结果加入自选？',
+        content: '如果只想跟踪部分股票，可以先勾选结果。',
+        okText: '加入全部', cancelText: '返回选择', onOk: add,
+      });
+    } else {
+      void add();
+    }
+  };
   const [klineQuery, setKlineQuery] = useState<{ direction: 'backward' | 'forward'; anchorDate: string } | undefined>();
   const [klineRightBoundary, setKlineRightBoundary] = useState<string | undefined>();
   const [klineBars, setKlineBars] = useState<MarketBar[]>([]);
@@ -234,21 +310,21 @@ export default function FormulaScreener() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Space>
           <FilterOutlined style={{ fontSize: 20, color: '#16c784' }} />
           <Title level={4} style={{ margin: 0 }}>公式选股</Title>
         </Space>
         <Space>
           <Button icon={<SaveOutlined />} onClick={() => setSaveOpen(true)}>保存公式</Button>
-          <Button type="primary" icon={<PlayCircleOutlined />} loading={evaluateMutation.isPending} onClick={() => evaluateMutation.mutate()}>
+          <Button aria-label="开始选股" type="primary" icon={<PlayCircleOutlined />} loading={evaluateMutation.isPending} onClick={runScreen}>
             开始选股
           </Button>
         </Space>
       </div>
 
       <Row gutter={24}>
-        <Col span={15}>
+        <Col xs={24} md={15}>
           <Card title={<Space><ExperimentOutlined /> 选股公式</Space>}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               {hasStrategySource && (
@@ -261,7 +337,7 @@ export default function FormulaScreener() {
               )}
               <Select
                 placeholder="从公式库加载选股公式"
-                style={{ width: 320 }}
+                style={{ width: '100%', maxWidth: 320 }}
                 allowClear
                 suffixIcon={<AppstoreOutlined />}
                 options={savedStockSelectFormulas.map((f) => ({ label: f.name, value: f.id }))}
@@ -271,34 +347,56 @@ export default function FormulaScreener() {
                 }}
               />
               <FormulaEditor value={expr} onChange={setExpr} height="160px" placeholder="CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)" />
+              <Button size="small" onClick={() => setExpr('SUM(MAIN_NET_INFLOW,5) > 0 AND DAILY_TURNOVER > 2')}>
+                套用主力资金示例
+              </Button>
               <Paragraph type="secondary" style={{ fontSize: 12, margin: 0 }}>
-                选股公式应返回 Boolean，系统会对股票池逐只执行，并展示命中的股票。
+                输入 MAIN_ 或 DAILY_ 可查看新增字段。示例筛选近 5 根日 K 线主力净流入合计为正、末日换手率超过 2% 的股票。
               </Paragraph>
             </Space>
           </Card>
         </Col>
-        <Col span={9}>
+        <Col xs={24} md={9}>
           <Card title={<Space><StockOutlined /> 股票池</Space>}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
                 <Select
                   value={mode}
                   onChange={setMode}
                   style={{ width: '100%' }}
-                  options={[{ label: '筛选股票池', value: 'filtered' }, { label: '手工代码', value: 'manual' }]}
+                  options={[{ label: '筛选股票池', value: 'filtered' }, { label: '手动选择股票', value: 'manual' }]}
                 />
                 {mode === 'filtered' ? (
                   <>
-                    <Select allowClear placeholder="交易所" value={exchange} onChange={setExchange} style={{ width: '100%' }} options={exchanges.map((x) => ({ label: exchangeLabel[x] ?? x, value: x }))} />
+                    <Select allowClear placeholder="交易所" value={exchange} onChange={setExchange} style={{ width: '100%' }} options={exchanges.map((x) => ({ label: exchangeNames[x] ?? x, value: x }))} />
                     <Select showSearch allowClear placeholder="行业（可不选）" value={industry} onChange={setIndustry} style={{ width: '100%' }} options={industries.map((x) => ({ label: x, value: x }))} />
                   </>
                 ) : (
-                  <Input.TextArea rows={4} value={manualCodes} onChange={(e) => setManualCodes(e.target.value)} placeholder="例如：600519 000001 300750" />
+                  <>
+                    <Select aria-label="查找并添加股票" placeholder="按名称或代码查找股票"
+                      style={{ width: '100%' }} value={undefined}
+                      showSearch={{ searchValue: manualSearch, onSearch: setManualSearch, filterOption: false }}
+                      loading={searching}
+                      options={!manualKeyword || searching ? [] : (matchingSecurities.data?.items ?? []).map((item) => ({
+                        value: item.stock_code, label: `${item.stock_name} ${item.stock_code}`,
+                        disabled: parseStockCodes(manualCodes).includes(item.stock_code),
+                      }))}
+                      notFoundContent={searching ? '正在查询…' : !manualKeyword ? '输入名称或代码开始查找' : matchingSecurities.isError ? '股票查询失败' : '没有匹配的股票'}
+                      onChange={(code: string) => { appendCodes([code]); setManualSearch(''); }}
+                    />
+                    <Space wrap>
+                      <Button size="small" disabled={!watchlist.items.length} onClick={() => appendCodes(watchlist.items.map((item) => item.stock_code))}>导入我的自选</Button>
+                      <Link to="/markets">打开股票看板</Link>
+                    </Space>
+                    <Input.TextArea aria-label="股票代码列表" rows={3} value={manualCodes}
+                      onChange={(event) => setManualCodes(event.target.value)} placeholder="也可批量粘贴股票代码，例如 600519 000001" />
+                    <Text type="secondary">本次筛选 {universe.length} 只{parseStockCodes(manualCodes).length > universe.length ? '，已按返回上限截取' : ''}</Text>
+                  </>
                 )}
                 <DatePicker value={asOf} onChange={setAsOf} style={{ width: '100%' }} />
                 <InputNumber min={1} max={1000} value={maxUniverse} onChange={(v) => setMaxUniverse(v ?? 500)} style={{ width: '100%' }} addonBefore="最多返回" addonAfter="只" />
                 <Row gutter={12}>
-                  <Col span={12}><Statistic title="返回上限" value={maxUniverse} suffix="只" /></Col>
-                  <Col span={12}><Statistic title="命中" value={rows.length} suffix="只" /></Col>
+                  <Col xs={24} md={12}><Statistic title="返回上限" value={maxUniverse} suffix="只" /></Col>
+                  <Col xs={24} md={12}><Statistic title="命中" value={rows.length} suffix="只" /></Col>
                 </Row>
               </Space>
           </Card>
@@ -310,20 +408,41 @@ export default function FormulaScreener() {
         extra={result?.formula_hash ? <Text style={{ color: '#8b949e', fontSize: 11 }}>hash: {result.formula_hash.slice(0, 16)}...</Text> : null}
         styles={{ body: { padding: 0 } }}
       >
+        {!!rows.length && <Space wrap size={[8, 8]} style={{ padding: '12px 16px' }}>
+          <Text type="secondary">选股日 {selectedDate}</Text>
+          <Button loading={watchlist.pending} onClick={addResults}>
+            {selectedCodes.length ? '加入所选 ' + selectedCodes.length + ' 只' : '全部加入自选（' + rows.length + '）'}
+          </Button>
+          <Link to="/markets/watchlist">查看自选</Link>
+          {ownedStrategy && <Button type="primary" disabled={!canTrack || !!savedBatch} loading={tracking.isPending}
+            onClick={() => tracking.mutate()}>保存本次选股并跟踪</Button>}
+          {ownedStrategy && !canTrack && <Text type="secondary">请用该版本原公式运行筛选或排序，再保存信号。</Text>}
+          {savedBatch && <Link to={'/strategies/' + sourceStrategyId + '?signal_batch=' + savedBatch + '#signal-tracking'}>查看信号跟踪</Link>}
+        </Space>}
         <Table
+          scroll={{ x: 'max-content' }}
           rowKey="key"
+          rowSelection={{
+            selectedRowKeys: selectedCodes, preserveSelectedRowKeys: true,
+            onChange: (next) => setSelectedCodes(next.map(String)),
+            renderCell: (_checked, _row, _index, node) => <span onClick={(event) => event.stopPropagation()}>{node}</span>,
+          }}
           dataSource={rows}
           onRow={(row) => ({ onClick: () => setSelectedStock(row), style: { cursor: 'pointer' } })}
           columns={[
             { title: '#', dataIndex: 'rank', width: 64, render: (v: number) => <Text style={{ fontFamily: 'monospace', color: v <= 3 ? '#f0b90b' : '#8b949e' }}>{v}</Text> },
             { title: '股票代码', dataIndex: 'stock_code', width: 120, render: (v: string) => <Text style={{ fontFamily: 'monospace' }}>{v}</Text> },
             { title: '名称', dataIndex: 'stock_name', width: 160 },
-            { title: '交易所', dataIndex: 'exchange', width: 100, render: (v: string) => <Tag bordered={false}>{exchangeLabel[v] ?? v}</Tag> },
+            {
+              title: '股票看板', width: 105,
+              render: (_, row) => <Link to={stockQuotePath(row.stock_code, selectedDate)} state={{ stockQuoteReturn: pathname + search }} onClick={(event) => event.stopPropagation()}>查看行情</Link>,
+            },
+            { title: '交易所', dataIndex: 'exchange', width: 100, render: (v: string) => <Tag bordered={false}>{exchangeNames[v] ?? v}</Tag> },
             { title: '行业', dataIndex: 'industry', ellipsis: true },
             { title: '分数', dataIndex: 'score', width: 120, align: 'right' as const, render: (v?: number) => v == null ? <Text type="secondary">-</Text> : <Text style={{ fontFamily: 'monospace', color: '#16c784' }}>{v.toFixed(4)}</Text> },
           ]}
           pagination={{ pageSize: 20, showSizeChanger: false }}
-          locale={{ emptyText: <Empty description="执行选股后查看结果" style={{ padding: 32 }} /> }}
+          locale={{ emptyText: <Empty description={result ? '当前条件下无命中股票' : '执行选股后查看结果'} style={{ padding: 32 }} /> }}
         />
       </Card>
 

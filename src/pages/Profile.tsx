@@ -1,4 +1,5 @@
-import { useParams, useNavigate } from 'react-router-dom';
+import Statistic from '@/components/ResponsiveStatistic';
+import { Link, useParams, useNavigate } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Card,
@@ -12,7 +13,6 @@ import {
   Row,
   Col,
   Table,
-  Statistic,
   App,
 } from 'antd';
 import { UserOutlined, ArrowLeftOutlined } from '@ant-design/icons';
@@ -99,32 +99,33 @@ export default function Profile() {
               icon={<UserOutlined />}
             />
           </Col>
-          <Col flex="auto">
-            <Space align="center" size={12}>
-              <Title level={4} style={{ margin: 0 }}>{u.username}</Title>
+          <Col flex="auto" style={{ minWidth: 0 }}>
+            <Space align="center" size={12} wrap>
+              <Title level={4} style={{ margin: 0 }}>{u.nickname?.trim() || u.username}</Title>
               {u.verified_status === 2 && <Tag bordered={false} color="blue">已认证</Tag>}
               {u.creator_status > 0 && <Tag bordered={false} color="green">{u.creator_status === 2 ? '认证创作者' : '创作者'}</Tag>}
               {u.membership_tier && u.membership_tier !== 'FREE' && (
                 <Tag bordered={false} color="gold">{u.membership_tier}</Tag>
               )}
             </Space>
+            {u.nickname?.trim() && u.nickname.trim() !== u.username && <Text type="secondary">@{u.username}</Text>}
             <Paragraph type="secondary" style={{ margin: '4px 0 0' }}>
               {u.bio || '这位创作者还没有留下简介'}
             </Paragraph>
             <Text style={{ fontSize: 12, color: '#484f58' }}>
-              加入于 {dayjs.unix(u.created_at).format('YYYY-MM-DD')}
+              {[u.location, `加入于 ${dayjs.unix(u.created_at).format('YYYY-MM-DD')}`].filter(Boolean).join(' · ')}
             </Text>
           </Col>
-          <Col>
-            <Row gutter={32}>
-              <Col><Statistic title="策略" value={profile.strategy_count} /></Col>
-              <Col><Statistic title="回测" value={profile.backtest_count} /></Col>
-              <Col><Statistic title="粉丝" value={profile.follower_count} /></Col>
-              <Col><Statistic title="关注" value={profile.following_count} /></Col>
-            </Row>
+          <Col className="profile-metrics-column">
+            <div className="profile-metrics">
+              <Statistic title="策略" value={profile.strategy_count} />
+              <Statistic title="回测" value={profile.backtest_count} />
+              <Statistic title="粉丝" value={profile.follower_count} />
+              <Statistic title="关注" value={profile.following_count} />
+            </div>
           </Col>
           <Col>
-            {!isMe && (
+            {isMe ? <Link to="/settings">编辑资料</Link> : (
               <Button
                 type="primary"
                 loading={followMutation.isPending}
@@ -137,8 +138,9 @@ export default function Profile() {
         </Row>
       </Card>
 
-      <Card title={<Text strong>他的策略</Text>} styles={{ body: { padding: 0 } }}>
+      <Card title={<Text strong>{isMe ? '我的策略' : '公开策略'}</Text>} styles={{ body: { padding: 0 } }}>
         <Table
+          scroll={{ x: 'max-content' }}
           dataSource={strategies?.items ?? []}
           columns={columns}
           rowKey="id"

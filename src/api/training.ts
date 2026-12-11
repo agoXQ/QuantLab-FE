@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import { ApiError, apiClient } from './client';
 import type {
   Page,
   TrainingAccount,
@@ -47,6 +47,13 @@ export interface TrainingReplayPayload {
 }
 
 export const trainingApi = {
+  getActiveSession: () =>
+    apiClient.get<{ session: TrainingSession | null; batch_id: string; training_start_bar_index: number }>('/trainings/active-session')
+      .then(({ data }) => data.session ? { ...data, session: normalizeSession(data.session) } : null)
+      .catch((error: unknown) => {
+        if (error instanceof ApiError && error.status === 404) return null;
+        throw error;
+      }),
   create: (data: CreateTrainingPayload) =>
     apiClient
       .post<{ batch_id: string; opportunities: TrainingOpportunity[] }>('/trainings', data)

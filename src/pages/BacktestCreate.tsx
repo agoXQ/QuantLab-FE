@@ -1,7 +1,7 @@
-import { useMemo } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
+  Alert,
   Card,
   Form,
   Input,
@@ -37,11 +37,11 @@ interface RangeValues {
 export default function BacktestCreate() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
   const { message } = App.useApp();
   const sid = Number(id);
-  const requestedVersionId = Number(searchParams.get('version_id') || 0);
+  const requestedVersion = searchParams.get('version_id');
   const [form] = Form.useForm<RangeValues>();
 
   const { data: strategy, isLoading } = useQuery({
@@ -50,25 +50,30 @@ export default function BacktestCreate() {
     enabled: !!sid,
   });
 
-  const { data: versions } = useQuery({
+  const { data: versions, isLoading: versionsLoading, isError: versionsError, refetch: retryVersions } = useQuery({
     queryKey: ['strategy-versions', sid],
     queryFn: () => strategyApi.listVersions(sid),
     enabled: !!sid,
   });
 
-  const latestVersion = useMemo(
-    () => versions?.find((version) => version.id === requestedVersionId) ?? versions?.[0],
-    [requestedVersionId, versions],
-  );
+  const selectedVersion = requestedVersion === null
+    ? versions?.[0]
+    : versions?.find((version) => String(version.id) === requestedVersion);
+  const missingVersion = requestedVersion !== null && !!versions && !selectedVersion;
+  const changeVersion = (versionId: number) => {
+    const params = new URLSearchParams(searchParams);
+    params.set('version_id', String(versionId));
+    setSearchParams(params, { replace: true });
+  };
 
   const createMutation = useMutation({
     mutationFn: async (v: RangeValues) => {
-      if (!latestVersion) throw new Error('该策略暂无可用版本');
+      if (!selectedVersion || versionsError) throw new Error('请选择可用的策略版本');
       const start = v.range[0].format('YYYY-MM-DD');
       const end = v.range[1].format('YYYY-MM-DD');
       const jobId = await backtestApi.create({
         strategy_id: sid,
-        version_id: latestVersion.id,
+        version_id: selectedVersion.id,
         start_date: start,
         end_date: end,
         execution_mode: v.execution_mode ?? 'trading',
@@ -94,18 +99,19 @@ export default function BacktestCreate() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(-1)} style={{ color: '#8b949e' }}>
+      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(`/strategies/${sid}`)} style={{ color: '#8b949e' }}>
         返回
       </Button>
 
       <Row gutter={24}>
-        <Col span={15}>
+        <Col xs={24} md={15}>
           <Card title={<Title level={5} style={{ margin: 0 }}>新建回测</Title>}>
             <Paragraph type="secondary" style={{ fontSize: 12 }}>
               选择回测区间和执行模型。默认交易型策略只在买入/卖出信号触发时交易；组合轮动模式按调仓频率做目标池再平衡。
             </Paragraph>
             <Form
               form={form}
+              onFinish={(values) => createMutation.mutate(values)}
               layout="vertical"
               requiredMark
               initialValues={{
@@ -159,8 +165,8 @@ export default function BacktestCreate() {
                   type="primary"
                   icon={<PlayCircleOutlined />}
                   loading={createMutation.isPending}
-                  disabled={!latestVersion}
-                  onClick={() => form.validateFields().then((v) => createMutation.mutate(v))}
+                  disabled={!selectedVersion || versionsError}
+                  htmlType="submit"
                 >
                   开始回测
                 </Button>
@@ -169,23 +175,42 @@ export default function BacktestCreate() {
           </Card>
         </Col>
 
-        <Col span={9}>
+        <Col xs={24} md={9}>
           <Card title={<Text strong>策略概览</Text>}>
             <Descriptions size="small" column={1}>
               <Descriptions.Item label="名称">{strategy.title}</Descriptions.Item>
               <Descriptions.Item label="分类">{strategy.category || '—'}</Descriptions.Item>
-              <Descriptions.Item label={requestedVersionId ? '指定版本' : '最新版本'}>
-                {latestVersion ? `v${latestVersion.version_no ?? latestVersion.id}` : '—'}
-              </Descriptions.Item>
               <Descriptions.Item label="创建时间">
                 {dayjs.unix(strategy.created_at).format('YYYY-MM-DD')}
               </Descriptions.Item>
             </Descriptions>
-            {latestVersion?.can_view_formula === false ? (
+            <Space direction="vertical" size={8} style={{ width: '100%', marginTop: 16 }}>
+              <label htmlFor="backtest-version">回测版本</label>
+              <Select
+                id="backtest-version"
+                value={selectedVersion?.id}
+                onChange={changeVersion}
+                loading={versionsLoading}
+                placeholder="选择策略版本"
+                options={(versions ?? []).map(({ id, version_no }) => ({
+                  value: id,
+                  label: `v${String(version_no ?? id).replace(/^v/i, '')}`,
+                }))}
+                style={{ width: '100%' }}
+              />
+              {versionsError ? (
+                <Alert type="error" showIcon title="版本加载失败" action={<Button onClick={() => retryVersions()}>重试</Button>} />
+              ) : missingVersion ? (
+                <Alert type="warning" showIcon title="链接中的策略版本不可用，请重新选择" />
+              ) : versions?.length === 0 && (
+                <Alert type="info" showIcon title="该策略尚无可用版本，请先保存一个版本" />
+              )}
+            </Space>
+            {selectedVersion?.can_view_formula === false ? (
               <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
                 暂无权限查看该版本公式明文，但可以按版本权限创建回测任务。
               </Paragraph>
-            ) : latestVersion?.formula_text && (
+            ) : selectedVersion?.formula_text && (
               <>
                 <Text strong style={{ display: 'block', margin: '12px 0 6px' }}>
                   公式预览
@@ -205,7 +230,7 @@ export default function BacktestCreate() {
                     overflow: 'auto',
                   }}
                 >
-                  {latestVersion.formula_text}
+                  {selectedVersion.formula_text}
                 </pre>
               </>
             )}

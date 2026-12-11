@@ -5,6 +5,8 @@
 export interface User {
   id: number
   username: string;
+  nickname?: string;
+  location?: string;
   email: string;
   avatar: string;
   bio: string;
@@ -199,6 +201,7 @@ export interface CommunityComment {
   body: string;
   status: string;
   created_at: number;
+  author?: { name: string; avatar?: string };
 }
 
 export interface CommunityProfile {
@@ -213,6 +216,7 @@ export interface CommunityProfile {
 
 export interface PortfolioItem {
   id: number;
+  strategy_name?: string;
   strategy_id: number;
   weight: number;
   sort_order: number;

@@ -1,3 +1,4 @@
+import RouteButton from '@/components/RouteButton';
 import { isAvailableFormula } from '@/dsl/availability';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -293,11 +294,12 @@ export default function FormulaWorkshop() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Space>
           <FunctionOutlined style={{ fontSize: 20, color: '#16c784' }} />
           <Space direction="vertical" size={2}>
             <Title level={4} style={{ margin: 0 }}>{scope === 'square' ? '公式广场' : '我的公式'}</Title>
+          <RouteButton size="small" to="/learn/formula">选股公式教程</RouteButton>
             <Text type="secondary">{scope === 'square' ? '浏览平台示例公式，快速试用或发布讨论。' : '维护自己的选股、买卖、仓位和风控公式。'}</Text>
           </Space>
         </Space>
@@ -421,6 +423,7 @@ export default function FormulaWorkshop() {
       ) : (
         <Card styles={{ body: { padding: 0 } }}>
           <Table
+          scroll={{ x: 'max-content' }}
             dataSource={filtered}
             columns={columns}
             rowKey="id"

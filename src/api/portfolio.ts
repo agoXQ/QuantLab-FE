@@ -10,9 +10,9 @@ export const portfolioApi = {
     apiClient.get<Page<Portfolio>>('/portfolios', { params }).then((r) => r.data),
   get: (id: number) =>
     apiClient.get<{ portfolio: Portfolio }>(`/portfolios/${id}`).then((r) => r.data.portfolio),
-  create: (data: { name: string; description?: string; visibility?: number }) =>
+  create: (data: { name: string; description?: string; visibility?: 'private' | 'public' | 'unlisted' }) =>
     apiClient.post<{ portfolio_id: number }>('/portfolios', data).then((r) => r.data.portfolio_id),
-  update: (id: number, data: { name?: string; description?: string; visibility?: number }) =>
+  update: (id: number, data: { name?: string; description?: string; visibility?: 'private' | 'public' | 'unlisted' }) =>
     apiClient.put(`/portfolios/${id}`, data).then((r) => r.data),
   remove: (id: number) => apiClient.delete(`/portfolios/${id}`).then((r) => r.data),
   addItem: (id: number, data: { strategy_id: number; weight: number }) =>

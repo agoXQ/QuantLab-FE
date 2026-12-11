@@ -1,18 +1,36 @@
 import { useState } from 'react';
-import { Card, Form, Input, Button, Typography, Divider, message } from 'antd';
+import { Card, Form, Input, Button, Typography, Divider, App } from 'antd';
 import { MailOutlined, LockOutlined, UserOutlined } from '@ant-design/icons';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { userApi } from '@/api/user';
 import { useTokenStore } from '@/store/auth';
 import { ApiError } from '@/api/client';
 import BrandIcon from '@/components/BrandIcon';
+import { loginDestination, loginPath } from '@/utils/loginRedirect';
 
 const { Title, Text } = Typography;
+const usernameHint = '用户名须为 3–64 位，可使用英文字母、数字、下划线、点和连字符';
+const usernamePattern = /^[a-zA-Z0-9_.-]{3,64}$/;
+const authErrorMessages: Record<string, string> = {
+  'username is invalid': usernameHint,
+  'email format is invalid': '请输入有效的邮箱地址',
+  'email is required': '请输入邮箱',
+  'password is too weak': '密码至少 8 位',
+  'email is already taken': '该邮箱已注册，请登录',
+  'username is already taken': '该用户名已被使用',
+  'invalid credentials': '邮箱或密码不正确',
+  'account is suspended': '该账户已暂停使用',
+  'account is banned': '该账户已停用',
+  'account is deleted': '该账户已注销',
+};
 
 export default function Login() {
-  const [mode, setMode] = useState<'login' | 'register'>('login');
+  const [params] = useSearchParams();
+  const mode = params.get('mode') === 'register' ? 'register' : 'login';
+  const destination = loginDestination(params.get('next'));
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const { message } = App.useApp();
   const login = useTokenStore((s) => s.login);
   const [form] = Form.useForm();
 
@@ -26,7 +44,7 @@ export default function Login() {
         // Register endpoint returns only user_id (per user.proto); auto-login
         // so the user lands in the app without a second round-trip.
         await userApi.register({
-          username: values.username,
+          username: values.username.trim(),
           email: values.email,
           password: values.password,
         });
@@ -34,10 +52,12 @@ export default function Login() {
         login({ access_token: res.access_token, refresh_token: res.refresh_token, user_id: res.user_id });
       }
       message.success(mode === 'login' ? '登录成功' : '注册成功');
-      navigate('/');
+      navigate(destination, { replace: true });
     } catch (e) {
-      const msg = e instanceof ApiError ? e.message : '请求失败，请检查网络';
-      message.error(msg);
+      const validation = e instanceof ApiError && e.status < 500
+        ? authErrorMessages[e.message.replace(/^\[\d+\]\s*/, '')]
+        : undefined;
+      message.error(validation ?? (mode === 'login' ? '登录失败，请稍后重试' : '注册失败，请稍后重试'));
     } finally {
       setLoading(false);
     }
@@ -45,6 +65,7 @@ export default function Login() {
 
   return (
     <div
+      className="login-page"
       style={{
         minHeight: '100vh',
         display: 'flex',
@@ -68,14 +89,15 @@ export default function Login() {
       />
       <Card
         style={{
-          width: 400,
+          width: 'min(400px, calc(100vw - 32px))',
           background: '#161b22',
           border: '1px solid #2a313c',
           position: 'relative',
           zIndex: 1,
         }}
       >
-        <div style={{ textAlign: 'center', marginBottom: 28 }}>
+        <Link to="/welcome">返回首页</Link>
+        <div style={{ textAlign: 'center', margin: '16px 0 28px' }}>
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
             <BrandIcon size={48} />
           </div>
@@ -91,7 +113,10 @@ export default function Login() {
           {(['login', 'register'] as const).map((m) => (
             <button
               key={m}
-              onClick={() => setMode(m)}
+              type="button"
+              aria-pressed={mode === m}
+              disabled={loading}
+              onClick={() => navigate(loginPath(destination, m === 'register'), { replace: true })}
               style={{
                 flex: 1,
                 padding: '7px 0',
@@ -112,15 +137,19 @@ export default function Login() {
 
         <Form form={form} layout="vertical" onFinish={onFinish} requiredMark={false}>
           {mode === 'register' && (
-            <Form.Item name="username" rules={[{ required: true, message: '请输入用户名' }]}>
-              <Input prefix={<UserOutlined />} placeholder="用户名" size="large" />
+            <Form.Item name="username" label="用户名" extra={usernameHint}
+              rules={[
+                { required: true, whitespace: true, message: '请输入用户名' },
+                { pattern: usernamePattern, transform: (value) => value?.trim(), message: usernameHint },
+              ]}>
+              <Input prefix={<UserOutlined />} autoComplete="username" size="large" />
             </Form.Item>
           )}
-          <Form.Item name="email" rules={[{ required: true, message: '请输入邮箱' }, { type: 'email', message: '邮箱格式不正确' }]}>
-            <Input prefix={<MailOutlined />} placeholder="邮箱" size="large" />
+          <Form.Item name="email" label="邮箱" rules={[{ required: true, message: '请输入邮箱' }, { type: 'email', message: '邮箱格式不正确' }]}>
+            <Input prefix={<MailOutlined />} type="email" autoComplete="email" size="large" />
           </Form.Item>
-          <Form.Item name="password" rules={[{ required: true, message: '请输入密码' }, { min: 8, message: '密码至少 8 位' }]}>
-            <Input.Password prefix={<LockOutlined />} placeholder="密码" size="large" />
+          <Form.Item name="password" label="密码" rules={[{ required: true, message: '请输入密码' }, { min: 8, message: '密码至少 8 位' }]}>
+            <Input.Password prefix={<LockOutlined />} autoComplete={mode === 'login' ? 'current-password' : 'new-password'} size="large" />
           </Form.Item>
           <Form.Item style={{ marginBottom: 12 }}>
             <Button type="primary" htmlType="submit" block size="large" loading={loading}>
@@ -134,14 +163,14 @@ export default function Login() {
           {mode === 'login' ? (
             <Text style={{ fontSize: 12, color: '#8b949e' }}>
               还没有账户？
-              <Link to="/login" onClick={() => setMode('register')} style={{ color: '#16c784', marginLeft: 4 }}>
+              <Link to={loginPath(destination, true)} style={{ color: '#16c784', marginLeft: 4 }}>
                 立即注册
               </Link>
             </Text>
           ) : (
             <Text style={{ fontSize: 12, color: '#8b949e' }}>
               已有账户？
-              <Link to="/login" onClick={() => setMode('login')} style={{ color: '#16c784', marginLeft: 4 }}>
+              <Link to={loginPath(destination)} style={{ color: '#16c784', marginLeft: 4 }}>
                 去登录
               </Link>
             </Text>

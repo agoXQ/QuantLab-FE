@@ -1,4 +1,5 @@
-import { Card, Statistic } from 'antd';
+import { Card } from 'antd';
+import ResponsiveStatistic from './ResponsiveStatistic';
 import type { ReactNode } from 'react';
 
 interface Props {
@@ -12,8 +13,8 @@ interface Props {
 
 export default function MetricCard({ title, value, precision = 2, suffix, prefix, valueColor }: Props) {
   return (
-    <Card size="small" style={{ height: '100%' }}>
-      <Statistic
+    <Card className="metric-card" size="small" style={{ height: '100%' }}>
+      <ResponsiveStatistic
         title={<span style={{ fontSize: 12, color: '#8b949e' }}>{title}</span>}
         value={value}
         precision={precision}

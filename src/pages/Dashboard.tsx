@@ -1,11 +1,13 @@
+import ResponsiveStatistic from '@/components/ResponsiveStatistic';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Card, Table, Tag, Typography, Skeleton, Empty, Segmented, Row, Col, Space } from 'antd';
+import { Alert, Button, Card, Table, Tag, Typography, Skeleton, Empty, Segmented, Row, Col, Space } from 'antd';
 import { ArrowUpOutlined, ArrowDownOutlined, TrophyOutlined } from '@ant-design/icons';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { rankingApi } from '@/api/ranking';
 import { strategyApi } from '@/api/strategy';
 import { dashboardApi } from '@/api/dashboard';
+import RouteButton from '@/components/RouteButton';
 import MetricValue from '@/components/MetricValue';
 import type { RankingItem, Strategy } from '@/types';
 
@@ -32,13 +34,13 @@ export default function Dashboard() {
     refetchInterval: 5 * 60_000,
   });
 
-  const { data: ranking, isLoading: rankLoading } = useQuery({
+  const { data: ranking, isLoading: rankLoading, isError: rankError, refetch: refetchRank } = useQuery({
     queryKey: ['ranking', period],
     queryFn: () => rankingApi.list({ type: 1, period: periodLabels[period], limit: 10 }),
     staleTime: 60_000,
   });
 
-  const { data: hotStrategies } = useQuery({
+  const { data: hotStrategies, isLoading: hotLoading, isError: hotError, refetch: refetchHot } = useQuery({
     queryKey: ['strategies', 'hot'],
     queryFn: () => strategyApi.list({ sort: 'favorite_count', limit: 6 }),
     staleTime: 60_000,
@@ -118,6 +120,14 @@ export default function Dashboard() {
 
   return (
     <Space direction="vertical" size={24} style={{ width: '100%' }}>
+      <Card title="开始研究">
+        <Space wrap>
+          <RouteButton type="primary" to="/trainings">开始 K 线训练</RouteButton>
+          <RouteButton to="/strategies">选择策略回测</RouteButton>
+          <RouteButton to="/markets">股票看板</RouteButton>
+          <Link to="/learn">入门教程</Link>
+        </Space>
+      </Card>
       {/* Hero metrics strip */}
       <Row gutter={16}>
         {[
@@ -126,10 +136,9 @@ export default function Dashboard() {
           { label: '社区创作者', value: metrics?.community_creators.toLocaleString('zh-CN') ?? '—', sub: '已开通且账户正常' },
           { label: '数据覆盖', value: '5000+', sub: 'A股全市场' },
         ].map((m) => (
-          <Col span={6} key={m.label}>
+          <Col xs={12} md={6} key={m.label}>
             <Card size="small">
-              <Text style={{ fontSize: 12, color: '#8b949e', display: 'block' }}>{m.label}</Text>
-              <Text style={{ fontSize: 24, fontWeight: 700, fontFamily: 'monospace' }}>{m.value}</Text>
+              <ResponsiveStatistic title={m.label} value={m.value} styles={{ content: { fontWeight: 650 } }} />
               <Text style={{ fontSize: 11, color: '#484f58', display: 'block' }}>{m.sub}</Text>
             </Card>
           </Col>
@@ -140,7 +149,7 @@ export default function Dashboard() {
 
       <Row gutter={24}>
         {/* Ranking table */}
-        <Col span={16}>
+        <Col xs={24} md={16}>
           <Card
             title={
               <Space>
@@ -162,6 +171,8 @@ export default function Dashboard() {
           >
             {rankLoading ? (
               <Skeleton active paragraph={{ rows: 6 }} style={{ padding: 24 }} />
+            ) : rankError ? (
+              <Alert type="error" showIcon title="排行榜加载失败" action={<Button onClick={() => refetchRank()}>重试</Button>} />
             ) : ranking && ranking.items.length > 0 ? (
               <Table
                 dataSource={ranking.items}
@@ -179,7 +190,7 @@ export default function Dashboard() {
         </Col>
 
         {/* Hot strategies sidebar */}
-        <Col span={8}>
+        <Col xs={24} md={8}>
           <Card title={<Title level={5} style={{ margin: 0 }}>热门策略</Title>} styles={{ body: { padding: 12 } }}>
             <Space direction="vertical" size={10} style={{ width: '100%' }}>
               {(hotStrategies?.items ?? []).map((s: Strategy) => (
@@ -201,9 +212,9 @@ export default function Dashboard() {
                   </div>
                 </Card>
               ))}
-              {(hotStrategies?.items ?? []).length === 0 && (
-                <Empty description="暂无策略" style={{ padding: 24 }} />
-              )}
+              {hotLoading ? <Skeleton active paragraph={{ rows: 2 }} /> : hotError ? (
+                <Alert type="error" showIcon title="热门策略加载失败" action={<Button onClick={() => refetchHot()}>重试</Button>} />
+              ) : !hotStrategies?.items.length && <Empty description="暂无策略" style={{ padding: 24 }} />}
             </Space>
           </Card>
         </Col>

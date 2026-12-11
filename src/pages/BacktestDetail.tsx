@@ -20,6 +20,7 @@ import {
 import { ArrowLeftOutlined, LineChartOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { backtestApi } from '@/api/backtest';
+import MobileSection from '@/components/MobileSection';
 import MetricCard from '@/components/MetricCard';
 import MetricValue from '@/components/MetricValue';
 import EquityChart from '@/components/EquityChart';
@@ -125,7 +126,7 @@ export default function BacktestDetail() {
   const running = job.status === 'RUNNING' || job.status === 'QUEUED';
   const failed = job.status === 'FAILED' || job.status === 'CANCELLED';
   const progress = Math.min(100, Math.max(0, Math.round((job.progress ?? 0) * 1000) / 10));
-  const executionMode = jobBundle?.config.execution_mode === 'rebalance' ? '组合轮动/再平衡' : '交易型策略';
+  const executionMode = jobBundle?.config?.execution_mode === 'rebalance' ? '组合轮动/再平衡' : '交易型策略';
 
   const tradeColumns = [
     { title: '交易时间', dataIndex: 'trade_time', width: 160, render: formatTimestamp },
@@ -203,13 +204,14 @@ export default function BacktestDetail() {
 
   const renderExplanation = (record: BacktestExplanation) => (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
-      <Descriptions size="small" column={4}>
+      <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
         <Descriptions.Item label="现金">{formatInteger(record.portfolio_snapshot?.cash)}</Descriptions.Item>
         <Descriptions.Item label="市值">{formatInteger(record.portfolio_snapshot?.market_value)}</Descriptions.Item>
         <Descriptions.Item label="总资产">{formatInteger(record.portfolio_snapshot?.total_asset)}</Descriptions.Item>
         <Descriptions.Item label="持仓数">{formatInteger(record.portfolio_snapshot?.position_count)}</Descriptions.Item>
       </Descriptions>
       <Table
+          scroll={{ x: 'max-content' }}
         title={() => <Text strong>信号（买入 / 卖出 / 排名）</Text>}
         dataSource={[...(record.buy_signals ?? []), ...(record.sell_signals ?? []), ...(record.ranking_signals ?? [])]}
         columns={signalColumns}
@@ -219,6 +221,7 @@ export default function BacktestDetail() {
         locale={{ emptyText: <Empty description="当日无信号" /> }}
       />
       <Table
+          scroll={{ x: 'max-content' }}
         title={() => <Text strong>订单（提交 / 匹配）</Text>}
         dataSource={[...(record.submitted_orders ?? []), ...(record.matched_orders ?? [])]}
         columns={orderColumns}
@@ -232,7 +235,7 @@ export default function BacktestDetail() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/backtests')} style={{ color: '#8b949e' }}>
           返回列表
         </Button>
@@ -263,13 +266,15 @@ export default function BacktestDetail() {
           </Text>
         </Space>
         <Divider style={{ margin: '16px 0' }} />
-        <Descriptions size="small" column={4}>
+        <MobileSection title="回测参数与时间">
+        <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
           <Descriptions.Item label="区间">{job.start_date} → {job.end_date}</Descriptions.Item>
           <Descriptions.Item label="基准">{job.benchmark || '沪深300'}</Descriptions.Item>
           <Descriptions.Item label="模型">{executionMode}</Descriptions.Item>
           <Descriptions.Item label="初始资金">{job.initial_capital?.toLocaleString() ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="创建">{job.created_at ? dayjs.unix(job.created_at).format('YYYY-MM-DD HH:mm') : '—'}</Descriptions.Item>
         </Descriptions>
+        </MobileSection>
         {running && (
           <div style={{ marginTop: 16 }}>
             <Progress percent={progress} status="active" strokeColor="#16c784" />
@@ -282,15 +287,15 @@ export default function BacktestDetail() {
 
       {done && report ? (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
-          <Row gutter={16}>
-            <Col span={6}><MetricCard title="累计收益" value={report.total_return * 100} precision={2} suffix="%" valueColor={report.total_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
-            <Col span={6}><MetricCard title="年化收益" value={report.annual_return * 100} precision={2} suffix="%" valueColor={report.annual_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
-            <Col span={6}><MetricCard title="夏普比率" value={report.sharpe_ratio} precision={2} valueColor={report.sharpe_ratio >= 1 ? '#16c784' : '#e6edf3'} /></Col>
-            <Col span={6}><MetricCard title="最大回撤" value={report.max_drawdown * 100} precision={2} suffix="%" valueColor="#ea3943" /></Col>
-            <Col span={6} style={{ marginTop: 16 }}><MetricCard title="胜率" value={report.win_rate * 100} precision={1} suffix="%" /></Col>
-            <Col span={6} style={{ marginTop: 16 }}><MetricCard title="波动率" value={report.volatility * 100} precision={2} suffix="%" /></Col>
-            <Col span={6} style={{ marginTop: 16 }}><MetricCard title="Alpha" value={report.alpha} precision={2} valueColor={report.alpha >= 0 ? '#16c784' : '#ea3943'} /></Col>
-            <Col span={6} style={{ marginTop: 16 }}><MetricCard title="Beta" value={report.beta} precision={2} /></Col>
+          <Row gutter={[12, 12]}>
+            <Col xs={12} md={6}><MetricCard title="累计收益" value={report.total_return * 100} precision={2} suffix="%" valueColor={report.total_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
+            <Col xs={12} md={6}><MetricCard title="年化收益" value={report.annual_return * 100} precision={2} suffix="%" valueColor={report.annual_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
+            <Col xs={12} md={6}><MetricCard title="夏普比率" value={report.sharpe_ratio} precision={2} valueColor={report.sharpe_ratio >= 1 ? '#16c784' : '#e6edf3'} /></Col>
+            <Col xs={12} md={6}><MetricCard title="最大回撤" value={report.max_drawdown * 100} precision={2} suffix="%" valueColor="#ea3943" /></Col>
+            <Col xs={12} md={6}><MetricCard title="胜率" value={report.win_rate * 100} precision={1} suffix="%" /></Col>
+            <Col xs={12} md={6}><MetricCard title="波动率" value={report.volatility * 100} precision={2} suffix="%" /></Col>
+            <Col xs={12} md={6}><MetricCard title="Alpha" value={report.alpha} precision={2} valueColor={report.alpha >= 0 ? '#16c784' : '#ea3943'} /></Col>
+            <Col xs={12} md={6}><MetricCard title="Beta" value={report.beta} precision={2} /></Col>
           </Row>
           <Card title={<Text strong>净值曲线</Text>}>
             {report.equity_curve?.length ? (
@@ -338,6 +343,7 @@ export default function BacktestDetail() {
                 label: `交易记录 (${tradesPage?.items.length ?? 0})`,
                 children: (
                   <Table
+          scroll={{ x: 'max-content' }}
                     dataSource={tradesPage?.items ?? []}
                     columns={tradeColumns}
                     rowKey={(r: Trade) => `${r.id}-${r.stock_code}`}
@@ -352,6 +358,7 @@ export default function BacktestDetail() {
                 label: `订单流水 (${ordersPage?.items.length ?? 0})`,
                 children: (
                   <Table
+          scroll={{ x: 'max-content' }}
                     dataSource={ordersPage?.items ?? []}
                     columns={backtestOrderColumns}
                     rowKey={(r: BacktestOrder) => `${r.id}-${r.stock_code}`}
@@ -366,6 +373,7 @@ export default function BacktestDetail() {
                 label: `期末持仓 (${positions?.length ?? 0})`,
                 children: (
                   <Table
+          scroll={{ x: 'max-content' }}
                     dataSource={positions ?? []}
                     columns={positionColumns}
                     rowKey={(r: Position) => `${r.job_id}-${r.trade_date}-${r.stock_code}`}
@@ -380,6 +388,7 @@ export default function BacktestDetail() {
                 label: `解释日志 (${explanations?.length ?? 0})`,
                 children: (
                   <Table
+          scroll={{ x: 'max-content' }}
                     dataSource={explanations ?? []}
                     columns={explanationColumns}
                     rowKey={(r: BacktestExplanation) => `${r.job_id}-${r.trade_date}`}

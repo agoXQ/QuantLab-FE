@@ -1,5 +1,5 @@
 import { isAvailableFormula } from '@/dsl/availability';
-import { useState, useMemo } from 'react';
+import { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
   Card,
@@ -12,7 +12,6 @@ import {
   Select,
   Empty,
   Skeleton,
-  Input,
   Row,
   Col,
   Alert,
@@ -25,7 +24,8 @@ import {
   ExperimentOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { maExpression, maWindows } from '@/utils/maExample';
 import FormulaEditor from '@/components/FormulaEditor';
 import { formulaApi, type EvaluateResult } from '@/api/formula';
 import { marketApi, type Security } from '@/api/market';
@@ -40,30 +40,26 @@ export default function FormulaSandbox() {
   const { message } = App.useApp();
   const formulaStore = useFormulaStore();
 
-  const [expr, setExpr] = useState('');
+  const [params] = useSearchParams();
+  const window = maWindows.find((days) => String(days) === params.get('window')) ?? 20;
+  const [expr, setExpr] = useState(() => params.get('example') === 'ma' ? maExpression(window) : '');
   const [asOf, setAsOf] = useState<Dayjs | null>(dayjs());
   const [selectedUniverse, setSelectedUniverse] = useState<string[]>([]);
   const [universeSearch, setUniverseSearch] = useState('');
   const [presetFormula, setPresetFormula] = useState<string | undefined>();
 
-  // Load securities for the universe picker. Paginated behind a search
-  // input; the user can also type stock codes directly.
-  const { data: securitiesData, isLoading: secLoading } = useQuery({
-    queryKey: ['securities', universeSearch, 200],
-    queryFn: () => marketApi.listSecurities({ limit: 200 }),
+  const [keyword, setKeyword] = useState('');
+  useEffect(() => {
+    const timer = setTimeout(() => setKeyword(universeSearch.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [universeSearch]);
+
+  const securities = useQuery({
+    queryKey: ['securities', 'search', keyword],
+    queryFn: () => marketApi.listSecurities({ limit: 50, keyword: keyword || undefined }),
     staleTime: 300_000,
   });
-
-  const allSecurities = securitiesData?.items ?? [];
-  const filteredSecurities = useMemo(() => {
-    if (!universeSearch) return allSecurities;
-    const q = universeSearch.toLowerCase();
-    return allSecurities.filter(
-      (s) =>
-        s.stock_code.toLowerCase().includes(q) ||
-        s.stock_name.toLowerCase().includes(q),
-    );
-  }, [allSecurities, universeSearch]);
+  const searching = securities.isFetching || keyword !== universeSearch.trim();
 
   const evaluateMutation = useMutation({
     mutationFn: () => {
@@ -97,18 +93,19 @@ export default function FormulaSandbox() {
     }
   };
 
-  const universeOptions = filteredSecurities.map((s: Security) => ({
+  const universeOptions = (securities.data?.items ?? []).map((s: Security) => ({
     label: `${s.stock_code} ${s.stock_name}`,
     value: s.stock_code,
   }));
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Space>
           <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/formulas')} style={{ color: '#8b949e' }} />
           <ExperimentOutlined style={{ fontSize: 20, color: '#16c784' }} />
           <Title level={4} style={{ margin: 0 }}>公式试算</Title>
+          <Link to="/learn/formula">选股公式教程</Link>
         </Space>
         <Button
           type="primary"
@@ -122,7 +119,7 @@ export default function FormulaSandbox() {
       </div>
 
       <Row gutter={24}>
-        <Col span={14}>
+        <Col xs={24} md={14}>
           <Card title={<Space><ThunderboltOutlined /> 公式输入</Space>}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               <div>
@@ -132,7 +129,7 @@ export default function FormulaSandbox() {
                 <Select
                   size="small"
                   placeholder="选择已保存的公式…"
-                  style={{ width: 260 }}
+                  style={{ width: '100%', maxWidth: 260 }}
                   value={presetFormula}
                   onChange={pickPresetFormula}
                   options={formulaStore.formulas.filter((f) => isAvailableFormula(f.expression)).map((f) => ({
@@ -155,7 +152,7 @@ export default function FormulaSandbox() {
           </Card>
         </Col>
 
-        <Col span={10}>
+        <Col xs={24} md={10}>
           <Card title={<Space><ExperimentOutlined /> 执行参数</Space>}>
             <Space direction="vertical" size={16} style={{ width: '100%' }}>
               <div>
@@ -171,25 +168,20 @@ export default function FormulaSandbox() {
                 <Text strong style={{ display: 'block', marginBottom: 6 }}>
                   股票池（已选 {selectedUniverse.length} 只）
                 </Text>
-                <Input
-                  placeholder="搜索股票代码或名称…"
-                  value={universeSearch}
-                  onChange={(e) => setUniverseSearch(e.target.value)}
-                  style={{ marginBottom: 8 }}
-                  allowClear
-                />
                 <Select
+                  aria-label="搜索股票代码或名称"
                   mode="multiple"
-                  placeholder="选择股票加入股票池"
+                  placeholder="输入股票代码或名称"
                   value={selectedUniverse}
                   onChange={setSelectedUniverse}
-                  options={universeOptions}
+                  options={searching ? [] : universeOptions}
                   style={{ width: '100%' }}
                   maxTagCount={5}
-                  loading={secLoading}
-                  showSearch={false}
-                  filterSort={(a, b) => String(a.value).localeCompare(String(b.value))}
+                  loading={searching}
+                  showSearch={{ searchValue: universeSearch, onSearch: setUniverseSearch, filterOption: false }}
+                  notFoundContent={searching ? '正在查询…' : securities.isError ? '股票查询失败' : '没有匹配的股票'}
                 />
+                {securities.isError && !searching && <Button type="link" onClick={() => securities.refetch()}>重试股票查询</Button>}
               </div>
             </Space>
           </Card>
@@ -231,6 +223,7 @@ function ResultTable({ result }: { result: EvaluateResult }) {
     const data = result.selection.map((code, i) => ({ key: code, rank: i + 1, stock_code: code }));
     return (
       <Table
+          scroll={{ x: 'max-content' }}
         dataSource={data}
         columns={[
           { title: '#', dataIndex: 'rank', width: 60, render: (r: number) => <Text style={{ fontFamily: 'monospace', color: r <= 3 ? '#f0b90b' : '#8b949e' }}>{r}</Text> },
@@ -246,6 +239,7 @@ function ResultTable({ result }: { result: EvaluateResult }) {
   if (result.ranking && result.ranking.length > 0) {
     return (
       <Table
+          scroll={{ x: 'max-content' }}
         dataSource={result.ranking.map((r, i) => ({ ...r, key: r.stock_code, rank: i + 1 }))}
         columns={[
           { title: '排名', dataIndex: 'rank', width: 60, render: (r: number) => <Text style={{ fontFamily: 'monospace', color: r <= 3 ? '#f0b90b' : '#8b949e' }}>{r}</Text> },
@@ -262,6 +256,7 @@ function ResultTable({ result }: { result: EvaluateResult }) {
   if (result.values && result.values.length > 0) {
     return (
       <Table
+          scroll={{ x: 'max-content' }}
         dataSource={result.values.map((v) => ({ ...v, key: v.stock_code }))}
         columns={[
           { title: '股票代码', dataIndex: 'stock_code', render: (c: string) => <Text style={{ fontFamily: 'monospace' }}>{c}</Text> },

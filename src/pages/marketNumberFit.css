@@ -1,0 +1,15 @@
+.market-center .market-indices > div,
+.market-center .market-total-value,
+.market-center .market-panel:has(> .market-hero-number) {
+  container-type: inline-size;
+}
+
+.market-center .market-indices > div > strong {
+  font-size: clamp(12px, calc(100cqw / var(--market-number-width, 6.5)), 34px);
+  overflow-wrap: anywhere;
+}
+
+.market-center .market-hero-number {
+  font-size: clamp(12px, calc(100cqw / var(--market-number-width, 7.2)), 34px);
+  overflow-wrap: anywhere;
+}

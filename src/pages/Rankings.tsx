@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Card, Table, Typography, Space, Segmented, Empty, Skeleton } from 'antd';
+import { Alert, Button, Card, Table, Typography, Space, Segmented, Empty, Skeleton } from 'antd';
 import { TrophyOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { rankingApi } from '@/api/ranking';
 import MetricValue from '@/components/MetricValue';
@@ -58,14 +58,14 @@ export default function Rankings() {
   const [period, setPeriod] = useState(6);
   const type = scope === 'strategy' ? strategyType : trainingType;
 
-  const { data: strategyData, isLoading: strategyLoading } = useQuery({
+  const { data: strategyData, isLoading: strategyLoading, isError: strategyError, refetch: refetchStrategy } = useQuery({
     queryKey: ['rankings', 'strategy', strategyType, period],
     queryFn: () => rankingApi.list({ type: strategyType, period, limit: 50 }),
     staleTime: 60_000,
     enabled: scope === 'strategy',
   });
 
-  const { data: trainingData, isLoading: trainingLoading } = useQuery({
+  const { data: trainingData, isLoading: trainingLoading, isError: trainingError, refetch: refetchTraining } = useQuery({
     queryKey: ['rankings', 'training', trainingType, period],
     queryFn: () => rankingApi.trainingList({ type: trainingType, period, limit: 50 }),
     staleTime: 60_000,
@@ -87,7 +87,7 @@ export default function Rankings() {
       width: 220,
       ellipsis: true,
       render: (name: string, record: RankingItem) => (
-        <a onClick={() => navigate(`/strategies/${record.strategy_id}`)} style={{ color: '#e6edf3' }}>{name}</a>
+        <Link to={`/strategies/${record.strategy_id}`} onClick={(event) => event.stopPropagation()} style={{ color: '#e6edf3' }}>{name}</Link>
       ),
     },
     { title: '作者', dataIndex: 'author_name', width: 120, render: (name: string) => <Text style={{ color: '#8b949e' }}>{name || '匿名用户'}</Text> },
@@ -110,12 +110,13 @@ export default function Rankings() {
     { title: '破产', dataIndex: 'bankrupt_count', width: 70, align: 'right' as const },
   ];
 
-  const data = scope === 'strategy' ? strategyData : trainingData;
+  const isError = scope === 'strategy' ? strategyError : trainingError;
+  const refetch = scope === 'strategy' ? refetchStrategy : refetchTraining;
   const isLoading = scope === 'strategy' ? strategyLoading : trainingLoading;
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+      <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <Space>
           <TrophyOutlined style={{ color: '#f0b90b', fontSize: 20 }} />
           <Title level={4} style={{ margin: 0 }}>排行榜</Title>
@@ -139,8 +140,11 @@ export default function Rankings() {
       <Card styles={{ body: { padding: 0 } }}>
         {isLoading ? (
           <Skeleton active paragraph={{ rows: 8 }} style={{ padding: 24 }} />
+        ) : isError ? (
+          <Alert type="error" showIcon title="排行榜加载失败" action={<Button onClick={() => refetch()}>重试</Button>} />
         ) : scope === 'strategy' && strategyData && strategyData.items.length > 0 ? (
           <Table<RankingItem>
+          scroll={{ x: 'max-content' }}
             dataSource={strategyData.items}
             columns={strategyColumns}
             rowKey="strategy_id"
@@ -151,6 +155,7 @@ export default function Rankings() {
           />
         ) : scope === 'training' && trainingData && trainingData.items.length > 0 ? (
           <Table<TrainingRankingItem>
+          scroll={{ x: 'max-content' }}
             dataSource={trainingData.items}
             columns={trainingColumns}
             rowKey="user_id"

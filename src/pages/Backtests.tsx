@@ -1,12 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Card, Empty, Progress, Space, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Card, Empty, Progress, Space, Table, Tag, Typography, Grid } from 'antd';
 import { LineChartOutlined } from '@ant-design/icons';
-import { useNavigate } from 'react-router-dom';
+import type { TableColumnsType } from 'antd';
+import type { ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import RouteButton from '@/components/RouteButton';
 import { backtestApi } from '@/api/backtest';
 import dayjs from 'dayjs';
 import type { BacktestJob } from '@/types';
 
 const { Title, Text } = Typography;
+
+const statusLabels: Record<string, string> = { COMPLETED: '已完成', RUNNING: '运行中', QUEUED: '排队中', FAILED: '失败', CANCELLED: '已取消' };
 
 const statusColor: Record<string, string> = {
   COMPLETED: 'green',
@@ -18,9 +23,10 @@ const statusColor: Record<string, string> = {
 
 export default function Backtests() {
   const navigate = useNavigate();
+  const mobile = !Grid.useBreakpoint().md;
   const qc = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['backtests'],
     queryFn: () => backtestApi.list({ limit: 100 }),
     staleTime: 30_000,
@@ -40,7 +46,7 @@ export default function Backtests() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['backtests'] }),
   });
 
-  const columns = [
+  const columns: TableColumnsType<BacktestJob> = [
     {
       title: '任务 ID',
       dataIndex: 'id',
@@ -59,7 +65,7 @@ export default function Backtests() {
       title: '状态',
       dataIndex: 'status',
       width: 100,
-      render: (s: string) => <Tag bordered={false} color={statusColor[s] ?? 'default'}>{s}</Tag>,
+      render: (s: string) => <Tag bordered={false} color={statusColor[s] ?? 'default'}>{statusLabels[s] ?? s}</Tag>,
     },
     {
       title: '进度',
@@ -110,18 +116,40 @@ export default function Backtests() {
         <LineChartOutlined style={{ fontSize: 20, color: '#16c784' }} />
         <Title level={4} style={{ margin: 0 }}>我的回测</Title>
       </Space>
-      <Card styles={{ body: { padding: 0 } }}>
+      {isError ? <Alert type="error" showIcon title="回测记录加载失败" action={<Button onClick={() => refetch()}>重试</Button>} /> : <Card styles={{ body: { padding: 0 } }}>
         <Table
           dataSource={data?.items ?? []}
-          columns={columns}
+          showHeader={!mobile}
+          columns={mobile ? [{ key: 'summary', render: (_: unknown, r: BacktestJob) => (
+            <article className="mobile-record">
+              <div className="mobile-record-heading">
+                <a className="mobile-record-title" onClick={() => navigate(`/backtests/${r.id}`)}>回测 #{r.id}</a>
+                <Tag color={statusColor[r.status]}>{statusLabels[r.status] ?? r.status}</Tag>
+              </div>
+              <a onClick={(event) => { event.stopPropagation(); navigate(`/strategies/${r.strategy_id}`); }}>策略 #{r.strategy_id}</a>
+              <dl className="mobile-record-details">
+                <div><dt>回测区间</dt><dd>{r.start_date}<br />至 {r.end_date}</dd></div>
+                <div><dt>初始资金</dt><dd>{r.initial_capital?.toLocaleString() ?? '—'}</dd></div>
+                <div><dt>创建时间</dt><dd>{r.created_at ? dayjs.unix(r.created_at).format('YYYY-MM-DD HH:mm') : '—'}</dd></div>
+              </dl>
+              <div className="mobile-record-progress">{columns[4].render!(undefined, r, 0) as ReactNode}</div>
+              <div className="mobile-record-actions">{columns[7].render!(undefined, r, 0) as ReactNode}</div>
+            </article>
+          ) }] : columns}
+          scroll={mobile ? undefined : { x: 1100 }}
           rowKey="id"
           loading={isLoading}
           pagination={{ pageSize: 20, showSizeChanger: false }}
           size="middle"
-          locale={{ emptyText: <Empty description="暂无回测记录" /> }}
+          locale={{ emptyText: <Empty description="暂无回测记录">
+            <Space wrap>
+              <RouteButton type="primary" to="/strategies">选择策略开始回测</RouteButton>
+              <Link to="/learn/backtest">查看示例回测</Link>
+            </Space>
+          </Empty> }}
           onRow={(r) => ({ onClick: () => navigate(`/backtests/${r.id}`), style: { cursor: 'pointer' } })}
         />
-      </Card>
+      </Card>}
     </Space>
   );
 }

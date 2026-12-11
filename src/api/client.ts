@@ -48,8 +48,14 @@ function newRequestId(): string {
 }
 
 // Attach access token + request id.
-apiClient.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  const token = useTokenStore.getState().accessToken;
+apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  let token = useTokenStore.getState().accessToken;
+  // Public endpoints may accept an expired token anonymously without returning 401.
+  // Renew before dispatch so reopening the app also restores authenticated requests.
+  if (token && tokenExpired(token) && !isAuthRequest(config.url)) {
+    const renewed = await refreshAccessToken();
+    token = renewed ?? useTokenStore.getState().accessToken;
+  }
   if (token) {
     config.headers.Authorization = `Bearer ${token}`;
   }
@@ -100,29 +106,53 @@ function isAuthRequest(url?: string) {
   return !!url && (url.includes('/users/login') || url.includes('/users/register') || url.includes('/users/token/refresh'));
 }
 
+function tokenExpired(token: string) {
+  try {
+    const payload = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const { exp } = JSON.parse(atob(payload));
+    return typeof exp === 'number' && exp * 1000 <= Date.now();
+  } catch {
+    return false; // The server validates token authenticity.
+  }
+}
+
+interface RefreshData {
+  user_id?: number;
+  user?: { id?: number };
+  access_token: string;
+  refresh_token: string;
+}
+
 async function refreshAccessToken() {
-  const { refreshToken, logout, login } = useTokenStore.getState();
+  const { refreshToken, userId } = useTokenStore.getState();
   if (!refreshToken) {
-    logout();
+    useTokenStore.getState().logout();
     return null;
   }
+  const stillCurrent = () => useTokenStore.getState().refreshToken === refreshToken;
   refreshPromise ??= refreshClient
-    .post<ApiEnvelope<{ user_id: number; access_token: string; refresh_token: string }>>('/users/token/refresh', {
-      refresh_token: refreshToken,
-    })
-    .then((resp: AxiosResponse<ApiEnvelope<{ user_id: number; access_token: string; refresh_token: string }>>) => {
-      if (resp.data.code !== 0) throw new Error(resp.data.message);
-      const data = resp.data.data;
-      login({ access_token: data.access_token, refresh_token: data.refresh_token, user_id: data.user_id });
+    .post<ApiEnvelope<RefreshData>>('/users/token/refresh', { refresh_token: refreshToken })
+    .then((resp: AxiosResponse<ApiEnvelope<RefreshData>>) => {
+      const env = resp.data;
+      if (env.code !== 0) throw new ApiError(env.code, env.message, resp.status);
+      const data = env.data;
+      const id = data.user_id ?? data.user?.id ?? userId;
+      if (!data.access_token || !data.refresh_token || !id) throw new Error('Invalid refresh response');
+      // A late response must never sign the user back in after logout/account change.
+      if (!stillCurrent()) return null;
+      useTokenStore.getState().login({ access_token: data.access_token, refresh_token: data.refresh_token, user_id: id });
       return data.access_token;
     })
-    .catch(() => {
-      logout();
+    .catch((error: unknown) => {
+      const status = axios.isAxiosError(error) ? error.response?.status : error instanceof ApiError ? error.status : 0;
+      const code = error instanceof ApiError ? error.code : axios.isAxiosError(error) ? error.response?.data?.code : 0;
+      if (stillCurrent() && (status === 401 || status === 403 || [30011, 30012].includes(code))) {
+        useTokenStore.getState().logout();
+      }
+      // Offline, timeout and service failures are retryable: keep saved credentials.
       return null;
     })
-    .finally(() => {
-      refreshPromise = null;
-    });
+    .finally(() => { refreshPromise = null; });
   return refreshPromise;
 }
 

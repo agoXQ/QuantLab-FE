@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider, App as AntdApp, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -7,11 +7,15 @@ import { quantlabTheme } from '@/theme';
 import AppLayout from '@/components/AppLayout';
 import ErrorBoundary from '@/components/ErrorBoundary';
 import Login from '@/pages/Login';
+import PublicLayout from '@/components/PublicLayout';
+import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
 
 // Route-level code splitting keeps echarts / antd heavy views out of the
 // initial bundle. The shell (layout + login) stays eager for fast first paint.
 const Dashboard = lazy(() => import('@/pages/Dashboard'));
+const StockBoard = lazy(() => import('@/pages/StockBoard'));
+const MarketCenter = lazy(() => import('@/pages/MarketCenter'));
 const StrategyList = lazy(() => import('@/pages/StrategyList'));
 const StrategyDetail = lazy(() => import('@/pages/StrategyDetail'));
 const StrategyEditor = lazy(() => import('@/pages/StrategyEditor'));
@@ -30,6 +34,8 @@ const Settings = lazy(() => import('@/pages/Settings'));
 const FormulaWorkshop = lazy(() => import('@/pages/FormulaWorkshop'));
 const FormulaSandbox = lazy(() => import('@/pages/FormulaSandbox'));
 const FormulaScreener = lazy(() => import('@/pages/FormulaScreener'));
+const Welcome = lazy(() => import('@/pages/Welcome'));
+const Learn = lazy(() => import('@/pages/Learn'));
 const NotFound = lazy(() => import('@/pages/NotFound'));
 
 const queryClient = new QueryClient({
@@ -38,7 +44,18 @@ const queryClient = new QueryClient({
 
 function Protected({ children }: { children: React.ReactNode }) {
   const isAuth = useTokenStore((s) => s.isAuthenticated);
-  return isAuth ? <>{children}</> : <Navigate to="/login" replace />;
+  const login = useLoginPath();
+  return isAuth ? <>{children}</> : <Navigate to={login} replace />;
+}
+
+function Home() {
+  const isAuth = useTokenStore((s) => s.isAuthenticated);
+  return isAuth ? <Navigate to="/workspace" replace /> : <Welcome />;
+}
+
+function BrowseLayout() {
+  const isAuth = useTokenStore((s) => s.isAuthenticated);
+  return isAuth ? <AppLayout /> : <PublicLayout />;
 }
 
 function PageFallback() {
@@ -56,33 +73,45 @@ function AppRoutes() {
       <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route
-            element={
-              <Protected>
-                <AppLayout />
-              </Protected>
-            }
-          >
-            <Route path="/" element={<Dashboard />} />
+          <Route element={<PublicLayout />}>
+            <Route path="/" element={<Home />} />
+            <Route path="/welcome" element={<Welcome />} />
+          </Route>
+          <Route element={<BrowseLayout />}>
+            <Route path="/learn" element={<Learn />} />
+            <Route path="/learn/:topic" element={<Learn />} />
+            <Route path="/markets" element={<MarketCenter view="overview" />} />
+            <Route path="/markets/turnover" element={<MarketCenter view="turnover" />} />
+            <Route path="/markets/funds" element={<MarketCenter view="funds" />} />
+            <Route path="/markets/sectors" element={<MarketCenter view="sectors" />} />
+            <Route path="/markets/sectors/:code" element={<MarketCenter view="sector" />} />
+            <Route path="/markets/watchlist" element={<MarketCenter view="watchlist" />} />
+            <Route path="/markets/etfs" element={<MarketCenter view="etfs" />} />
+            <Route path="/markets/etfs/:code" element={<MarketCenter view="etf" />} />
+            <Route path="/markets/stocks" element={<StockBoard />} />
+            <Route path="/markets/:code" element={<StockBoard />} />
             <Route path="/strategies" element={<StrategyList />} />
-            <Route path="/strategies/new" element={<StrategyEditor />} />
             <Route path="/strategies/:id" element={<StrategyDetail />} />
-            <Route path="/strategies/:id/edit" element={<StrategyEditor />} />
-            <Route path="/strategies/:id/backtest" element={<BacktestCreate />} />
             <Route path="/rankings" element={<Rankings />} />
-            <Route path="/backtests" element={<Backtests />} />
-            <Route path="/backtests/:id" element={<BacktestDetail />} />
-            <Route path="/trainings" element={<Trainings />} />
-            <Route path="/trainings/records/:sessionId" element={<TrainingRecordDetail />} />
             <Route path="/community" element={<Community />} />
             <Route path="/community/:id" element={<CommunityDetail />} />
-            <Route path="/portfolios" element={<Portfolios />} />
-            <Route path="/portfolios/:id" element={<PortfolioDetail />} />
-            <Route path="/u/:id" element={<Profile />} />
-            <Route path="/settings" element={<Settings />} />
-            <Route path="/formulas" element={<FormulaWorkshop />} />
-            <Route path="/formulas/sandbox" element={<FormulaSandbox />} />
-            <Route path="/formulas/screener" element={<FormulaScreener />} />
+            <Route element={<Protected><Outlet /></Protected>}>
+              <Route path="/workspace" element={<Dashboard />} />
+              <Route path="/strategies/new" element={<StrategyEditor />} />
+              <Route path="/strategies/:id/edit" element={<StrategyEditor />} />
+              <Route path="/strategies/:id/backtest" element={<BacktestCreate />} />
+              <Route path="/backtests" element={<Backtests />} />
+              <Route path="/backtests/:id" element={<BacktestDetail />} />
+              <Route path="/trainings" element={<Trainings />} />
+              <Route path="/trainings/records/:sessionId" element={<TrainingRecordDetail />} />
+              <Route path="/portfolios" element={<Portfolios />} />
+              <Route path="/portfolios/:id" element={<PortfolioDetail />} />
+              <Route path="/u/:id" element={<Profile />} />
+              <Route path="/settings" element={<Settings />} />
+              <Route path="/formulas" element={<FormulaWorkshop />} />
+              <Route path="/formulas/sandbox" element={<FormulaSandbox />} />
+              <Route path="/formulas/screener" element={<FormulaScreener />} />
+            </Route>
           </Route>
           <Route path="*" element={<NotFound />} />
         </Routes>

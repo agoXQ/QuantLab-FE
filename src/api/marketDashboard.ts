@@ -1,0 +1,175 @@
+import { apiClient } from './client';
+
+export interface Quote {
+  code: string;
+  name: string;
+  close: number | null;
+  pct_chg: number | null;
+  amount: number | null;
+  pre_close?: number | null;
+  turnover_rate?: number | null;
+  pe_ttm?: number | null;
+  pb?: number | null;
+  ps_ttm?: number | null;
+  dv_ratio?: number | null;
+  market_cap?: number | null;
+  float_market_cap?: number | null;
+  net_amount?: number | null;
+  net_amount_rate?: number | null;
+  inner_volume?: number | null;
+  outer_volume?: number | null;
+}
+
+export interface HistoryPoint {
+  trade_date: string;
+  code: string;
+  open: number | null;
+  high: number | null;
+  low: number | null;
+  close: number | null;
+  pct_chg: number | null;
+  volume: number | null;
+  amount: number | null;
+  shares: number | null;
+  nav: number | null;
+}
+
+export interface SectorQuote extends Quote {
+  category: string | null;
+  up_count: number | null;
+  down_count: number | null;
+}
+
+export interface ETFQuote extends Quote {
+  index_code: string | null;
+  index_name: string | null;
+  shares: number | null;
+  size: number | null;
+  shares_change: number | null;
+  nav: number | null;
+}
+
+export interface Result<T> {
+  date: string | null;
+  source: string;
+  updated_at?: string | null;
+  status?: string;
+  items: T[];
+}
+
+export interface Overview {
+  date: string | null;
+  updated_at: string | null;
+  status: string;
+  previous_date: string | null;
+  amount_change_pct: number | null;
+  breadth: {
+    stock_count: number;
+    up_count: number;
+    down_count: number;
+    flat_count: number;
+    unclassified_count: number;
+    amount_yuan: number | null;
+  } | null;
+  indices: Pick<Quote, 'code' | 'close' | 'pct_chg'>[];
+  active: Quote[];
+}
+
+export interface SectorDetail {
+  date: string | null;
+  sector: SectorQuote | null;
+  member_status: string;
+  members: Quote[];
+  history: Pick<HistoryPoint, 'trade_date' | 'close' | 'pct_chg'>[];
+}
+
+export interface FundRank {
+  code: string;
+  name: string;
+  pct_chg: number | null;
+  net_amount: number;
+  net_amount_rate: number | null;
+}
+
+export interface FundGroup {
+  scope: 'moneyflow_ind_dc' | 'moneyflow_dc';
+  category: string;
+  status: string;
+  inflow: FundRank[];
+  outflow: FundRank[];
+}
+
+export interface FundDashboard {
+  date: string | null;
+  source: string;
+  status: string;
+  updated_at: string | null;
+  market: {
+    net_amount: number;
+    net_amount_rate: number | null;
+    super_large_net: number | null;
+    large_net: number | null;
+    medium_net: number | null;
+    small_net: number | null;
+  } | null;
+  trend: { trade_date: string; net_amount: number | null }[];
+  groups: FundGroup[];
+}
+
+export interface IntradayPoint {
+  time: string;
+  price: number;
+  volume: number;
+  amount: number;
+}
+
+export interface StockIntraday {
+  code: string;
+  date: string;
+  pre_close: number | null;
+  items: IntradayPoint[];
+}
+
+export type PredictionDirection = 'up' | 'down';
+
+export type StockPredictionPoll = {
+  code: string;
+  vote_date: string;
+} & ({ direction?: undefined } | { direction: PredictionDirection; up: number; down: number });
+
+const api = <T>(path: string, params?: object) =>
+  apiClient.get<T>(`/markets/${path}`, { params }).then((response) => response.data);
+
+export const marketDashboardApi = {
+  funds: (date?: string) => api<FundDashboard>('funds', { date }),
+  turnover: (date: string | undefined, page: number) =>
+    api<Result<Quote> & { total: number; page_size: number }>('turnover', { date, page }),
+  overview: (date?: string) => api<Overview>('overview', { date }),
+  quotes: (codes: string[], date?: string) => api<Result<Quote>>('quotes', { codes: codes.join(','), date }),
+  intraday: (code: string, date: string) =>
+    api<StockIntraday>(`quotes/${encodeURIComponent(code)}/intraday`, { date }),
+  quote: (code: string, date?: string) => api<Result<Quote>>(`quotes/${encodeURIComponent(code)}`, { date }),
+  sectors: (date?: string) => api<Result<SectorQuote>>('sectors', { date }),
+  sector: (code: string, date?: string) => api<SectorDetail>(`sectors/${encodeURIComponent(code)}`, { date }),
+  etfs: (date?: string, indexCode?: string) => api<Result<ETFQuote> & {
+    indices: { code: string; name: string }[];
+    shares_status: string;
+  }>('etfs', { date, index_code: indexCode }),
+  history: (code: string, to?: string, limit?: number, etf = false, chart = false) =>
+    api<Pick<Result<HistoryPoint>, 'items' | 'source'> & { chart_ready?: boolean; instrument: { code: string; name: string; index_name: string | null } | null }>(
+      `${etf ? 'etfs' : 'quotes'}/${encodeURIComponent(code)}/history`, { to, limit, ...(chart ? { chart } : {}) },
+    ),
+};
+
+const predictionPath = (code: string) => `quotes/${encodeURIComponent(code)}/prediction`;
+
+export const stockPredictionApi = {
+  poll: (code: string) => api<StockPredictionPoll>(`${predictionPath(code)}/poll`),
+  vote: (code: string, direction: PredictionDirection) =>
+    apiClient.post<StockPredictionPoll>(`/markets/${predictionPath(code)}/poll`, { direction }).then((response) => response.data),
+  share: (code: string, voteDate: string, reason: string) =>
+    apiClient.post<{ content_id: number }>(`/markets/${predictionPath(code)}/share`, {
+      vote_date: voteDate, reason,
+    }).then((response) => response.data),
+  legacySnapshot: (id: number) => api<{ status: string; code: string; as_of: string }>(`predictions/${id}`),
+};

@@ -1,8 +1,10 @@
+import Statistic from '@/components/ResponsiveStatistic';
 import { useMemo, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Row,
+  Alert,
   Col,
   Card,
   Typography,
@@ -14,17 +16,18 @@ import {
   Descriptions,
   Divider,
   App,
-  Statistic,
   Table,
   Select,
   type TableColumnsType,
 } from 'antd';
-import { ArrowLeftOutlined, ForkOutlined, StarOutlined, PlayCircleOutlined, EditOutlined, ThunderboltOutlined, ShareAltOutlined, FilterOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, ForkOutlined, PlayCircleOutlined, EditOutlined, ThunderboltOutlined, ShareAltOutlined, FilterOutlined } from '@ant-design/icons';
 import { strategyApi } from '@/api/strategy';
 import { backtestApi } from '@/api/backtest';
 import { trainingApi } from '@/api/training';
 import { ApiError } from '@/api/client';
 import CommunityPublishModal from '@/components/CommunityPublishModal';
+import StrategySignals from '@/components/StrategySignals';
+import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
 import type { BacktestJob, StrategyVersion, TrainingResult } from '@/types';
 import dayjs from 'dayjs';
@@ -82,10 +85,13 @@ function calcTrainingStats(items: TrainingResult[]) {
 export default function StrategyDetail() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const signalBatch = Number(searchParams.get('signal_batch')) || undefined;
   const qc = useQueryClient();
   const { message } = App.useApp();
   const sid = Number(id);
   const meId = useTokenStore((state) => state.userId);
+  const login = useLoginPath();
   const [selectedVersionId, setSelectedVersionId] = useState<number | undefined>();
   const [publishOpen, setPublishOpen] = useState(false);
 
@@ -103,14 +109,14 @@ export default function StrategyDetail() {
     onError: (e) => message.error(e instanceof ApiError ? e.message : 'Fork 失败'),
   });
 
-  const { data: strategy, isLoading } = useQuery({
-    queryKey: ['strategy', sid],
+  const { data: strategy, isLoading, error, refetch } = useQuery({
+    queryKey: ['strategy', sid, meId],
     queryFn: () => strategyApi.get(sid),
     enabled: !!sid,
   });
 
   const { data: versions } = useQuery({
-    queryKey: ['strategy-versions', sid],
+    queryKey: ['strategy-versions', sid, meId],
     queryFn: () => strategyApi.listVersions(sid),
     enabled: !!sid,
   });
@@ -122,16 +128,16 @@ export default function StrategyDetail() {
   );
 
   const { data: backtests } = useQuery({
-    queryKey: ['strategy-backtests', sid],
+    queryKey: ['strategy-backtests', sid, meId],
     queryFn: () => backtestApi.list({ strategy_id: sid, limit: 100 }),
-    enabled: !!sid,
+    enabled: !!sid && !!meId,
     staleTime: 30_000,
   });
 
   const { data: trainingRecords } = useQuery({
-    queryKey: ['strategy-training-records', sid],
+    queryKey: ['strategy-training-records', sid, meId],
     queryFn: () => trainingApi.listRecords({ source_strategy_id: sid, page: 1, page_size: 100 }),
-    enabled: !!sid,
+    enabled: !!sid && !!meId,
     staleTime: 30_000,
   });
 
@@ -214,6 +220,12 @@ export default function StrategyDetail() {
   ], [navigate, sid]);
 
   if (isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
+  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
+    return <Empty description={error.status === 404 ? '策略不存在或未公开' : '此策略需要访问权限'}>
+      {!meId && <Link to={login}>登录查看</Link>}
+    </Empty>;
+  }
+  if (error) return <Alert type="error" showIcon title="策略加载失败" action={<Button onClick={() => refetch()}>重试</Button>} />;
   if (!strategy) return <Empty description="策略不存在" />;
 
   const statusMeta = statusLabels[strategy.status] ?? { text: '未知', color: 'default' };
@@ -230,7 +242,7 @@ export default function StrategyDetail() {
       </Button>
 
       <Card>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
+        <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
           <div>
             <Space align="center" size={12}>
               <Title level={4} style={{ margin: 0 }}>{strategy.title}</Title>
@@ -243,19 +255,19 @@ export default function StrategyDetail() {
               {strategy.description || '暂无描述'}
             </Paragraph>
           </div>
-          <Space>
-            <Button icon={<StarOutlined />}>收藏</Button>
-            <Button icon={<ForkOutlined />} loading={forkMutation.isPending} onClick={() => forkMutation.mutate()}>
-              Fork
+          <Space wrap>
+            <Link to="/learn/backtest">示例回测</Link>
+            <Button icon={<ForkOutlined />} loading={forkMutation.isPending} onClick={() => meId ? forkMutation.mutate() : navigate(login)}>
+              {meId ? '复制到我的策略' : '登录后复制策略'}
             </Button>
             {isOwner && (
               <Button icon={<EditOutlined />} onClick={() => navigate(`/strategies/${sid}/edit`)}>
                 编辑
               </Button>
             )}
-            <Button icon={<ShareAltOutlined />} onClick={() => setPublishOpen(true)}>
+            {meId && <Button icon={<ShareAltOutlined />} onClick={() => setPublishOpen(true)}>
               发布到社区
-            </Button>
+            </Button>}
             <Button
               icon={<FilterOutlined />}
               disabled={!latestVersion || latestVersion.can_execute_strategy === false}
@@ -281,9 +293,9 @@ export default function StrategyDetail() {
           </Space>
         </div>
         <Divider style={{ margin: '16px 0' }} />
-        <Descriptions size="small" column={4}>
+        <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
           <Descriptions.Item label="作者">
-            {strategy.author_id ? <a onClick={() => navigate(`/u/${strategy.author_id}`)}>{authorText}</a> : authorText}
+            {meId && strategy.author_id ? <a onClick={() => navigate(`/u/${strategy.author_id}`)}>{authorText}</a> : authorText}
           </Descriptions.Item>
           <Descriptions.Item label="收藏">{strategy.favorite_count}</Descriptions.Item>
           <Descriptions.Item label="Fork">{strategy.fork_count}</Descriptions.Item>
@@ -292,7 +304,7 @@ export default function StrategyDetail() {
         </Descriptions>
       </Card>
 
-      <Card
+      {meId && <Card
         title={<Space><Text strong>策略表现中心</Text><Tag color={selectedVersionId ? 'blue' : 'default'}>{activeScopeText}</Tag></Space>}
         extra={
           <Space>
@@ -309,22 +321,26 @@ export default function StrategyDetail() {
         }
       >
         <Row gutter={16}>
-          <Col span={4}><Statistic title="关联回测" value={visibleBacktestItems.length} /></Col>
-          <Col span={4}><Statistic title="完成回测" value={completedBacktests.length} /></Col>
-          <Col span={4}><Statistic title="关联训练" value={trainingStats.count} /></Col>
-          <Col span={4}><Statistic title="训练胜率" value={trainingStats.winRate * 100} precision={2} suffix="%" /></Col>
-          <Col span={4}><Statistic title="训练累计收益" value={trainingStats.totalProfit} precision={2} valueStyle={{ color: trainingStats.totalProfit >= 0 ? '#16c784' : '#ea3943' }} /></Col>
-          <Col span={4}><Statistic title="训练最大回撤" value={trainingStats.maxDrawdown * 100} precision={2} suffix="%" valueStyle={{ color: '#ea3943' }} /></Col>
+          <Col xs={12} md={4}><Statistic title="关联回测" value={visibleBacktestItems.length} /></Col>
+          <Col xs={12} md={4}><Statistic title="完成回测" value={completedBacktests.length} /></Col>
+          <Col xs={12} md={4}><Statistic title="关联训练" value={trainingStats.count} /></Col>
+          <Col xs={12} md={4}><Statistic title="训练胜率" value={trainingStats.winRate * 100} precision={2} suffix="%" /></Col>
+          <Col xs={12} md={4}><Statistic title="训练累计收益" value={trainingStats.totalProfit} precision={2} valueStyle={{ color: trainingStats.totalProfit >= 0 ? '#16c784' : '#ea3943' }} /></Col>
+          <Col xs={12} md={4}><Statistic title="训练最大回撤" value={trainingStats.maxDrawdown * 100} precision={2} suffix="%" valueStyle={{ color: '#ea3943' }} /></Col>
         </Row>
         <Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
           表现中心可按版本过滤，用于判断每次公式修改后的回测验证和人工训练执行效果。
         </Paragraph>
-      </Card>
+      </Card>}
+
+      {isOwner && meId && <StrategySignals key={String(selectedVersionId) + ':' + String(signalBatch)} strategy={sid}
+        owner={meId} version={selectedVersionId} screenVersion={activeVersion?.id} initialBatch={signalBatch} />}
 
       <Row gutter={24} align="stretch">
-        <Col span={14} style={{ display: 'flex' }}>
+        {meId && <Col xs={24} md={14} style={{ display: 'flex' }}>
           <Card title={<Text strong>版本表现对比</Text>} style={{ width: '100%' }}>
             <Table
+          scroll={{ x: 'max-content' }}
               rowKey={(record) => record.version.id}
               size="small"
               columns={versionColumns}
@@ -333,8 +349,8 @@ export default function StrategyDetail() {
               locale={{ emptyText: '暂无版本' }}
             />
           </Card>
-        </Col>
-        <Col span={10} style={{ display: 'flex' }}>
+        </Col>}
+        <Col xs={24} md={meId ? 10 : 24} style={{ display: 'flex' }}>
           <Card
             title={<Text strong>公式预览</Text>}
             style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}
@@ -378,10 +394,11 @@ export default function StrategyDetail() {
         </Col>
       </Row>
 
-      <Row gutter={24}>
-        <Col span={12}>
+      {meId && <Row gutter={24}>
+        <Col xs={24} md={12}>
           <Card title={<Text strong>关联回测记录</Text>}>
             <Table
+          scroll={{ x: 'max-content' }}
               rowKey="id"
               size="small"
               columns={backtestColumns}
@@ -391,9 +408,10 @@ export default function StrategyDetail() {
             />
           </Card>
         </Col>
-        <Col span={12}>
+        <Col xs={24} md={12}>
           <Card title={<Text strong>关联训练记录</Text>}>
             <Table
+          scroll={{ x: 'max-content' }}
               rowKey="result_id"
               size="small"
               columns={trainingColumns}
@@ -403,8 +421,8 @@ export default function StrategyDetail() {
             />
           </Card>
         </Col>
-      </Row>
-      <CommunityPublishModal
+      </Row>}
+      {meId && <CommunityPublishModal
         open={publishOpen}
         onOpenChange={setPublishOpen}
         initialTarget={{
@@ -417,7 +435,7 @@ export default function StrategyDetail() {
           summary: strategy.description || `我分享了策略 #${strategy.id}，欢迎一起讨论它的公式、回测和训练表现。`,
         }}
         onPublished={(contentId) => navigate(`/community/${contentId}`)}
-      />
+      />}
     </Space>
   );
 }

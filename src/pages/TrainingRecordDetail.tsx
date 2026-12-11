@@ -1,12 +1,13 @@
 import { useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Descriptions, Empty, Space, Spin, Table, Tag, Typography, type TableColumnsType } from 'antd';
+import { Button, Card, Grid, Descriptions, Empty, Space, Spin, Table, Tag, Typography, type TableColumnsType } from 'antd';
 import { ArrowLeftOutlined, ShareAltOutlined } from '@ant-design/icons';
 import { trainingApi } from '@/api/training';
 import CommunityPublishModal from '@/components/CommunityPublishModal';
+import MobileSection from '@/components/MobileSection';
 import EquityChart from '@/components/EquityChart';
-import TrainingKLineChart from '@/components/TrainingKLineChart';
+import TrainingIndicatorChart from '@/components/TrainingIndicatorChart';
 import type { TrainingOrder, TrainingSnapshot, TrainingTrade } from '@/types';
 
 const { Title, Text } = Typography;
@@ -81,6 +82,7 @@ function findTrainingStartBarIndex(bars: { bar_index: number; trade_date?: strin
 
 export default function TrainingRecordDetail() {
   const navigate = useNavigate();
+  const mobile = !Grid.useBreakpoint().md;
   const { sessionId = '' } = useParams();
   const [publishOpen, setPublishOpen] = useState(false);
   const { data: replay, isLoading } = useQuery({
@@ -155,7 +157,7 @@ export default function TrainingRecordDetail() {
   if (!replay || !result) return <Empty description="暂无训练详情" />;
 
   return (
-    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+    <Space className="training-page" orientation="vertical" size={16} style={{ width: '100%' }}>
       <Space style={{ justifyContent: 'space-between', width: '100%' }}>
         <Title level={4} style={{ margin: 0 }}>{result.security_name || result.symbol} · 训练详情</Title>
         <Space>
@@ -163,12 +165,14 @@ export default function TrainingRecordDetail() {
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/trainings')}>返回训练中心</Button>
         </Space>
       </Space>
-      <TrainingKLineChart bars={replay.bars ?? []} trades={replay.trades ?? []} trainingStartBarIndex={startBarIndex} height={430} />
+      <TrainingIndicatorChart bars={replay.bars ?? []} trades={replay.trades ?? []} trainingStartBarIndex={startBarIndex} height={mobile ? 280 : 430} />
+      <MobileSection title="资产曲线">
       <Card size="small" title="资产曲线">
         {equityPoints.length > 0 ? <EquityChart points={equityPoints} height={260} /> : <Empty description="暂无资产快照" />}
       </Card>
+      </MobileSection>
       <Card size="small" title="结果摘要">
-        <Descriptions size="small" column={3} bordered>
+        <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
           <Descriptions.Item label="标的">{result.security_name || result.symbol}</Descriptions.Item>
           <Descriptions.Item label="区间">{result.start_trade_date} → {result.end_trade_date}</Descriptions.Item>
           <Descriptions.Item label="收益"><Text style={{ color: result.profit_amount >= 0 ? '#16c784' : '#ea3943' }}>{formatSignedMoney(result.profit_amount)}</Text></Descriptions.Item>
@@ -180,8 +184,9 @@ export default function TrainingRecordDetail() {
           <Descriptions.Item label="胜负">{result.is_win ? <Tag color="green">盈利</Tag> : <Tag color="red">亏损</Tag>}</Descriptions.Item>
         </Descriptions>
       </Card>
+      <MobileSection title="训练参数与账户、交易明细">
       <Card size="small" title="训练参数快照">
-        <Descriptions size="small" column={3} bordered>
+        <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} bordered>
           <Descriptions.Item label="训练K线数">{session?.bar_count ?? '--'}</Descriptions.Item>
           <Descriptions.Item label="限价单">{yesNo(session?.order_config?.enable_limit_order)}</Descriptions.Item>
           <Descriptions.Item label="止盈止损">{yesNo(session?.order_config?.enable_take_profit_stop_loss)}</Descriptions.Item>
@@ -191,7 +196,7 @@ export default function TrainingRecordDetail() {
         </Descriptions>
       </Card>
       <Card size="small" title="阶段账户快照">
-        <Table rowKey="snapshot_id" size="small" columns={snapshotColumns} dataSource={replay.snapshots ?? []} pagination={{ pageSize: 8, size: 'small' }} locale={{ emptyText: '暂无账户快照' }} />
+        <Table scroll={{ x: 'max-content' }} rowKey="snapshot_id" size="small" columns={snapshotColumns} dataSource={replay.snapshots ?? []} pagination={{ pageSize: 8, size: 'small' }} locale={{ emptyText: '暂无账户快照' }} />
       </Card>
       <Table
         rowKey="order_id"
@@ -202,7 +207,7 @@ export default function TrainingRecordDetail() {
         locale={{ emptyText: '暂无委托' }}
         expandable={{
           expandedRowRender: (record) => (
-            <Descriptions size="small" column={3}>
+            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
               <Descriptions.Item label="成交笔数">{record.matchedTrades.length}</Descriptions.Item>
               <Descriptions.Item label="成交额">{formatCurrency(record.filledAmount)}</Descriptions.Item>
               <Descriptions.Item label="成交费用">{formatCurrency(record.totalFee)}</Descriptions.Item>
@@ -212,7 +217,8 @@ export default function TrainingRecordDetail() {
           rowExpandable: (record) => record.matchedTrades.length > 0 || !!record.reject_reason,
         }}
       />
-      <Table rowKey="trade_id" size="small" columns={tradeColumns} dataSource={replay.trades ?? []} pagination={false} locale={{ emptyText: '暂无成交' }} />
+      <Table scroll={{ x: 'max-content' }} rowKey="trade_id" size="small" columns={tradeColumns} dataSource={replay.trades ?? []} pagination={false} locale={{ emptyText: '暂无成交' }} />
+      </MobileSection>
       <CommunityPublishModal
         open={publishOpen}
         onOpenChange={setPublishOpen}
