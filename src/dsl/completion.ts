@@ -3,16 +3,19 @@ import {
   type CompletionResult,
   autocompletion,
   acceptCompletion,
+  closeCompletion,
+  nextSnippetField,
+  prevSnippetField,
   snippetCompletion,
 } from '@codemirror/autocomplete';
 import { keymap } from '@codemirror/view';
-import type { Extension } from '@codemirror/state';
+import { Prec, type Extension } from '@codemirror/state';
 import { sortCategorizedItems } from '@/dsl/categories';
 import { DSL_KEYWORDS, BUILTIN_VARIABLES, type DslVariable } from './language';
 import type { FunctionDefinition } from '@/api/formula';
 
 // Shared completion source: functions (from live API), built-in variables,
-// keywords (AND/OR/NOT/TRUE/FALSE), and the TRUE/FALSE constants. The
+// keywords (AND/OR/NOT/TRUE/FALSE), and local assignments. The
 // function/variable lists are injected so the editor stays in sync with
 // whatever the backend reports without re-fetching on every keystroke.
 export function buildCompletionSource(
@@ -49,13 +52,24 @@ export function buildCompletionSource(
 
   return (context: CompletionContext): CompletionResult | null => {
     const word = context.matchBefore(/[A-Za-z_][A-Za-z0-9_]*/);
-    if (!word) return null;
-    if (word.from === word.to && !context.explicit) return null;
+    if (!word && !context.explicit) return null;
 
+    const from = word?.from ?? context.pos;
+    const before = context.state.sliceDoc(0, from);
+    const locals = new Set(
+      [...before.replace(/\{[^}]*\}|\/\/[^\n]*/g, '').matchAll(/(?:^|[;\n])\s*([A-Za-z_][A-Za-z0-9_]*)\s*:=/g)]
+        .map((match) => match[1]),
+    );
+    const builtinNames = new Set(all.map((item) => item.label.toUpperCase()));
+    const localCompletions = [...locals]
+      .filter((name) => !builtinNames.has(name.toUpperCase()))
+      .map((name) => ({ label: name, type: 'variable', detail: '局部变量' }));
+    const suffix = context.state.sliceDoc(context.pos, context.state.doc.lineAt(context.pos).to);
+    const trailingIdentifier = word ? suffix.match(/^[A-Za-z0-9_]*/)?.[0].length ?? 0 : 0;
     return {
-      from: word.from,
-      to: word.to,
-      options: all,
+      from,
+      to: context.pos + trailingIdentifier,
+      options: [...all, ...localCompletions],
       validFor: /^[A-Za-z_][A-Za-z0-9_]*$/,
     };
   };
@@ -66,6 +80,7 @@ export function buildCompletionExtension(functions: FunctionDefinition[]): Exten
     autocompletion({
       override: [buildCompletionSource(functions)],
       activateOnTyping: true,
+      interactionDelay: 0,
       closeOnBlur: true,
       maxRenderedOptions: 30,
       // Default is true; keep cursor in the editor while typing filters
@@ -75,9 +90,11 @@ export function buildCompletionExtension(functions: FunctionDefinition[]): Exten
     // Tab and Enter both confirm the highlighted completion. acceptCompletion
     // returns false when no tooltip is open, so Enter falls through to a
     // normal newline and Tab falls through to default tab behavior.
-    keymap.of([
-      { key: 'Tab', run: acceptCompletion },
+    Prec.highest(keymap.of([
+      { key: 'Tab', run: (view) => nextSnippetField(view) || acceptCompletion(view) },
+      { key: 'Shift-Tab', run: prevSnippetField },
       { key: 'Enter', run: acceptCompletion },
-    ]),
+      { key: 'Escape', run: closeCompletion, stopPropagation: true },
+    ])),
   ];
 }

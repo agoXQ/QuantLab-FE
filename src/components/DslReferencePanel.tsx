@@ -1,8 +1,8 @@
-import { useMemo, type ReactNode } from 'react';
-import { Button, Card, Divider, Space, Tag, Typography } from 'antd';
-import { ThunderboltOutlined } from '@ant-design/icons';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Button, Card, Divider, Empty, Input, Pagination, Space, Tag, Typography } from 'antd';
+import { SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { formulaApi, type FormulaExample, type FunctionDefinition } from '@/api/formula';
-import { CATEGORY_LABEL, compareCategoryNames, sortCategorizedItems } from '@/dsl/categories';
+import { CATEGORY_LABEL, sortCategorizedItems } from '@/dsl/categories';
 import { BUILTIN_VARIABLES } from '@/dsl/language';
 import { useQuery } from '@tanstack/react-query';
 
@@ -18,6 +18,16 @@ interface Props {
   onApplyExample?: (example: FormulaExample) => void;
 }
 
+interface ReferenceEntry {
+  id: string;
+  name: string;
+  code: string;
+  note: string;
+  category: string;
+  ret: string;
+  example?: FormulaExample;
+}
+
 export default function DslReferencePanel({ functions, onApplyExample }: Props) {
   const { data: remoteExamples = [] } = useQuery<FormulaExample[]>({
     queryKey: ['formula-examples'],
@@ -26,61 +36,76 @@ export default function DslReferencePanel({ functions, onApplyExample }: Props) 
     retry: false,
   });
 
-  const fnByCategory = useMemo(() => {
-    const groups: Record<string, FunctionDefinition[]> = {};
-    for (const fn of functions) (groups[fn.category] ??= []).push(fn);
-    for (const [category, list] of Object.entries(groups)) groups[category] = sortCategorizedItems(list);
-    return groups;
-  }, [functions]);
-
-  const varByCategory = useMemo(() => {
-    const groups: Record<string, typeof BUILTIN_VARIABLES> = {};
-    for (const v of BUILTIN_VARIABLES) (groups[v.category] ??= []).push(v);
-    return groups;
-  }, []);
-
+  const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const examples = remoteExamples.length > 0 ? remoteExamples : fallbackExamples;
-
-  const orderedFnGroups = Object.entries(fnByCategory).sort(([a], [b]) => compareCategoryNames(a, b));
+  const entries = useMemo<ReferenceEntry[]>(() => [
+    ...sortCategorizedItems(functions).map((fn) => ({
+      id: `fn-${fn.name}`,
+      name: fn.name,
+      code: `${fn.name}(${fn.params.map((p) => p.name).join(', ')})`,
+      note: fn.description,
+      category: CATEGORY_LABEL[fn.category] ?? fn.category,
+      ret: fn.return_type,
+    })),
+    ...sortCategorizedItems(BUILTIN_VARIABLES).map((v) => ({
+      id: `var-${v.name}`, name: v.name, code: v.name, note: v.description,
+      category: CATEGORY_LABEL[v.category] ?? v.category, ret: v.type,
+    })),
+    ...examples.map((example) => ({
+      id: `example-${example.id}`, name: example.title, code: example.expression,
+      note: `${example.title} · ${example.description}`, category: '公式示例',
+      ret: example.return_type, example,
+    })),
+  ], [examples, functions]);
+  const query = search.trim().toUpperCase();
+  const filtered = entries.filter((entry) => entry.name.toUpperCase().includes(query));
+  const currentPage = Math.min(page, Math.max(1, Math.ceil(filtered.length / pageSize)));
+  const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   return (
     <Card title={<Space><ThunderboltOutlined /> DSL 参考</Space>} styles={{ body: { padding: 16 } }}>
       <Paragraph type="secondary" style={{ fontSize: 12, marginBottom: 12 }}>
-        当前开放开高低收、成交量和成交额公式；财务、多周期及未完成验证的指标暂不开放。AND / OR / NOT 支持历史组合条件，可用于 COUNT、EVERY、EXIST 等函数。函数名大小写不敏感。输入时自动补全，Ctrl+Space 手动触发，Tab / Enter 确认。
+        输入时自动补全，Ctrl+Space 手动触发，Tab 或 Enter 确认。日线字段按交易日取值，缺失时显示数据不足。
       </Paragraph>
-
-      <ReferenceGroup title="公式示例">
-        {examples.map((item) => (
+      <Input
+        allowClear
+        aria-label="搜索 DSL 名称"
+        placeholder="搜索函数、字段或示例名称"
+        prefix={<SearchOutlined />}
+        value={search}
+        onChange={(event) => {
+          setSearch(event.target.value);
+          setPage(1);
+        }}
+      />
+      <div style={{ margin: '8px 0 12px' }}>
+        {visible.length === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="没有匹配的名称" />}
+        {visible.map(({ example, ...entry }) => (
           <ReferenceItem
-            key={item.id}
-            code={item.expression}
-            note={`${item.title} · ${item.description}`}
-            ret={item.return_type}
-            action={onApplyExample ? <Button size="small" type="link" onClick={() => onApplyExample(item)}>套用</Button> : undefined}
+            key={entry.id}
+            code={entry.code}
+            note={`${entry.category} · ${entry.note}`}
+            ret={entry.ret}
+            action={onApplyExample && example
+              ? <Button size="small" type="link" onClick={() => onApplyExample(example)}>套用</Button>
+              : undefined}
           />
         ))}
-      </ReferenceGroup>
-
-      {orderedFnGroups.map(([cat, fns]) => (
-        <ReferenceGroup key={`fn-${cat}`} title={CATEGORY_LABEL[cat] ?? cat}>
-          {fns.map((fn) => (
-            <ReferenceItem
-              key={fn.name}
-              code={fn.params.length ? `${fn.name}(${fn.params.map((p) => p.name).join(', ')})` : `${fn.name}()`}
-              note={fn.description}
-              ret={fn.return_type}
-            />
-          ))}
-        </ReferenceGroup>
-      ))}
-
-      {Object.entries(varByCategory).map(([cat, vars]) => (
-        <ReferenceGroup key={`var-${cat}`} title={CATEGORY_LABEL[cat] ?? cat}>
-          {vars.map((v) => (
-            <ReferenceItem key={v.name} code={v.name} note={v.description} ret={v.type} />
-          ))}
-        </ReferenceGroup>
-      ))}
+      </div>
+      {filtered.length > 0 && (
+        <Pagination
+          size="small"
+          simple
+          current={currentPage}
+          pageSize={pageSize}
+          total={filtered.length}
+          showTotal={(total) => `共 ${total} 项`}
+          showSizeChanger={false}
+          onChange={setPage}
+        />
+      )}
 
       <Divider style={{ margin: '10px 0' }} />
       <Space size={4} wrap>
@@ -90,15 +115,6 @@ export default function DslReferencePanel({ functions, onApplyExample }: Props) 
         <Tag bordered={false} color="orange">&gt; &lt; &gt;= &lt;= == !=</Tag>
       </Space>
     </Card>
-  );
-}
-
-function ReferenceGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div style={{ marginBottom: 14 }}>
-      <Text strong style={{ fontSize: 12, color: '#16c784' }}>{title}</Text>
-      <div style={{ marginTop: 6 }}>{children}</div>
-    </div>
   );
 }
 
@@ -115,7 +131,7 @@ function ReferenceItem({ code, note, ret, action }: { code: string; note: string
       }}
     >
       <div style={{ minWidth: 0, flex: 1 }}>
-        <code style={{ fontFamily: "'JetBrains Mono', monospace", fontSize: 11, color: '#e6edf3', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+        <code title={code} style={{ fontFamily: "'IBM Plex Mono', monospace", fontSize: 11, color: '#e6edf3', display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
           {code}
         </code>
         <Text style={{ fontSize: 10, color: '#8b949e' }}>{note}</Text>

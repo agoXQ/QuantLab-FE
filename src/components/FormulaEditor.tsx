@@ -1,4 +1,4 @@
-import { useMemo, useRef, useCallback } from 'react';
+import { useMemo, useRef, useCallback, useLayoutEffect } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { EditorView } from '@codemirror/view';
 import { linter, type Diagnostic } from '@codemirror/lint';
@@ -6,6 +6,18 @@ import { useQuery } from '@tanstack/react-query';
 import { dslExtensions } from '@/dsl/language';
 import { buildCompletionExtension } from '@/dsl/completion';
 import { formulaApi, type FunctionDefinition } from '@/api/formula';
+
+const noFunctions: FunctionDefinition[] = [];
+const editorSetup = {
+  lineNumbers: true,
+  highlightActiveLine: true,
+  highlightActiveLineGutter: true,
+  foldGutter: false,
+  autocompletion: false,
+  bracketMatching: true,
+  closeBrackets: true,
+  indentOnInput: true,
+};
 
 interface Props {
   value: string;
@@ -31,11 +43,15 @@ export default function FormulaEditor({
   height = '120px',
   validate = true,
 }: Props) {
-  const editorRef = useRef<EditorView | null>(null);
+  const onChangeRef = useRef(onChange);
+  useLayoutEffect(() => {
+    onChangeRef.current = onChange;
+  }, [onChange]);
+  const handleChange = useCallback((text: string) => onChangeRef.current(text), []);
 
   // Fetch the function catalog once; it backs autocomplete. Stale for 10
   // min since the built-in function set rarely changes.
-  const { data: functions = [] } = useQuery<FunctionDefinition[]>({
+  const { data: functions = noFunctions } = useQuery<FunctionDefinition[]>({
     queryKey: ['formula-functions'],
     queryFn: () => formulaApi.listFunctions(),
     staleTime: 600_000,
@@ -80,28 +96,15 @@ export default function FormulaEditor({
     [completionExts, lintExt],
   );
 
-  const onCreateEditor = useCallback((view: EditorView) => {
-    editorRef.current = view;
-  }, []);
-
   return (
     <CodeMirror
       value={value}
-      onChange={onChange}
+      onChange={handleChange}
       extensions={extensions}
-      onCreateEditor={onCreateEditor}
       placeholder={placeholder}
       height={height}
-      basicSetup={{
-        lineNumbers: true,
-        highlightActiveLine: true,
-        highlightActiveLineGutter: true,
-        foldGutter: false,
-        autocompletion: false,
-        bracketMatching: true,
-        closeBrackets: true,
-        indentOnInput: true,
-      }}
+      theme="none"
+      basicSetup={editorSetup}
       style={{
         border: '1px solid #21262d',
         borderRadius: 6,
