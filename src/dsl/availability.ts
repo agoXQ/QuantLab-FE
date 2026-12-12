@@ -3,7 +3,7 @@
 export const AVAILABLE_FUNCTIONS = new Set([
   'MACD_DIF', 'MACD_DEA', 'MACD_HIST', 'BOLL_MID', 'BOLL_UP', 'BOLL_DOWN', 'TR', 'ATR', 'EMA', 'SMA', 'MACD', 'RSI', 'MA', 'WMA', 'STD', 'ROC', 'BOLL', 'CCI', 'WR', 'ABS', 'MAX', 'MIN',
   'SUM', 'AVG', 'COUNT', 'REF', 'HHV', 'LLV', 'HHVBARS', 'LLVBARS',
-  'BARSLAST', 'CROSS', 'CROSSDOWN', 'LONGCROSS', 'EVERY', 'EXIST',
+  'BARSLAST', 'CROSS', 'CROSSDOWN', 'LONGCROSS', 'EVERY', 'EXIST', 'FINANCE', 'DYNAINFO',
 ]);
 
 const unavailableVariables = new Set([

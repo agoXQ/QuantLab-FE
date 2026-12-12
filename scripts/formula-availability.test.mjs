@@ -8,7 +8,7 @@ const { outputText } = ts.transpileModule(source, { compilerOptions: { target: t
 const { AVAILABLE_FUNCTIONS, isAvailableFormula } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 
 test('cached and locally saved retired expressions are not offered', () => {
-  assert.equal(AVAILABLE_FUNCTIONS.size, 36);
+  assert.equal(AVAILABLE_FUNCTIONS.size, 38);
   for (const expression of [
     'PE < 20', 'roe > 15', 'MarketCap > 1', 'FloatMarketCap > 1',
     'KDJ(C,9,3,3)', 'OBV(C,V)', 'FILTER(C>O,3)',
@@ -27,6 +27,7 @@ test('OHLCV examples and outer Boolean combinations remain usable', () => {
     'CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)', 'AMOUNT > 1e9',
     'CROSS(MA(C,5),MA(C,20))', 'COUNT(C>O,3)', 'CCI(H,L,C,14)',
     'WR(H,L,C,14)', 'NOT (C > MA(C,20))',
+    'FINANCE(46) > 0 AND C = DYNAINFO(26)', 'DYNAINFO(93) > 0 AND DYNAINFO(94) > 1e8',
     'COUNT(C>O,3)>1 AND V>0', 'MA(C,20) // formerly used ROE and ATR',
   ]) assert.equal(isAvailableFormula(expression), true, expression);
 });

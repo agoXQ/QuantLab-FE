@@ -13,6 +13,7 @@ import { Prec, type Extension } from '@codemirror/state';
 import { sortCategorizedItems } from '@/dsl/categories';
 import { DSL_KEYWORDS, BUILTIN_VARIABLES, type DslVariable } from './language';
 import type { FunctionDefinition } from '@/api/formula';
+import { numberedOptions } from './numberedFunctions';
 
 // Shared completion source: functions (from live API), built-in variables,
 // keywords (AND/OR/NOT/TRUE/FALSE), and local assignments. The
@@ -24,8 +25,10 @@ export function buildCompletionSource(
 ) {
   const fnCompletions = sortCategorizedItems(functions).map((fn) => {
     const signature = `${fn.name}(${fn.params.map((p) => p.name).join(', ')})`;
-    const snippet =
-      fn.params.length > 0
+    const choices = numberedOptions(fn.name, functions);
+    const snippet = choices.length > 0
+      ? fn.name + '(${1:' + choices[0].code + '})'
+      : fn.params.length > 0
         ? `${fn.name}(${fn.params.map((p, index) => `\${${index + 1}:${p.name}}`).join(', ')})`
         : `${fn.name}()`;
     return snippetCompletion(snippet, {
@@ -51,6 +54,21 @@ export function buildCompletionSource(
   const all = [...fnCompletions, ...varCompletions, ...keywordCompletions];
 
   return (context: CompletionContext): CompletionResult | null => {
+    const numbered = context.matchBefore(/\b(FINANCE|DYNAINFO)\s*\(\s*\d*/i);
+    if (numbered) {
+      const [name, input = ''] = numbered.text.split('(');
+      const choices = numberedOptions(name.trim(), functions);
+      if (choices.length > 0) {
+        const lineEnd = context.state.doc.lineAt(context.pos).to;
+        const suffix = context.state.sliceDoc(context.pos, lineEnd).match(/^\d*/)?.[0] ?? '';
+        return {
+          from: context.pos - input.trimStart().length,
+          to: context.pos + suffix.length,
+          options: choices.map(({ code, description }) => ({ label: code, detail: description, type: 'constant' })),
+          validFor: /^\d*$/,
+        };
+      }
+    }
     const word = context.matchBefore(/[A-Za-z_][A-Za-z0-9_]*/);
     if (!word && !context.explicit) return null;
 

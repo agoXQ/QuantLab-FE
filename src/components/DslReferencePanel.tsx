@@ -4,6 +4,7 @@ import { SearchOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { formulaApi, type FormulaExample, type FunctionDefinition } from '@/api/formula';
 import { CATEGORY_LABEL, sortCategorizedItems } from '@/dsl/categories';
 import { BUILTIN_VARIABLES } from '@/dsl/language';
+import { numberedOptions } from '@/dsl/numberedFunctions';
 import { useQuery } from '@tanstack/react-query';
 
 const { Text, Paragraph } = Typography;
@@ -41,14 +42,27 @@ export default function DslReferencePanel({ functions, onApplyExample }: Props) 
   const pageSize = 10;
   const examples = remoteExamples.length > 0 ? remoteExamples : fallbackExamples;
   const entries = useMemo<ReferenceEntry[]>(() => [
-    ...sortCategorizedItems(functions).map((fn) => ({
-      id: `fn-${fn.name}`,
-      name: fn.name,
-      code: `${fn.name}(${fn.params.map((p) => p.name).join(', ')})`,
-      note: fn.description,
-      category: CATEGORY_LABEL[fn.category] ?? fn.category,
-      ret: fn.return_type,
-    })),
+    ...sortCategorizedItems(functions).flatMap((fn) => {
+      const category = CATEGORY_LABEL[fn.category] ?? fn.category;
+      const choices = numberedOptions(fn.name, functions);
+      if (choices.length > 0) {
+        return choices.map(({ code, description }) => {
+          const signature = `${fn.name}(${code})`;
+          return {
+            id: `fn-${signature}`, name: signature, code: signature,
+            note: description, category, ret: fn.return_type,
+          };
+        });
+      }
+      return [{
+        id: `fn-${fn.name}`,
+        name: fn.name,
+        code: `${fn.name}(${fn.params.map((p) => p.name).join(', ')})`,
+        note: fn.description,
+        category,
+        ret: fn.return_type,
+      }];
+    }),
     ...sortCategorizedItems(BUILTIN_VARIABLES).map((v) => ({
       id: `var-${v.name}`, name: v.name, code: v.name, note: v.description,
       category: CATEGORY_LABEL[v.category] ?? v.category, ret: v.type,
