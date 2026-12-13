@@ -1,9 +1,10 @@
-import { isAvailableFormula } from '@/dsl/availability';
+import { isAvailableSavedFormula, type FormulaProfile } from '@/dsl/profile';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { RuleType } from '@/dsl/ruleTypes';
 
 export interface SavedFormula {
+  formula_profile?: FormulaProfile | '';
   id: string;
   name: string;
   rule_type: RuleType;
@@ -107,7 +108,7 @@ export const useFormulaStore = create<FormulaStore>()(
         })),
       remove: (id) =>
         set((s) => ({ formulas: s.formulas.filter((f) => f.id !== id) })),
-      getByType: (type) => get().formulas.filter((f) => f.rule_type === type && isAvailableFormula(f.expression)),
+      getByType: (type) => get().formulas.filter((f) => f.rule_type === type && isAvailableSavedFormula(f)),
     }),
     { name: 'quantlab-formulas' },
   ),

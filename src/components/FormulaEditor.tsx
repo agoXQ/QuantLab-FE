@@ -1,13 +1,17 @@
-import { useMemo, useRef, useCallback, useLayoutEffect } from 'react';
-import CodeMirror from '@uiw/react-codemirror';
+import { useMemo, useRef, useCallback, useEffect, useLayoutEffect, useState } from 'react';
+import CodeMirror, { type ReactCodeMirrorRef } from '@uiw/react-codemirror';
+import { closeCompletion } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
-import { linter, type Diagnostic } from '@codemirror/lint';
-import { useQuery } from '@tanstack/react-query';
+import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
+import { Typography } from 'antd';
 import { dslExtensions } from '@/dsl/language';
 import { buildCompletionExtension } from '@/dsl/completion';
 import { formulaApi, type FunctionDefinition } from '@/api/formula';
+import { useFormulaCatalogue } from '@/hooks/useFormulaCatalogue';
+import { QUANTLAB_PROFILE, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 
 const noFunctions: FunctionDefinition[] = [];
+const diagnosticsGutter = lintGutter();
 const editorSetup = {
   lineNumbers: true,
   highlightActiveLine: true,
@@ -21,6 +25,7 @@ const editorSetup = {
 
 interface Props {
   value: string;
+  profile?: FormulaProfile;
   onChange: (value: string) => void;
   placeholder?: string;
   height?: string;
@@ -28,88 +33,95 @@ interface Props {
   validate?: boolean;
 }
 
-// Parses the backend validate error "(pos:N)" marker to extract a
-// zero-based character offset for the lint diagnostic.
-function extractPosition(error?: string): number | null {
-  if (!error) return null;
-  const m = error.match(/pos:(\d+)/);
-  return m ? Number(m[1]) : null;
+function diagnosticRange(text: string, message: string) {
+  const match = message.match(/pos:(\d+)/);
+  if (!match) return { from: 0, to: text.length };
+  // Lexer positions are UTF-8 byte offsets. CodeMirror uses UTF-16 positions.
+  const bytes = new TextEncoder().encode(text);
+  const from = new TextDecoder().decode(bytes.subarray(0, Number(match[1]))).length;
+  const size = (text.codePointAt(from) ?? 0) > 0xffff ? 2 : 1;
+  return { from, to: Math.min(from + size, text.length) };
 }
 
 export default function FormulaEditor({
   value,
+  profile = QUANTLAB_PROFILE,
   onChange,
   placeholder,
   height = '120px',
   validate = true,
 }: Props) {
+  const editorRef = useRef<ReactCodeMirrorRef>(null);
   const onChangeRef = useRef(onChange);
   useLayoutEffect(() => {
     onChangeRef.current = onChange;
   }, [onChange]);
   const handleChange = useCallback((text: string) => onChangeRef.current(text), []);
 
-  // Fetch the function catalog once; it backs autocomplete. Stale for 10
-  // min since the built-in function set rarely changes.
-  const { data: functions = noFunctions } = useQuery<FunctionDefinition[]>({
-    queryKey: ['formula-functions'],
-    queryFn: () => formulaApi.listFunctions(),
-    staleTime: 600_000,
-  });
-
-  const completionExts = useMemo(() => buildCompletionExtension(functions), [functions]);
-
-  // Async linter: debounces via CodeMirror's built-in delay, calls
-  // POST /formulas/validate and maps the result to diagnostics. Empty
-  // formulas are skipped so there's no noise while the user is thinking.
-  const lintExt = useMemo(() => {
-    if (!validate) return [];
-    return linter(
-      async (view): Promise<Diagnostic[]> => {
-        const text = view.state.doc.toString().trim();
-        if (!text) return [];
-        try {
-          const result = await formulaApi.validate(text);
-          if (!result.valid && result.error) {
-            const pos = extractPosition(result.error) ?? text.length;
-            const safePos = Math.min(pos, text.length);
-            return [
-              {
-                from: safePos,
-                to: Math.min(safePos + 1, text.length),
-                severity: 'error',
-                message: result.error,
-              },
-            ];
-          }
-        } catch {
-          // Network errors shouldn't block editing.
-        }
-        return [];
-      },
-      { delay: 600 },
-    );
-  }, [validate]);
-
+  const catalogue = useFormulaCatalogue(profile);
+  const functions = catalogue.isSuccess ? catalogue.data : noFunctions;
+  const [notice, setNotice] = useState<{
+    profile: FormulaProfile; value: string; message: string; severity: Diagnostic['severity'];
+  }>();
   const extensions = useMemo(
-    () => [...dslExtensions, ...completionExts, lintExt, EditorView.lineWrapping],
-    [completionExts, lintExt],
+    () => [...dslExtensions, ...buildCompletionExtension(functions), EditorView.lineWrapping, ...(validate ? [diagnosticsGutter] : [])],
+    [functions, validate],
   );
 
+  useLayoutEffect(() => {
+    const view = editorRef.current?.view;
+    if (view) closeCompletion(view);
+  }, [profile]);
+
+  useEffect(() => {
+    const view = editorRef.current?.view;
+    if (!view) return;
+    view.dispatch(setDiagnostics(view.state, []));
+    setNotice(undefined);
+    if (!validate || !value.trim()) return;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      let issue: Pick<Diagnostic, 'message' | 'severity'> | undefined;
+      try {
+        const result = await formulaApi.validate(value, profile, controller.signal);
+        if (resolveFormulaProfile(result.formula_profile) !== profile) {
+          issue = { message: '后端校验口径与当前选择不一致', severity: 'warning' };
+        } else if (!result.valid) {
+          issue = { message: result.error || '公式未通过后端校验', severity: 'error' };
+        }
+      } catch {
+        issue = { message: '公式校验暂不可用', severity: 'warning' };
+      }
+      if (controller.signal.aborted || view.state.doc.toString() !== value || !issue) return;
+      view.dispatch(setDiagnostics(view.state, [{ ...diagnosticRange(value, issue.message), ...issue }]));
+      setNotice({ value, profile, ...issue });
+    }, 600);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [profile, validate, value]);
+
   return (
-    <CodeMirror
-      value={value}
-      onChange={handleChange}
-      extensions={extensions}
-      placeholder={placeholder}
-      height={height}
-      theme="none"
-      basicSetup={editorSetup}
-      style={{
-        border: '1px solid #21262d',
-        borderRadius: 6,
-        overflow: 'hidden',
-      }}
-    />
+    <>
+      <CodeMirror
+        ref={editorRef}
+        value={value}
+        onChange={handleChange}
+        extensions={extensions}
+        placeholder={placeholder}
+        height={height}
+        theme="none"
+        basicSetup={editorSetup}
+        style={{ border: '1px solid #21262d', borderRadius: 6, overflow: 'hidden' }}
+      />
+      {validate && notice?.profile === profile && notice.value === value && (
+        <Typography.Text role="status" type={notice.severity === 'error' ? 'danger' : 'warning'} style={{ fontSize: 12 }}>
+          {notice.message}
+        </Typography.Text>
+      )}
+    </>
   );
 }

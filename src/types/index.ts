@@ -1,3 +1,5 @@
+import type { FormulaProfile } from '@/dsl/profile';
+
 // Shared domain types. These mirror the proto shapes exposed by the
 // QuantLab API Gateway; the gateway unwraps the gRPC response into the
 // platform's REST envelope { code, message, data, meta, request_id }.
@@ -47,6 +49,7 @@ export interface Strategy {
 }
 
 export interface StrategyVersion {
+  formula_profile?: FormulaProfile | '';
   id: number;
   strategy_id: number;
   version_no: string;
@@ -65,6 +68,9 @@ export interface StrategyVersion {
 }
 
 export interface BacktestJob {
+  formula_profile?: FormulaProfile | '';
+  daily_snapshot_id?: string;
+  account_snapshot_id?: string;
   id: number;
   strategy_id: number;
   version_id: number;

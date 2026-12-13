@@ -21,7 +21,10 @@ import {
 } from 'lightweight-charts';
 import dayjs, { type Dayjs } from 'dayjs';
 import FormulaEditor from '@/components/FormulaEditor';
+import FormulaDataNotices from '@/components/FormulaDataNotices';
 import { formulaApi, type ScreenResult } from '@/api/formula';
+import FormulaProfileSelect from '@/components/FormulaProfileSelect';
+import { QUANTLAB_PROFILE, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { marketApi, type MarketBar } from '@/api/market';
 import { strategyApi } from '@/api/strategy';
 import { researchApi } from '@/api/research';
@@ -78,6 +81,8 @@ function Screener() {
   const importedDate = searchParams.get('date');
   const parsedDate = importedDate && /^\d{4}-\d{2}-\d{2}$/.test(importedDate) ? dayjs(importedDate) : null;
   const [expr, setExpr] = useState('CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
+  const [draftProfile, setDraftProfile] = useState<FormulaProfile>(QUANTLAB_PROFILE);
+  const [loadedVersionId, setLoadedVersionId] = useState(0);
   const [asOf, setAsOf] = useState<Dayjs | null>(() => parsedDate?.isValid() && parsedDate.format('YYYY-MM-DD') === importedDate ? parsedDate : dayjs());
   const [mode, setMode] = useState<UniverseMode>(() => importedStockCodes.length || pool ? 'manual' : 'filtered');
   const [exchange, setExchange] = useState<string | undefined>();
@@ -127,8 +132,8 @@ function Screener() {
   });
 
   const { data: remoteFormulas = [] } = useQuery({
-    queryKey: ['saved-formulas'],
-    queryFn: () => formulaApi.listSaved({ rule_type: 'stock_select', limit: 200 }),
+    queryKey: ['saved-formulas', 'mine', 'stock_select'],
+    queryFn: () => formulaApi.listSaved({ scope: 'mine', rule_type: 'stock_select', limit: 200 }),
     retry: false,
   });
 
@@ -146,15 +151,18 @@ function Screener() {
     staleTime: 60_000,
   });
 
+  const profile = hasStrategySource ? resolveFormulaProfile(sourceVersion?.formula_profile) : draftProfile;
+  const sourceReady = !hasStrategySource || loadedVersionId === sourceVersionId;
   useEffect(() => {
-    if (!hasStrategySource || !sourceVersion) return;
+    if (!hasStrategySource || !sourceVersion || loadedVersionId === sourceVersionId) return;
     const formula = sourceVersion.formula_text?.trim();
     if (!formula) {
       message.warning('该策略版本未返回可用于选股的公式');
       return;
     }
     setExpr(formula);
-  }, [hasStrategySource, message, sourceVersion]);
+    setLoadedVersionId(sourceVersionId);
+  }, [hasStrategySource, message, sourceVersion, loadedVersionId, sourceVersionId]);
 
   const savedStockSelectFormulas = remoteFormulas.length > 0
     ? remoteFormulas
@@ -169,7 +177,13 @@ function Screener() {
   }, [manualCodes, maxUniverse, mode]);
 
   const evaluateMutation = useMutation({
-    mutationFn: (input: Parameters<typeof formulaApi.screen>[0]) => formulaApi.screen(input),
+    mutationFn: async (input: Parameters<typeof formulaApi.screen>[0]) => {
+      const result = await formulaApi.screen(input);
+      if (resolveFormulaProfile(result.formula_profile) !== input.formula_profile) {
+        throw new Error('选股返回的口径与所选口径不一致');
+      }
+      return result;
+    },
     onMutate: () => {
       setSelectedCodes([]);
       setSavedBatch(undefined);
@@ -178,25 +192,28 @@ function Screener() {
   });
 
   const runScreen = () => {
+    if (!sourceReady) { message.error('该策略版本的公式尚不可用'); return; }
     const formula = expr.trim();
     if (!formula) { message.error('请输入选股公式'); return; }
     if (!asOf) { message.error('请选择选股交易日'); return; }
     if (mode === 'manual' && universe.length === 0) { message.error('请先添加股票或输入股票代码'); return; }
     evaluateMutation.mutate({
       formula,
+      formula_profile: profile,
       as_of_date: asOf.format('YYYY-MM-DD'),
       limit: maxUniverse,
       universe_filter: mode === 'manual' ? { stock_codes: universe } : { exchange, industry },
     });
   };
 
-  const result = evaluateMutation.data;
+  const result = evaluateMutation.variables?.formula_profile === profile ? evaluateMutation.data : undefined;
   const rows = useMemo(() => buildRows(result), [result]);
   const executed = result ? evaluateMutation.variables : undefined;
   const selectedDate = executed?.as_of_date ?? asOf?.format('YYYY-MM-DD') ?? dayjs().format('YYYY-MM-DD');
   const ownedStrategy = !!userId && sourceStrategy?.author_id === userId && sourceVersion?.strategy_id === sourceStrategyId;
   const originalFormula = sourceVersion?.formula_text?.trim();
-  const canTrack = ownedStrategy && !!executed && !!originalFormula && executed.formula === originalFormula && result?.plan_type !== 'VALUE';
+  const canTrack = ownedStrategy && !!executed && !!originalFormula && executed.formula === originalFormula &&
+    executed.formula_profile === resolveFormulaProfile(sourceVersion?.formula_profile) && result?.plan_type !== 'VALUE';
   const tracking = useMutation({
     mutationFn: () => {
       if (!result || !executed?.as_of_date || !canTrack) throw new Error('请从策略原版本运行选股后再保存');
@@ -289,6 +306,7 @@ function Screener() {
         description: values.description,
         expression: expr,
         rule_type: 'stock_select',
+        formula_profile: profile,
       });
       qc.invalidateQueries({ queryKey: ['saved-formulas'] });
     } catch (e) {
@@ -297,6 +315,7 @@ function Screener() {
         description: values.description,
         expression: expr,
         rule_type: 'stock_select',
+        formula_profile: profile,
       });
       message.warning(e instanceof ApiError ? `后端保存失败，已暂存本地：${e.message}` : '后端保存失败，已暂存本地');
       setSaveOpen(false);
@@ -335,18 +354,21 @@ function Screener() {
                   description={`来源：${sourceStrategy?.title || `策略 #${sourceStrategyId}`} · ${sourceVersion ? `v${sourceVersion.version_no || sourceVersion.id}` : `版本 #${sourceVersionId}`}`}
                 />
               )}
-              <Select
+              <FormulaProfileSelect value={profile} onChange={setDraftProfile} disabled={hasStrategySource} />
+              {!hasStrategySource && <Select
                 placeholder="从公式库加载选股公式"
                 style={{ width: '100%', maxWidth: 320 }}
                 allowClear
                 suffixIcon={<AppstoreOutlined />}
-                options={savedStockSelectFormulas.map((f) => ({ label: f.name, value: f.id }))}
+                options={savedStockSelectFormulas.map((f) => ({ label: `${f.name} · ${formulaProfileLabel(f.formula_profile)}`, value: f.id }))}
                 onChange={(id) => {
                   const formula = savedStockSelectFormulas.find((f) => f.id === id);
-                  if (formula) setExpr(formula.expression);
+                  if (!formula) return;
+                  setExpr(formula.expression);
+                  setDraftProfile(resolveFormulaProfile(formula.formula_profile));
                 }}
-              />
-              <FormulaEditor value={expr} onChange={setExpr} height="160px" placeholder="CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)" />
+              />}
+              <FormulaEditor value={expr} profile={profile} onChange={setExpr} height="160px" placeholder="CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)" />
               <Button size="small" onClick={() => setExpr('SUM(MAIN_NET_INFLOW,5) > 0 AND DAILY_TURNOVER > 2')}>
                 套用主力资金示例
               </Button>
@@ -408,6 +430,7 @@ function Screener() {
         extra={result?.formula_hash ? <Text style={{ color: '#8b949e', fontSize: 11 }}>hash: {result.formula_hash.slice(0, 16)}...</Text> : null}
         styles={{ body: { padding: 0 } }}
       >
+        {result && <div style={{ padding: '0 16px' }}><FormulaDataNotices result={result} /></div>}
         {!!rows.length && <Space wrap size={[8, 8]} style={{ padding: '12px 16px' }}>
           <Text type="secondary">选股日 {selectedDate}</Text>
           <Button loading={watchlist.pending} onClick={addResults}>

@@ -11,7 +11,7 @@ import {
 import { keymap } from '@codemirror/view';
 import { Prec, type Extension } from '@codemirror/state';
 import { sortCategorizedItems } from '@/dsl/categories';
-import { DSL_KEYWORDS, BUILTIN_VARIABLES, type DslVariable } from './language';
+import { DSL_KEYWORDS, catalogueVariables } from './language';
 import type { FunctionDefinition } from '@/api/formula';
 import { numberedOptions } from './numberedFunctions';
 
@@ -21,7 +21,6 @@ import { numberedOptions } from './numberedFunctions';
 // whatever the backend reports without re-fetching on every keystroke.
 export function buildCompletionSource(
   functions: FunctionDefinition[],
-  variables: DslVariable[] = BUILTIN_VARIABLES,
 ) {
   const fnCompletions = sortCategorizedItems(functions).map((fn) => {
     const signature = `${fn.name}(${fn.params.map((p) => p.name).join(', ')})`;
@@ -35,11 +34,15 @@ export function buildCompletionSource(
       label: fn.name,
       type: 'function' as const,
       detail: `${fn.return_type} · ${signature}`,
-      info: `${fn.description}\n${fn.params.map((p) => `  ${p.name}: ${p.param_type}`).join('\n')}`,
+      info: [
+        fn.description,
+        ...fn.params.map((p) => `${p.name} · ${p.param_type}`),
+        fn.data_dependencies.length ? `数据依赖 · ${fn.data_dependencies.join('、')}` : '',
+      ].filter(Boolean).join('\n'),
     });
   });
 
-  const varCompletions = variables.map((v) => ({
+  const varCompletions = catalogueVariables(functions).map((v) => ({
     label: v.name,
     type: 'variable' as const,
     detail: v.type,

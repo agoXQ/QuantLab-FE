@@ -20,6 +20,7 @@ import {
 import { ArrowLeftOutlined, LineChartOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { backtestApi } from '@/api/backtest';
+import { formulaProfileLabel } from '@/dsl/profile';
 import MobileSection from '@/components/MobileSection';
 import MetricCard from '@/components/MetricCard';
 import MetricValue from '@/components/MetricValue';
@@ -271,6 +272,9 @@ export default function BacktestDetail() {
           <Descriptions.Item label="区间">{job.start_date} → {job.end_date}</Descriptions.Item>
           <Descriptions.Item label="基准">{job.benchmark || '沪深300'}</Descriptions.Item>
           <Descriptions.Item label="模型">{executionMode}</Descriptions.Item>
+          <Descriptions.Item label="公式口径">{formulaProfileLabel(job.formula_profile)}</Descriptions.Item>
+          {job.daily_snapshot_id && <Descriptions.Item label="日线快照">{job.daily_snapshot_id}</Descriptions.Item>}
+          {job.account_snapshot_id && <Descriptions.Item label="账户快照">{job.account_snapshot_id}</Descriptions.Item>}
           <Descriptions.Item label="初始资金">{job.initial_capital?.toLocaleString() ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="创建">{job.created_at ? dayjs.unix(job.created_at).format('YYYY-MM-DD HH:mm') : '—'}</Descriptions.Item>
         </Descriptions>

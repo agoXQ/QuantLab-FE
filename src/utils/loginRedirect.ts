@@ -12,6 +12,7 @@ export function useLoginPath() {
 }
 
 export function loginDestination(next: string | null) {
+  // eslint-disable-next-line no-control-regex -- Reject control characters in redirect inputs.
   if (!next?.startsWith('/') || next.startsWith('//') || /[\\\u0000-\u0020]/.test(next)) return '/';
   const base = 'https://quantlab.invalid';
   const url = new URL(next, base);

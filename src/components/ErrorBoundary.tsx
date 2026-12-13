@@ -23,7 +23,6 @@ export default class ErrorBoundary extends Component<Props, State> {
   }
 
   componentDidCatch(err: unknown, info: ErrorInfo) {
-    // eslint-disable-next-line no-console
     console.error('[QuantLab] render error:', err, info.componentStack);
   }
 

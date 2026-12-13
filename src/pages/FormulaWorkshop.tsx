@@ -1,5 +1,6 @@
 import RouteButton from '@/components/RouteButton';
-import { isAvailableFormula } from '@/dsl/availability';
+import FormulaProfileSelect from '@/components/FormulaProfileSelect';
+import { QUANTLAB_PROFILE, formulaProfileLabel, isAvailableSavedFormula, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -35,6 +36,8 @@ import FormulaEditor from '@/components/FormulaEditor';
 import { formulaApi, type FormulaExample } from '@/api/formula';
 import { ApiError } from '@/api/client';
 import DslReferencePanel from '@/components/DslReferencePanel';
+import { useFormulaCatalogue } from '@/hooks/useFormulaCatalogue';
+import { isAvailableFormula } from '@/dsl/availability';
 import FormulaExplainPanel from '@/components/FormulaExplainPanel';
 import CommunityPublishModal, { type CommunityPublishTarget } from '@/components/CommunityPublishModal';
 
@@ -58,12 +61,9 @@ export default function FormulaWorkshop() {
   const [publishTarget, setPublishTarget] = useState<CommunityPublishTarget | null>(null);
   const [form] = Form.useForm<EditForm>();
   const [expr, setExpr] = useState('');
+  const [profile, setProfile] = useState<FormulaProfile>(QUANTLAB_PROFILE);
 
-  const { data: functions = [] } = useQuery({
-    queryKey: ['formula-functions'],
-    queryFn: () => formulaApi.listFunctions(),
-    staleTime: 600_000,
-  });
+  const catalogue = useFormulaCatalogue(profile);
 
   const { data: remoteFormulas = [], isFetching } = useQuery({
     queryKey: ['saved-formulas', 'mine'],
@@ -83,13 +83,15 @@ export default function FormulaWorkshop() {
     staleTime: 600_000,
   });
 
-  const formulas = (remoteFormulas.length > 0 ? remoteFormulas : localFormulas).filter((f) => isAvailableFormula(f.expression));
+  const formulas = (remoteFormulas.length > 0 ? remoteFormulas : localFormulas).filter(isAvailableSavedFormula);
   const filtered = filter === 'all' ? formulas : formulas.filter((f) => f.rule_type === filter);
   const publicFiltered = filter === 'all' ? publicFormulas : publicFormulas.filter((f) => f.rule_type === filter);
-  const exampleFiltered = filter === 'all' ? examples : examples.filter((f) => f.rule_type === filter);
+  const offeredFunctions = new Set(catalogue.data?.map(fn => fn.name.toUpperCase()));
+  const visibleExamples = catalogue.isSuccess ? examples.filter(example => isAvailableFormula(example.expression, offeredFunctions)) : [];
+  const exampleFiltered = filter === 'all' ? visibleExamples : visibleExamples.filter((f) => f.rule_type === filter);
 
   const saveFormula = useMutation({
-    mutationFn: (payload: { id?: string; name: string; rule_type: RuleType; expression: string; description?: string }) =>
+    mutationFn: (payload: Parameters<typeof formulaApi.createSaved>[0] & { id?: string }) =>
       payload.id && !payload.id.startsWith('seed-') && !payload.id.startsWith('f-')
         ? formulaApi.updateSaved(payload.id, payload)
         : formulaApi.createSaved(payload),
@@ -109,6 +111,7 @@ export default function FormulaWorkshop() {
     setEditing(null);
     setCreating(true);
     setExpr('');
+    setProfile(QUANTLAB_PROFILE);
     form.resetFields();
     form.setFieldsValue({ rule_type: 'stock_select' });
   };
@@ -117,6 +120,7 @@ export default function FormulaWorkshop() {
     setEditing(f);
     setCreating(false);
     setExpr(f.expression);
+    setProfile(resolveFormulaProfile(f.formula_profile));
     form.setFieldsValue({
       name: f.name,
       rule_type: f.rule_type,
@@ -128,6 +132,7 @@ export default function FormulaWorkshop() {
     setEditing(null);
     setCreating(true);
     setExpr(example.expression);
+    setProfile(QUANTLAB_PROFILE);
     form.resetFields();
     form.setFieldsValue({
       name: example.title,
@@ -143,48 +148,38 @@ export default function FormulaWorkshop() {
       message.error('请输入公式表达式');
       return;
     }
-    const validation = await formulaApi.validate(expr);
+    const validation = await formulaApi.validate(expr, profile);
+    if (resolveFormulaProfile(validation.formula_profile) !== profile) {
+      message.error('校验返回的口径与所选口径不一致');
+      return;
+    }
     if (!validation.valid) {
       message.error(validation.error || '该公式包含已下架或暂不支持的能力');
       return;
     }
+    const payload = {
+      name: v.name,
+      rule_type: v.rule_type,
+      expression: expr,
+      formula_profile: profile,
+      description: v.description,
+    };
     if (editing) {
       if (editing.id.startsWith('seed-') || editing.id.startsWith('f-')) {
-        update(editing.id, {
-          name: v.name,
-          rule_type: v.rule_type,
-          expression: expr,
-          description: v.description,
-        });
+        update(editing.id, payload);
       } else {
-        await saveFormula.mutateAsync({
-          id: editing.id,
-          name: v.name,
-          rule_type: v.rule_type,
-          expression: expr,
-          description: v.description,
-        });
+        await saveFormula.mutateAsync({ ...payload, id: editing.id });
       }
       message.success('公式已更新');
     } else {
       try {
-        await saveFormula.mutateAsync({
-          name: v.name,
-          rule_type: v.rule_type,
-          expression: expr,
-          description: v.description,
-        });
+        await saveFormula.mutateAsync(payload);
       } catch (e) {
         if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
           message.error(e.message);
           return;
         }
-        add({
-          name: v.name,
-          rule_type: v.rule_type,
-          expression: expr,
-          description: v.description,
-        });
+        add(payload);
         message.warning(e instanceof ApiError ? `后端保存失败，已暂存本地：${e.message}` : '后端保存失败，已暂存本地');
         setEditing(null);
         setCreating(false);
@@ -231,6 +226,11 @@ export default function FormulaWorkshop() {
         const def = RULE_TYPE_MAP[t];
         return <Text style={{ fontFamily: 'monospace', fontSize: 11, color: '#8b949e' }}>{def?.returnType ?? '—'}</Text>;
       },
+    },
+    {
+      title: '公式口径',
+      width: 140,
+      render: (_: unknown, f: SavedFormula) => formulaProfileLabel(f.formula_profile),
     },
     {
       title: '可见性',
@@ -344,6 +344,7 @@ export default function FormulaWorkshop() {
                     <Space wrap>
                       <Text strong>{formula.name}</Text>
                       <Tag bordered={false} color="green">公开公式</Tag>
+                      <Tag bordered={false}>{formulaProfileLabel(formula.formula_profile)}</Tag>
                       <Tag bordered={false} color="cyan">{RULE_TYPE_MAP[formula.rule_type]?.label ?? formula.rule_type}</Tag>
                       {formula.owner_id ? <Text type="secondary">用户 #{formula.owner_id}</Text> : null}
                     </Space>
@@ -352,6 +353,7 @@ export default function FormulaWorkshop() {
                         setEditing(null);
                         setCreating(true);
                         setExpr(formula.expression);
+                        setProfile(resolveFormulaProfile(formula.formula_profile));
                         form.resetFields();
                         form.setFieldsValue({
                           name: `${formula.name} 副本`,
@@ -435,7 +437,7 @@ export default function FormulaWorkshop() {
         </Card>
       )}
 
-      <DslReferencePanel functions={functions} onApplyExample={applyExample} />
+      <DslReferencePanel profile={profile} onApplyExample={applyExample} />
 
       <Modal
         title={editing ? '编辑公式' : '新建公式'}
@@ -470,15 +472,19 @@ export default function FormulaWorkshop() {
               </pre>
             </div>
           )}
+          <Form.Item label="公式口径">
+            <FormulaProfileSelect value={profile} onChange={setProfile} />
+          </Form.Item>
           <Form.Item label="公式表达式" required>
             <FormulaEditor
               value={expr}
+              profile={profile}
               onChange={setExpr}
               placeholder="输入 DSL 表达式..."
               height="100px"
             />
           </Form.Item>
-          <FormulaExplainPanel formula={expr} />
+          <FormulaExplainPanel formula={expr} profile={profile} />
           <Form.Item name="description" label="描述">
             <Input placeholder="一句话说明公式用途" />
           </Form.Item>

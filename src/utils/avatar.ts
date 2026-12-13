@@ -8,6 +8,7 @@ export function avatarUrlError(value?: string): string | null {
   }
   // URL() repairs inputs such as "https:example.com" and silently removes
   // control characters. Require an explicit HTTPS authority first.
+  // eslint-disable-next-line no-control-regex -- Reject control characters before URL parsing.
   if (!/^https:\/\//i.test(raw) || /[\u0000-\u001f\\]/.test(raw)) {
     return '请输入完整的 HTTPS 图片链接';
   }

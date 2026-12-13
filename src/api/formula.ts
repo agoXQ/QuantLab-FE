@@ -1,6 +1,6 @@
-import { AVAILABLE_FUNCTIONS, isAvailableFormula } from '@/dsl/availability';
 import { ApiError, apiClient } from './client';
 import { sortCategorizedItems } from '@/dsl/categories';
+import { QUANTLAB_PROFILE, isAvailableSavedFormula, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import type { RuleType } from '@/dsl/ruleTypes';
 
 export interface FunctionParam {
@@ -14,6 +14,7 @@ export interface FunctionDefinition {
   return_type: string;
   description: string;
   params: FunctionParam[];
+  data_dependencies: string[];
 }
 
 export interface FormulaExample {
@@ -47,6 +48,7 @@ export interface FormulaExplainAssignment {
 }
 
 export interface FormulaExplainResult {
+  formula_profile?: FormulaProfile | '';
   formula_hash: string;
   valid: boolean;
   error_code?: number;
@@ -71,10 +73,12 @@ interface FunctionDefinitionDTO {
   return_type: string;
   description: string;
   params?: FunctionParamDTO[];
+  data_dependencies?: string[];
   args?: FunctionParamDTO[];
 }
 
 export interface ValidationResult {
+  formula_profile?: FormulaProfile | '';
   valid: boolean;
   error_code?: number;
   error?: string;
@@ -90,12 +94,19 @@ export interface EvaluateValueItem {
   value: number | null;
 }
 
-export interface EvaluateResult {
+export interface FormulaDataDiagnostics {
+  history_insufficient?: string[];
+  string_conversion_failed?: string[];
+}
+
+export interface EvaluateResult extends FormulaDataDiagnostics {
+  formula_profile?: FormulaProfile | '';
   formula_hash: string;
   plan_type: string; // FILTER | SIGNAL | SORT | VALUE
   selection?: string[];
   ranking?: EvaluateRankingItem[];
   values?: EvaluateValueItem[];
+  string_values?: { stock_code: string; value: string | null }[];
 }
 
 export interface ScreenUniverseFilter {
@@ -116,7 +127,8 @@ export interface ScreenItem {
   selected: boolean;
 }
 
-export interface ScreenResult {
+export interface ScreenResult extends FormulaDataDiagnostics {
+  formula_profile?: FormulaProfile | '';
   formula_hash: string;
   plan_type: string;
   data_version: string;
@@ -125,6 +137,7 @@ export interface ScreenResult {
 }
 
 export interface SavedFormula {
+  formula_profile?: FormulaProfile | '';
   id: string;
   owner_id?: number;
   name: string;
@@ -137,6 +150,7 @@ export interface SavedFormula {
 }
 
 interface SavedFormulaDTO {
+  formula_profile?: FormulaProfile | '';
   id: number | string;
   owner_id?: number;
   name: string;
@@ -157,6 +171,7 @@ function toMillis(value: string | number): number {
 function normalizeSavedFormula(f: SavedFormulaDTO): SavedFormula {
   return {
     id: String(f.id),
+    formula_profile: resolveFormulaProfile(f.formula_profile),
     owner_id: f.owner_id,
     name: f.name,
     rule_type: f.rule_type,
@@ -175,6 +190,7 @@ function normalizeFunction(fn: FunctionDefinitionDTO): FunctionDefinition {
     category: fn.category,
     return_type: fn.return_type,
     description: fn.description,
+    data_dependencies: fn.data_dependencies ?? [],
     params: params.map((p) => ({
       name: p.name,
       param_type: p.param_type ?? p.arg_type ?? 'Any',
@@ -182,38 +198,62 @@ function normalizeFunction(fn: FunctionDefinitionDTO): FunctionDefinition {
   };
 }
 
+interface FormulaCatalogueDTO {
+  formula_profile?: FormulaProfile | '';
+  items?: FunctionDefinitionDTO[];
+  functions?: FunctionDefinitionDTO[];
+}
+
+function checkCatalogueProfile(profile: FormulaProfile, actual: FormulaCatalogueDTO['formula_profile']) {
+  if (resolveFormulaProfile(actual) !== profile) {
+    throw new Error('后端函数目录的口径与当前选择不一致');
+  }
+}
+
 // Formula Engine surface, mounted under /api/v1/formulas (plural) by the
 // gateway. ListFunctions powers autocomplete; Validate powers live lint.
 export const formulaApi = {
-  listFunctions: () =>
+  getCatalogue: (profile: FormulaProfile, signal?: AbortSignal) =>
     apiClient
-      .get<{ items?: FunctionDefinitionDTO[]; functions?: FunctionDefinitionDTO[] }>('/formulas/functions')
-      .then((r) => sortCategorizedItems((r.data.items ?? r.data.functions ?? []).map(normalizeFunction).filter((f) => AVAILABLE_FUNCTIONS.has(f.name.toUpperCase())))),
-  getFunction: (name: string) =>
+      .get<FormulaCatalogueDTO>('/formulas/functions', { params: { formula_profile: profile }, signal })
+      .then(({ data }) => {
+        checkCatalogueProfile(profile, data.formula_profile);
+        return {
+          functions: sortCategorizedItems((data.items ?? data.functions ?? []).map(normalizeFunction)),
+          profileConfirmed: data.formula_profile === profile,
+        };
+      }),
+  getFunction: (name: string, profile: FormulaProfile = QUANTLAB_PROFILE) =>
     apiClient
-      .get<{ function: FunctionDefinitionDTO }>(`/formulas/functions/${name}`)
-      .then((r) => normalizeFunction(r.data.function)),
+      .get<{ function: FunctionDefinitionDTO; formula_profile?: FormulaProfile | '' }>(
+        `/formulas/functions/${encodeURIComponent(name)}`, { params: { formula_profile: profile } },
+      )
+      .then(({ data }) => {
+        checkCatalogueProfile(profile, data.formula_profile);
+        return normalizeFunction(data.function);
+      }),
   listExamples: () =>
     apiClient
       .get<{ items?: FormulaExample[]; examples?: FormulaExample[] }>('/formulas/examples')
-      .then((r) => (r.data.items ?? r.data.examples ?? []).filter((f) => isAvailableFormula(f.expression))),
-  validate: (formula: string) =>
+      .then((r) => r.data.items ?? r.data.examples ?? []),
+  validate: (formula: string, profile: FormulaProfile = QUANTLAB_PROFILE, signal?: AbortSignal) =>
     apiClient
-      .post<ValidationResult>('/formulas/validate', { formula })
+      .post<ValidationResult>('/formulas/validate', { formula, formula_profile: profile }, { signal })
       .then((r) => r.data),
-  compile: (formula: string) =>
+  compile: (formula: string, profile: FormulaProfile = QUANTLAB_PROFILE) =>
     apiClient
       .post<{ ast_json: string; plan_json: string; valid: boolean; error_code?: number; error?: string }>(
         '/formulas/compile',
-        { formula },
+        { formula, formula_profile: profile },
       )
       .then((r) => r.data),
-  explain: (formula: string) =>
+  explain: (formula: string, profile: FormulaProfile = QUANTLAB_PROFILE) =>
     apiClient
-      .post<FormulaExplainResult>('/formulas/explain', { formula })
+      .post<FormulaExplainResult>('/formulas/explain', { formula, formula_profile: profile })
       .then((r) => r.data),
   evaluate: (data: {
     formula: string;
+    formula_profile?: FormulaProfile;
     universe: string[];
     as_of_date?: string;
     lookback_bars?: number;
@@ -224,6 +264,7 @@ export const formulaApi = {
       .then((r) => r.data),
   screen: (data: {
     formula: string;
+    formula_profile?: FormulaProfile;
     as_of_date?: string;
     lookback_bars?: number;
     universe_filter?: ScreenUniverseFilter;
@@ -241,12 +282,12 @@ export const formulaApi = {
   listSaved: (params?: { rule_type?: RuleType; scope?: 'mine' | 'public'; limit?: number; offset?: number }) =>
     apiClient
       .get<{ items: SavedFormulaDTO[] }>('/formulas/library', { params })
-      .then((r) => (r.data.items ?? []).map(normalizeSavedFormula).filter((f) => isAvailableFormula(f.expression))),
-  createSaved: (data: { name: string; rule_type: RuleType; expression: string; description?: string }) =>
+      .then((r) => (r.data.items ?? []).map(normalizeSavedFormula).filter(isAvailableSavedFormula)),
+  createSaved: (data: { name: string; rule_type: RuleType; expression: string; description?: string; formula_profile?: FormulaProfile }) =>
     apiClient
       .post<{ formula: SavedFormulaDTO }>('/formulas/library', data)
       .then((r) => normalizeSavedFormula(r.data.formula)),
-  updateSaved: (id: string, data: { name: string; rule_type: RuleType; expression: string; description?: string }) =>
+  updateSaved: (id: string, data: { name: string; rule_type: RuleType; expression: string; description?: string; formula_profile?: FormulaProfile }) =>
     apiClient
       .put<{ formula: SavedFormulaDTO }>(`/formulas/library/${id}`, data)
       .then((r) => normalizeSavedFormula(r.data.formula)),

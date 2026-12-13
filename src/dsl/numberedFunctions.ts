@@ -22,13 +22,13 @@ const dailyAmounts: NumberedOption[] = [
   { code: '94', description: '最近三根日 K 线成交额（元，含当日）' },
 ];
 
-export function numberedOptions(name: string, functions: FunctionDefinition[]): NumberedOption[] {
+export function numberedOptions(name: string, functions: readonly FunctionDefinition[]): NumberedOption[] {
   const canonical = name.toUpperCase();
-  if (!functions.some((fn) => fn.name === canonical)) return [];
+  const entry = functions.find(fn => fn.name === canonical);
+  if (!entry) return [];
   if (canonical === 'FINANCE') return finance;
   if (canonical === 'DYNAINFO') {
-    // FINANCE and the limit-price codes share the DaoShare capability.
-    return functions.some((fn) => fn.name === 'FINANCE')
+    return entry.data_dependencies.includes('stock_price_limit')
       ? [...dailyLimits, ...dailyAmounts]
       : dailyAmounts;
   }

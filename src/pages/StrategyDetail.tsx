@@ -31,6 +31,7 @@ import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
 import type { BacktestJob, StrategyVersion, TrainingResult } from '@/types';
 import dayjs from 'dayjs';
+import { formulaProfileLabel } from '@/dsl/profile';
 
 const { Title, Paragraph, Text } = Typography;
 
@@ -198,6 +199,7 @@ export default function StrategyDetail() {
       width: 90,
       render: (_, record) => <Text strong>v{record.version.version_no || record.version.id}</Text>,
     },
+    { title: '公式口径', width: 148, render: (_, record) => formulaProfileLabel(record.version.formula_profile) },
     { title: '创建时间', width: 120, render: (_, record) => dayjs.unix(record.version.created_at).format('YYYY-MM-DD') },
     { title: '回测', dataIndex: 'backtestCount', width: 80, align: 'right' as const, render: (_, record) => `${record.completedBacktestCount}/${record.backtestCount}` },
     { title: '训练', dataIndex: 'trainingCount', width: 80, align: 'right' as const },
@@ -353,6 +355,9 @@ export default function StrategyDetail() {
         <Col xs={24} md={meId ? 10 : 24} style={{ display: 'flex' }}>
           <Card
             title={<Text strong>公式预览</Text>}
+            extra={activeVersion?.formula_text && activeVersion.can_view_formula !== false && (
+              <Link to={`/formulas/sandbox?version_id=${activeVersion.id}`}>试算此版本</Link>
+            )}
             style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}
             styles={{ body: { display: 'flex', flex: 1, minHeight: 0 } }}
           >

@@ -1,6 +1,7 @@
 import { StreamLanguage, type StreamParser, HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
+import type { FunctionDefinition } from '@/api/formula';
 
 // Built-in variables from app/formula/infrastructure/variable/registry.go.
 // Functions come from the live API; variables are not exposed over HTTP
@@ -54,6 +55,13 @@ export const BUILTIN_VARIABLES: DslVariable[] = [
   { name: 'L', type: 'Series', category: '别名', description: 'LOW 简写' },
   { name: 'V', type: 'Series', category: '别名', description: 'VOL 简写' },
 ];
+
+const baseVariables = BUILTIN_VARIABLES.filter(variable => variable.category !== 'DaoShare 日线');
+
+// FINANCE is only published when the shared DaoShare daily-field capability is enabled.
+export function catalogueVariables(functions: readonly FunctionDefinition[]) {
+  return functions.some(fn => fn.name === 'FINANCE') ? BUILTIN_VARIABLES : baseVariables;
+}
 
 export const DSL_KEYWORDS = ['AND', 'OR', 'NOT', 'TRUE', 'FALSE'];
 

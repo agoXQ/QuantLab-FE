@@ -1,29 +1,25 @@
-import { useEffect, useState } from 'react';
 import { App, Button, Card, Space, Tag, Typography } from 'antd';
 import { BulbOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
-import { formulaApi, type FormulaExplainResult } from '@/api/formula';
+import { formulaApi } from '@/api/formula';
+import { QUANTLAB_PROFILE, type FormulaProfile } from '@/dsl/profile';
 
 const { Text } = Typography;
 
 interface Props {
   formula: string;
+  profile?: FormulaProfile;
   buttonText?: string;
   compact?: boolean;
 }
 
-export default function FormulaExplainPanel({ formula, buttonText = '解释公式', compact = false }: Props) {
+export default function FormulaExplainPanel({ formula, profile = QUANTLAB_PROFILE, buttonText = '解释公式', compact = false }: Props) {
   const { message } = App.useApp();
-  const [explanation, setExplanation] = useState<FormulaExplainResult | null>(null);
-
-  useEffect(() => {
-    setExplanation(null);
-  }, [formula]);
-
   const explainFormula = useMutation({
-    mutationFn: (expr: string) => formulaApi.explain(expr),
-    onSuccess: (result) => setExplanation(result),
+    mutationFn: (input: { expression: string; profile: FormulaProfile }) => formulaApi.explain(input.expression, input.profile),
   });
+  const explanation = explainFormula.variables?.expression === formula && explainFormula.variables.profile === profile
+    ? explainFormula.data : undefined;
 
   return (
     <Space direction="vertical" size={8} style={{ width: '100%', marginTop: compact ? 6 : 0, marginBottom: compact ? 0 : 16 }}>
@@ -36,7 +32,7 @@ export default function FormulaExplainPanel({ formula, buttonText = '解释公�
             message.warning('请先输入公式表达式');
             return;
           }
-          explainFormula.mutate(formula);
+          explainFormula.mutate({ expression: formula, profile });
         }}
       >
         {buttonText}

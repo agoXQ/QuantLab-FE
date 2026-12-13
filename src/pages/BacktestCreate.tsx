@@ -23,6 +23,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { strategyApi } from '@/api/strategy';
 import { backtestApi } from '@/api/backtest';
 import { ApiError } from '@/api/client';
+import { formulaProfileLabel } from '@/dsl/profile';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -206,6 +207,11 @@ export default function BacktestCreate() {
                 <Alert type="info" showIcon title="该策略尚无可用版本，请先保存一个版本" />
               )}
             </Space>
+            {selectedVersion && (
+              <Descriptions size="small" column={1} style={{ marginTop: 12 }}>
+                <Descriptions.Item label="公式口径">{formulaProfileLabel(selectedVersion.formula_profile)}</Descriptions.Item>
+              </Descriptions>
+            )}
             {selectedVersion?.can_view_formula === false ? (
               <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
                 暂无权限查看该版本公式明文，但可以按版本权限创建回测任务。

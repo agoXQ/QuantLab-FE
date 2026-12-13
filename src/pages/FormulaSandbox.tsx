@@ -1,4 +1,3 @@
-import { isAvailableFormula } from '@/dsl/availability';
 import { useState, useEffect } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import {
@@ -27,7 +26,11 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { maExpression, maWindows } from '@/utils/maExample';
 import FormulaEditor from '@/components/FormulaEditor';
+import FormulaDataNotices from '@/components/FormulaDataNotices';
 import { formulaApi, type EvaluateResult } from '@/api/formula';
+import { strategyApi } from '@/api/strategy';
+import FormulaProfileSelect from '@/components/FormulaProfileSelect';
+import { QUANTLAB_PROFILE, isAvailableSavedFormula, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { marketApi, type Security } from '@/api/market';
 import { useFormulaStore } from '@/store/formula';
 import { RULE_TYPES } from '@/dsl/ruleTypes';
@@ -41,8 +44,33 @@ export default function FormulaSandbox() {
   const formulaStore = useFormulaStore();
 
   const [params] = useSearchParams();
+  const sourceVersionId = Number(params.get('version_id') || 0);
+  const sourceVersion = useQuery({
+    queryKey: ['strategy-formula-version', sourceVersionId],
+    queryFn: () => strategyApi.getVersion(sourceVersionId),
+    enabled: sourceVersionId > 0,
+  });
+  const { data: remoteFormulas = [] } = useQuery({
+    queryKey: ['saved-formulas', 'mine'],
+    queryFn: () => formulaApi.listSaved({ scope: 'mine', limit: 200 }),
+    enabled: !sourceVersionId,
+    retry: false,
+  });
+  const savedFormulas = (remoteFormulas.length > 0 ? remoteFormulas : formulaStore.formulas).filter(isAvailableSavedFormula);
   const window = maWindows.find((days) => String(days) === params.get('window')) ?? 20;
   const [expr, setExpr] = useState(() => params.get('example') === 'ma' ? maExpression(window) : '');
+  const [draftProfile, setDraftProfile] = useState<FormulaProfile>(QUANTLAB_PROFILE);
+  const [loadedVersionId, setLoadedVersionId] = useState(0);
+  const sourceFormula = sourceVersion.data?.can_view_formula === false ? undefined : sourceVersion.data?.formula_text;
+  const profile = sourceVersionId ? resolveFormulaProfile(sourceVersion.data?.formula_profile) : draftProfile;
+  const sourceReady = !sourceVersionId || (loadedVersionId === sourceVersionId && !!sourceFormula?.trim());
+  useEffect(() => {
+    if (sourceFormula && loadedVersionId !== sourceVersionId) {
+      setExpr(sourceFormula);
+      setLoadedVersionId(sourceVersionId);
+    }
+  }, [sourceFormula, loadedVersionId, sourceVersionId]);
+
   const [asOf, setAsOf] = useState<Dayjs | null>(dayjs());
   const [selectedUniverse, setSelectedUniverse] = useState<string[]>([]);
   const [universeSearch, setUniverseSearch] = useState('');
@@ -62,22 +90,28 @@ export default function FormulaSandbox() {
   const searching = securities.isFetching || keyword !== universeSearch.trim();
 
   const evaluateMutation = useMutation({
-    mutationFn: () => {
-      const formula = expr.trim();
+    mutationFn: async (input: { formula: string; formula_profile: FormulaProfile }) => {
+      const { formula } = input;
       if (!formula) throw new Error('请输入公式表达式');
       if (selectedUniverse.length === 0) throw new Error('请选择股票池');
-      return formulaApi.evaluate({
-        formula,
+      const result = await formulaApi.evaluate({
+        ...input,
         universe: selectedUniverse,
         as_of_date: asOf ? asOf.format('YYYY-MM-DD') : undefined,
       });
+      if (resolveFormulaProfile(result.formula_profile) !== input.formula_profile) {
+        throw new Error('试算返回的口径与所选口径不一致');
+      }
+      return result;
     },
     onError: (e) => {
       message.error(e instanceof ApiError ? e.message : e instanceof Error ? e.message : '执行失败');
     },
   });
 
-  const result = evaluateMutation.data;
+  const currentTrial = evaluateMutation.variables?.formula_profile === profile &&
+    evaluateMutation.variables?.formula === expr.trim();
+  const result = currentTrial ? evaluateMutation.data : undefined;
   const planTypeLabel: Record<string, { text: string; color: string }> = {
     FILTER: { text: '选股筛选', color: 'green' },
     SIGNAL: { text: '交易信号', color: 'blue' },
@@ -86,9 +120,10 @@ export default function FormulaSandbox() {
   };
 
   const pickPresetFormula = (formulaId: string) => {
-    const f = formulaStore.formulas.find((x) => x.id === formulaId);
+    const f = savedFormulas.find((x) => x.id === formulaId);
     if (f) {
       setExpr(f.expression);
+      setDraftProfile(resolveFormulaProfile(f.formula_profile));
       setPresetFormula(formulaId);
     }
   };
@@ -111,7 +146,8 @@ export default function FormulaSandbox() {
           type="primary"
           icon={<PlayCircleOutlined />}
           loading={evaluateMutation.isPending}
-          onClick={() => evaluateMutation.mutate()}
+          disabled={!sourceReady}
+          onClick={() => evaluateMutation.mutate({ formula: expr.trim(), formula_profile: profile })}
           size="large"
         >
           执行试算
@@ -123,6 +159,16 @@ export default function FormulaSandbox() {
           <Card title={<Space><ThunderboltOutlined /> 公式输入</Space>}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
               <div>
+                <Text strong style={{ display: 'block', marginBottom: 6 }}>公式口径</Text>
+                <FormulaProfileSelect value={profile} onChange={setDraftProfile} disabled={!!sourceVersionId} />
+              </div>
+              {sourceVersionId > 0 && (
+                <Text type="secondary">基于策略版本 #{sourceVersionId}</Text>
+              )}
+              {sourceVersionId > 0 && (sourceVersion.isError || (sourceVersion.isSuccess && !sourceFormula?.trim())) && (
+                <Alert type="error" showIcon title="该版本公式不可用" />
+              )}
+              {!sourceVersionId && <div>
                 <Text type="secondary" style={{ fontSize: 12, marginRight: 8 }}>
                   从公式库加载：
                 </Text>
@@ -132,15 +178,16 @@ export default function FormulaSandbox() {
                   style={{ width: '100%', maxWidth: 260 }}
                   value={presetFormula}
                   onChange={pickPresetFormula}
-                  options={formulaStore.formulas.filter((f) => isAvailableFormula(f.expression)).map((f) => ({
+                  options={savedFormulas.map((f) => ({
                     label: `${f.name}（${RULE_TYPES.find((r) => r.type === f.rule_type)?.label ?? f.rule_type}）`,
                     value: f.id,
                   }))}
                   allowClear
                 />
-              </div>
+              </div>}
               <FormulaEditor
                 value={expr}
+                profile={profile}
                 onChange={setExpr}
                 placeholder="输入 DSL 公式表达式，例如：CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)"
                 height="120px"
@@ -188,7 +235,7 @@ export default function FormulaSandbox() {
         </Col>
       </Row>
 
-      {evaluateMutation.isError && (
+      {currentTrial && evaluateMutation.isError && (
         <Alert
           type="error"
           message="试算失败"
@@ -199,9 +246,12 @@ export default function FormulaSandbox() {
 
       {result && (
         <Card
+          role="region"
+          aria-label="试算结果"
           title={
             <Space>
               <Text strong>试算结果</Text>
+              <Tag bordered={false}>{formulaProfileLabel(result.formula_profile)}</Tag>
               <Tag bordered={false} color={planTypeLabel[result.plan_type]?.color ?? 'default'}>
                 {planTypeLabel[result.plan_type]?.text ?? result.plan_type}
               </Tag>
@@ -209,6 +259,7 @@ export default function FormulaSandbox() {
           }
           extra={<Text style={{ fontSize: 11, color: '#8b949e' }}>hash: {result.formula_hash?.slice(0, 16)}…</Text>}
         >
+          <FormulaDataNotices result={result} />
           <ResultTable result={result} />
         </Card>
       )}
@@ -249,6 +300,21 @@ function ResultTable({ result }: { result: EvaluateResult }) {
         pagination={false}
         size="small"
         locale={{ emptyText: <Empty description="无排序结果" /> }}
+      />
+    );
+  }
+
+  if (result.string_values?.length) {
+    return (
+      <Table
+        rowKey="stock_code"
+        dataSource={result.string_values}
+        columns={[
+          { title: '股票代码', dataIndex: 'stock_code' },
+          { title: '计算值', dataIndex: 'value', render: (value: string | null) => value ?? '数据不足' },
+        ]}
+        pagination={false}
+        size="small"
       />
     );
   }
