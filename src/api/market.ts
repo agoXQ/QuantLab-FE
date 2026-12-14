@@ -18,6 +18,7 @@ export interface DataVersion {
 }
 
 export interface MarketBar {
+  pre_close?:number|null;
   stock_code: string;
   trade_date: string;
   period?: string;

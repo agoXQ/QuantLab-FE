@@ -21,6 +21,7 @@ export interface Quote {
 }
 
 export interface HistoryPoint {
+  pre_close?: number | null;
   trade_date: string;
   code: string;
   open: number | null;
@@ -156,7 +157,7 @@ export const marketDashboardApi = {
     shares_status: string;
   }>('etfs', { date, index_code: indexCode }),
   history: (code: string, to?: string, limit?: number, etf = false, chart = false) =>
-    api<Pick<Result<HistoryPoint>, 'items' | 'source'> & { chart_ready?: boolean; instrument: { code: string; name: string; index_name: string | null } | null }>(
+    api<Pick<Result<HistoryPoint>, 'items' | 'source'> & { chart_ready?: boolean;version?:string; instrument: { code: string; name: string; index_name: string | null } | null }>(
       `${etf ? 'etfs' : 'quotes'}/${encodeURIComponent(code)}/history`, { to, limit, ...(chart ? { chart } : {}) },
     ),
 };

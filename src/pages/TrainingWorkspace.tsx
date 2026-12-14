@@ -352,12 +352,8 @@ export default function TrainingWorkspace({
             <strong>{session.display_name || '盲练'} · 日 K</strong>
             <b>{number(price)}</b>
             {!!previous && <span className={tone(price - previous)}>{signed(100 * (price / previous - 1))}%</span>}
-            <small className="tw-wide">
-              开 {bar?.open} 高 {bar?.partial ? '—' : bar?.high} 低 {bar?.partial ? '—' : bar?.low} 收{' '}
-              {bar?.partial ? '—' : bar?.close}
-            </small>
           </div>
-          <TrainingIndicatorChart
+          <TrainingIndicatorChart sessionId={session.session_id}
             workspace
             blind={session.blind_mode}
             bars={chartBars}

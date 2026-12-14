@@ -418,3 +418,16 @@ button.tw-sell {
     font-size: 12px;
   }
 }
+
+.tw .training-indicator-chart { overflow-y:auto; }
+.tw .training-indicator-chart > * { flex-shrink:0; }
+.tw .training-indicator-chart .tw-canvas { min-height: 160px; }
+.tw .ql-controls { flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
+.tw .ql-controls button { flex-shrink:0; }
+
+.tw .ql-board {padding:0 4px;line-height:1.25;}
+.tw .ql-board dl {margin:2px 0;}
+.tw .ql-board dl:first-of-type > div {display:flex;flex-wrap:wrap;gap:0 4px;}
+.tw .ql-board dd {overflow-wrap:anywhere;}
+.tw .ql-board .ql-row button {min-height:24px;}
+.tw .ql-controls {margin:0;}

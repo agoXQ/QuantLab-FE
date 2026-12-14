@@ -1,4 +1,5 @@
 import PatternScreen from "./PatternScreen";
+import ChartWorkspace from './ChartWorkspace';
 import StockPrediction from './StockPrediction';
 import StockIntradayDialog from './StockIntradayDialog';
 import { useCallback, useMemo, useState } from 'react';
@@ -11,7 +12,7 @@ import { marketApi, type MarketBar } from '@/api/market';
 import { marketDashboardApi, type Quote } from '@/api/marketDashboard';
 import RouteButton from '@/components/RouteButton';
 import TrainingKLineChart from '@/components/TrainingKLineChart';
-import { calculateIndicator, mainIndicators, secondaryIndicators, type IndicatorSeries } from '@/indicators/stockIndicators';
+import { calculateIndicator, mainIndicators, type IndicatorSeries } from '@/indicators/stockIndicators';
 import { useWatchlist } from '@/store/watchlist';
 import type { KLineBar } from '@/types';
 import { exchangeNames } from '@/utils/stocks';
@@ -24,15 +25,12 @@ const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFra
 const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Shanghai' });
 
 type MainIndicator = keyof typeof mainIndicators;
-type SecondaryIndicator = keyof typeof secondaryIndicators;
+
 const mainOptions = Object.entries(mainIndicators).map(([value, entry]) => ({ value: value as MainIndicator, label: entry.label, title: entry.title }));
-const secondaryOptions = Object.entries(secondaryIndicators).map(([value, entry]) => ({ value: value as SecondaryIndicator, label: entry.label, title: entry.title }));
 
 type QuoteBar = KLineBar & { close: number; high: number; low: number };
 
-function shareVolume(value?: number | null) {
-  return value == null ? '—' : `${compact.format(value)}股`;
-}
+
 
 function chartBars(bars: MarketBar[]): QuoteBar[] {
   return bars.flatMap((bar) => {
@@ -44,7 +42,7 @@ function chartBars(bars: MarketBar[]): QuoteBar[] {
     if (![open, high, low, close].every((value) => Number.isFinite(value) && value > 0)) return [];
     return [{
       bar_index: Number(bar.trade_date.replaceAll('-', '')), trade_date: bar.trade_date, open, high, low, close,
-      volume: bar.volume, amount: bar.amount, tradable: true, partial: false,
+      volume: Number.isFinite(bar.volume)?bar.volume:undefined, amount:Number.isFinite(bar.amount)?bar.amount:undefined, pre_close:bar.pre_close, tradable: true, partial: false,
     }];
   });
 }
@@ -62,49 +60,15 @@ function IndicatorValues({ series, barIndex }: { series: readonly IndicatorSerie
   );
 }
 
-function QuoteMetrics({ bar }: { bar: QuoteBar }) {
-  const metrics = [
-    ['开盘', price.format(bar.open)],
-    ['最高', price.format(bar.high)],
-    ['最低', price.format(bar.low)],
-    ['成交量', shareVolume(bar.volume)],
-    ['成交额', bar.amount == null ? '—' : `${compact.format(bar.amount)}元`],
-  ];
-  return <dl className="stock-quote-metrics">
-    {metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}
-  </dl>;
-}
-
-function QuoteDetails({ bar, quote }: { bar: QuoteBar; quote?: Quote }) {
-  const metric = (value?: number | null, suffix = '') => value == null ? '—' : `${price.format(value)}${suffix}`;
-  const amount = (value?: number | null) => value == null ? '—' : `${compact.format(value)}元`;
-  const amplitude = quote?.pre_close && quote.pre_close > 0 ? (bar.high - bar.low) / quote.pre_close * 100 : undefined;
-  const groups = [
-    { title: '交易指标', metrics: [['昨收', metric(quote?.pre_close)], ['振幅', metric(amplitude, '%')], ['换手率', metric(quote?.turnover_rate, '%')]] },
-    { title: '成交方向', metrics: [['内盘（主动卖）', shareVolume(quote?.inner_volume)], ['外盘（主动买）', shareVolume(quote?.outer_volume)]] },
-    { title: '估值与市值', metrics: [['总市值', amount(quote?.market_cap)], ['流通市值', amount(quote?.float_market_cap)],
-      ['市盈率 TTM', metric(quote?.pe_ttm, ' 倍')], ['市净率', metric(quote?.pb, ' 倍')], ['市销率 TTM', metric(quote?.ps_ttm, ' 倍')], ['股息率', metric(quote?.dv_ratio, '%')]] },
-    { title: '主力资金', metrics: [['净流入额', amount(quote?.net_amount)], ['净流入占比', metric(quote?.net_amount_rate, '%')]] },
-  ];
-  return <div className="stock-quote-detail-groups">
-    {groups.map(({ title, metrics }) => <div key={title}>
-      <h3>{title}</h3>
-      <dl>{metrics.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    </div>)}
-  </div>;
-}
-
 export default function StockQuotePanel({ code, asOfDate }: { code: string; asOfDate?: string | null }) {
   const mobile = Grid.useBreakpoint().md === false;
   const watchlist = useWatchlist();
   const [range, setRange] = useState(60);
   const [mainIndicator, setMainIndicator] = useState<MainIndicator>('ma');
-  const [secondaryIndicator, setSecondaryIndicator] = useState<SecondaryIndicator>('volume');
   const [chartReset, setChartReset] = useState(0);
   const [visibleDates, setVisibleDates] = useState<{ from: string; to: string }>();
   const [crosshairDate, setCrosshairDate] = useState<string>();
   const [intradayDate, setIntradayDate] = useState<string>();
-  const [showDetails, setShowDetails] = useState(false);
   const reportRange = useCallback((next: { from: string; to: string }) => {
     setVisibleDates((current) => current?.from === next.from && current.to === next.to ? current : next);
   }, []);
@@ -144,11 +108,11 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
             return [{
               stock_code: bar.code, trade_date: bar.trade_date, adjustment: 'none',
               open: bar.open, high: bar.high, low: bar.low, close: bar.close,
-              volume: bar.volume ?? 0, amount: bar.amount ?? 0,
+              volume: bar.volume ?? NaN, amount: bar.amount ?? NaN, pre_close:bar.pre_close,
             }];
           });
           if (staged.length >= 60 || pageParam.source === 'daoshare') {
-            return { items: staged, source: 'daoshare' as const };
+            return { items: staged, source: 'daoshare' as const,version:result.version };
           }
         } catch (error) {
           if (pageParam.source === 'daoshare') throw error;
@@ -176,30 +140,23 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
     enabled: !!stock,
     staleTime: 60_000,
   });
-  const displayed = useMemo(() => chartBars(bars.data?.pages.slice().reverse().flatMap((page) => page.items) ?? []), [bars.data]);
+  const displayed = useMemo(() => {
+    const items = bars.data?.pages.slice().reverse().flatMap(page => page.items) ?? [];
+    return chartBars([...new Map(items.map(item=>[item.trade_date,item])).values()]);
+  }, [bars.data]);
   const mainSeries = useMemo(() => calculateIndicator(mainIndicators[mainIndicator], displayed), [mainIndicator, displayed]);
-  const secondarySeries = useMemo(() => calculateIndicator(secondaryIndicators[secondaryIndicator], displayed), [secondaryIndicator, displayed]);
   const loadEarlier = useCallback(() => bars.fetchNextPage({ cancelRefetch: false }), [bars.fetchNextPage]);
 
   const latest = displayed.at(-1);
-  const previous = displayed.at(-2);
   const latestDate = latest?.trade_date;
   const snapshotDate = liveQuote ? quote.data?.date : undefined;
   const newerQuoteDate = latestDate && snapshotDate && snapshotDate > latestDate ? snapshotDate : undefined;
   const viewed = displayed.find((bar) => bar.trade_date === (crosshairDate ?? visibleDates?.to)) ?? latest;
   const isDaoShare = bars.data?.pages[0]?.source === 'daoshare';
-  const matchesQuote = isDaoShare && latest?.trade_date === quote.data?.date;
-  const detail = useQuery({ queryKey: ['market-dashboard-quote', code, latestDate],
-    queryFn: () => marketDashboardApi.quote(code, latestDate), enabled: showDetails && !!latestDate && !matchesQuote,
-    staleTime: 60_000, retry: false });
-  const detailQuote = matchesQuote ? liveQuote : detail.data?.date === latestDate ? detail.data?.items[0] : undefined;
-  const dayChange = matchesQuote ? liveQuote?.pct_chg ?? undefined
-    : latest && previous ? (latest.close / previous.close - 1) * 100 : undefined;
+  const detailQuote=isDaoShare&&viewed?.trade_date===quote.data?.date&&viewed?.close===liveQuote?.close?liveQuote:undefined;
   const lowHistory = (series: readonly IndicatorSeries[]) => series.some(({ kind, values }) =>
     kind !== 'volume' && latest && values.get(latest.bar_index) == null);
-  const changeClass = dayChange == null || dayChange === 0 ? '' : dayChange > 0 ? 'is-up' : 'is-down';
   const saved = !!stock && watchlist.items.some((item) => item.stock_code === stock.stock_code);
-
   if (!stock && (selected.isLoading || quote.isLoading)) return <Card><Skeleton active paragraph={{ rows: 5 }} /></Card>;
   if (selected.isError && !stock) {
     return selected.error instanceof ApiError && selected.error.status === 404
@@ -233,29 +190,9 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
           </div>
         </header>
 
-        {latest && (
-          <div className="stock-quote-summary-data">
-            <div>
-              <div className="stock-quote-price">
-                <strong>{price.format(latest.close)}</strong><span>元</span>
-                {dayChange != null && <span className={`stock-quote-change ${changeClass}`}>
-                  {dayChange > 0 ? '+' : ''}{dayChange.toFixed(2)}%
-                </span>}
-              </div>
-              <p className="stock-quote-note">
-                {latest.trade_date} 收盘
-              </p>
-            </div>
-            <QuoteMetrics bar={latest} />
-          </div>
-        )}
         {requestedDate && latest && requestedDate !== latest.trade_date && (
           <p className="stock-quote-note stock-quote-as-of">{requestedDate} 无该股票日线，显示此前最近一条记录。</p>
         )}
-        {latest && <details className="stock-quote-details" onToggle={(event) => setShowDetails(event.currentTarget.open)}>
-          <summary>行情详情</summary>
-          {showDetails && (!matchesQuote && detail.isFetching ? <Skeleton active paragraph={{ rows: 2 }} /> : <QuoteDetails bar={latest} quote={detailQuote} />)}
-        </details>}
       </section>
 
       {intradayDate && <StockIntradayDialog key={intradayDate} code={stock.stock_code} date={intradayDate}
@@ -281,9 +218,6 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
               最新快照为 {newerQuoteDate}，连续日线及指标截至 {latest.trade_date}。
             </p>}
             <div className="stock-quote-readout" aria-label="图表读数">
-              <span>{viewed.trade_date}</span><span>开 {price.format(viewed.open)}</span>
-              <span>高 {price.format(viewed.high)}</span><span>低 {price.format(viewed.low)}</span>
-              <span>收 {price.format(viewed.close)}</span>
               <Button size="small" onClick={() => setIntradayDate(viewed.trade_date)}>查看分时</Button>
             </div>
             <div className="stock-quote-indicators">
@@ -292,23 +226,19 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
                 <Segmented aria-label="主图指标" size="small" value={mainIndicator} onChange={setMainIndicator} options={mainOptions} />
                 <IndicatorValues series={mainSeries} barIndex={viewed.bar_index} />
               </div>
-              <div role="group" aria-label="副图指标">
-                <span className="stock-quote-indicator-label">副图</span>
-                <Segmented aria-label="副图指标" size="small" value={secondaryIndicator} onChange={setSecondaryIndicator} options={secondaryOptions} />
-                <IndicatorValues series={secondarySeries} barIndex={viewed.bar_index} />
-              </div>
             </div>
-            {(lowHistory(mainSeries) || lowHistory(secondarySeries)) && <p className="stock-quote-note stock-quote-chart-note">
+            {(lowHistory(mainSeries)) && <p className="stock-quote-note stock-quote-chart-note">
               可用日线不足，部分指标需要更多历史数据。
             </p>}
-            <TrainingKLineChart key={`${code}-${range}-${chartReset}`} bars={displayed}
+            <ChartWorkspace key={code} code={isDaoShare?code:undefined} version={bars.data?.pages[0]?.version} reloadHistory={()=>void bars.refetch()} bars={displayed} selected={viewed.bar_index} quote={detailQuote}>{layout=>
+            <TrainingKLineChart layout={layout} key={`${code}-${range}-${chartReset}`} bars={displayed}
               initialVisibleBars={range} onVisibleDateRangeChange={reportRange} onCrosshairDateChange={setCrosshairDate} onBarClick={setIntradayDate}
-              mainIndicators={mainSeries} secondaryIndicators={secondarySeries}
+              mainIndicators={mainSeries}
               hasMoreHistory={bars.hasNextPage && !bars.isFetchNextPageError}
               loadingHistory={bars.isFetchingNextPage} onLoadEarlier={loadEarlier}
-              height={mobile ? 300 : 445} compactDates redUp />
+              height={mobile ? 300 : 445} compactDates redUp />}</ChartWorkspace>
             <div className="stock-quote-toolbar stock-quote-footer">
-              <span>{visibleDates ? `${visibleDates.from} 至 ${visibleDates.to}` : '点击日 K 查看当天分时'}</span>
+              <span>{visibleDates ? `${visibleDates.from} 至 ${visibleDates.to}` : '点击日 K 锁定读数'}</span>
               {bars.isFetchingNextPage && <span role="status">正在加载更早行情…</span>}
               {bars.isFetchNextPageError && <Button size="small" onClick={loadEarlier}>重试加载更早行情</Button>}
             </div>

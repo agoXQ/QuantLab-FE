@@ -1,9 +1,10 @@
+import type {PaneLayout} from './ChartWorkspace';
 import { useImperativeHandle, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CandlestickSeries,
   ColorType,
   CrosshairMode,
-  HistogramSeries,
+  AreaSeries, HistogramSeries,
   LineSeries,
   createChart,
   createSeriesMarkers,
@@ -24,6 +25,7 @@ import type { KLineBar, TrainingTrade } from '@/types';
 
 export type ChartControls = { zoom: (factor: number) => void };
 interface Props {
+  layout?: PaneLayout;
   controls?: Ref<ChartControls>;
   costPrice?: number;
   hideVolume?: boolean;
@@ -121,7 +123,7 @@ function clampLeftBoundary(chart: IChartApi, range: LogicalRange | null) {
 
 export default function TrainingKLineChart({
   bars, trades = noTrades, trainingStartBarIndex, hasMoreHistory = false, loadingHistory = false,
-  controls, costPrice, hideVolume, workspace, blind, onLoadEarlier, initialVisibleBars, onVisibleDateRangeChange, height = 420, compactDates = false, redUp = false,
+  layout, controls, costPrice, hideVolume, workspace, blind, onLoadEarlier, initialVisibleBars, onVisibleDateRangeChange, height = 420, compactDates = false, redUp = false,
   onCrosshairDateChange, onBarClick, mainIndicators = noIndicators, secondaryIndicators = noIndicators, keepVolume = false,
 }: Props) {
   const blindStart = blind ? trainingStartBarIndex : undefined;
@@ -131,6 +133,7 @@ export default function TrainingKLineChart({
     if (blindStart == null) return 'K' + (index + 1);
     return index < blindStart ? 'T' + (index - blindStart) : 'D' + (index - blindStart + 1);
   }, [blind, blindStart]);
+  const panes=layout?.panes; const multi=panes!=null; const [tops,setTops]=useState<number[]>([]); const locked=useRef<number|undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -348,7 +351,7 @@ export default function TrainingKLineChart({
       wickDownColor: downColor,
       priceLineVisible: false,
     }, 0);
-    const volume = chart.addSeries(HistogramSeries, {
+    const volume = multi?null:chart.addSeries(HistogramSeries, {
       priceFormat: { type: 'volume' },
       priceLineVisible: false,
       lastValueVisible: false,
@@ -364,9 +367,16 @@ export default function TrainingKLineChart({
     };
     const handleCrosshairMove = ({ time, logical }: MouseEventParams<Time>) => {
       const barIndex = logical == null ? undefined : crosshairBarsRef.current[logical]?.source.bar_index;
+      if(locked.current!=null)return;
       reportCrosshairRef.current?.(time == null ? undefined : formatChartTime(time), barIndex);
     };
-    const handleBarClick = ({ time, seriesData }: MouseEventParams<Time>) => {
+    const handleBarClick = ({ time, seriesData,logical }: MouseEventParams<Time>) => {
+      if(multi&&logical!=null&&time!=null){
+        const index=crosshairBarsRef.current[logical]?.source.bar_index;
+        locked.current=locked.current===index?undefined:index;
+        reportCrosshairRef.current?.(locked.current==null?undefined:formatChartTime(time),locked.current);
+        return;
+      }
       if (time != null && seriesData.has(candle)) reportBarClickRef.current?.(formatChartTime(time));
     };
     chart.subscribeClick(handleBarClick);
@@ -394,7 +404,7 @@ export default function TrainingKLineChart({
       pendingPrependCountRef.current = 0;
       lastVisibleRangeRef.current = null;
     };
-  }, [compactDates, downColor, formatTick, freeHistory, height, loadOlderHistory, upColor, workspace]);
+  }, [compactDates, downColor, formatTick, freeHistory, height, multi, loadOlderHistory, upColor, workspace]);
 
   useImperativeHandle(controls, () => ({
     zoom(factor) {
@@ -426,17 +436,18 @@ export default function TrainingKLineChart({
     const candle = candleRef.current;
     const volume = volumeRef.current;
     const chart = chartRef.current;
-    if (!candle || !volume || !chart) return;
+    if (!candle || !chart) return;
     const prependCount = pendingPrependCountRef.current;
     const rangeBeforeUpdate = chart.timeScale().getVisibleLogicalRange();
     const previousLeadingIndex = previousFirstBarIndexRef.current;
     // Prepending bars reindexes the time scale before all series are updated.
     // Clear the crosshair so hit testing cannot read stale histogram indexes.
     chart.clearCrosshairPosition();
-    reportCrosshairRef.current?.(undefined);
+    if(locked.current!=null&&!chartBars.some(b=>b.source.bar_index===locked.current))locked.current=undefined;
+    if(locked.current==null)reportCrosshairRef.current?.(undefined);
     crosshairBarsRef.current = chartBars;
     candle.setData(candleData);
-    volume.setData(volumeData);
+    volume?.setData(volumeData);
     markersRef.current?.setMarkers(markers);
     chart.timeScale().applyOptions({ fixLeftEdge: true, fixRightEdge: true, rightOffset: 0 });
     if (chartBars.length === 0) return;
@@ -477,21 +488,32 @@ export default function TrainingKLineChart({
   useEffect(() => {
     const chart = chartRef.current;
     const volume = volumeRef.current;
-    if (!chart || !volume || (!mainIndicators.length && !secondaryIndicators.length)) return;
-    const overlays: (ISeriesApi<'Line'> | ISeriesApi<'Histogram'>)[] = [];
+    if (!chart || (!panes && !volume)) return;
+    const range=chart.timeScale().getVisibleLogicalRange();
+    const overlays: (ISeriesApi<'Area'> | ISeriesApi<'Line'> | ISeriesApi<'Histogram'>)[] = [];
     const addIndicators = (indicators: readonly IndicatorSeries[], pane: number) => {
       for (const indicator of indicators) {
-        if (indicator.kind === 'volume') continue;
-        const options = { color: indicator.color, lastValueVisible: false, priceLineVisible: false };
+        if (!panes && indicator.kind === 'volume') continue;
+        const options = { ...(indicator.label==='余额'?{priceScaleId:'balance'}:{}),color: indicator.color, lastValueVisible: false, priceLineVisible: false };
         const data = chartBars.map((bar) => {
           const value = indicator.values.get(bar.source.bar_index);
           return value == null ? { time: bar.time } : { time: bar.time, value };
         });
-        if (indicator.kind === 'histogram') {
+        if(indicator.kind==='area'){
+          const area=chart.addSeries(AreaSeries,{...options,invertFilledArea:true,lineColor:indicator.color,lineWidth:1},pane);
+          area.setData(data);overlays.push(area);
+        }else if (indicator.kind === 'histogram'||indicator.kind==='volume') {
           const series = chart.addSeries(HistogramSeries, options, pane);
-          series.setData(data.map((point) => point.value != null && point.value < 0
-            ? { ...point, color: negativeHistogramColor }
-            : point));
+          series.setData(data.map((point,i)=>{
+            if(point.value==null)return point;
+            const b=chartBars[i].source;
+            if(indicator.kind==='volume')return {...point,color:(b.close??0)>=b.open?upColor:downColor};
+            if(indicator.label==='量比'){
+              const diff=(b.close??0)-(chartBars[i-1]?.source.close??0);
+              return {...point,color:!diff?'#8895a6':diff>0?(point.value>=1?'#ea3943':'#ffb021'):(point.value>=1?'#16c784':'#5395fa')};
+            }
+            return point.value<0?{...point,color:negativeHistogramColor}:point;
+          }));
           overlays.push(series);
         } else {
           const series = chart.addSeries(LineSeries, { ...options, lineWidth: 1 }, pane);
@@ -500,26 +522,44 @@ export default function TrainingKLineChart({
         }
       }
     };
-    volume.applyOptions({ visible: !hideVolume && (keepVolume || !secondaryIndicators.length || secondaryIndicators.some(({ kind }) => kind === 'volume')) });
-    if (workspace) {
-      // Keep one visible chart pane when both volume and the oscillator are off.
-      const target = hideVolume && !secondaryIndicators.length ? 0 : 1;
-      if (volume.getPane().paneIndex() !== target) volume.moveToPane(target);
-      chart.panes()[1]?.setStretchFactor(1);
-    }
+    volume?.applyOptions({ visible: !hideVolume && (keepVolume || !secondaryIndicators.length || secondaryIndicators.some(({ kind }) => kind === 'volume')) });
     addIndicators(mainIndicators, 0);
-    addIndicators(secondaryIndicators, keepVolume ? 2 : 1);
+    if(!panes)addIndicators(secondaryIndicators, keepVolume ? 2 : 1);
+    panes?.forEach((p,i)=>addIndicators(p.series,i+1));
+    let frame=0;
+    const measure=()=>{
+      cancelAnimationFrame(frame);
+      frame=requestAnimationFrame(()=>{
+        const all=chart.panes();
+        const y=containerRef.current?.getBoundingClientRect().top??0;
+        const next=all.slice(1).map(p=>Math.round((p.getHTMLElement()?.getBoundingClientRect().top??y)-y));
+        setTops(old=>old.join()===next.join()?old:next);
+      });
+    };
+    const observer=new ResizeObserver(measure);
+    if(panes){
+      chart.panes().forEach((p,j)=>{
+        p.setStretchFactor(j?112:Math.max(185,height-116));
+        if(j)p.priceScale('right').applyOptions({scaleMargins:{top:.36,bottom:.07}});
+        if(j&&panes[j-1].id==='margin')p.priceScale('balance').applyOptions({scaleMargins:{top:.36,bottom:.07}});
+        const el=p.getHTMLElement();if(el)observer.observe(el);
+      });
+      if(range)chart.timeScale().setVisibleLogicalRange(range);
+      measure();
+    }
     if (keepVolume) chart.panes()[2]?.setStretchFactor(1.4);
 
     return () => {
+      observer.disconnect();cancelAnimationFrame(frame);
       if (chartRef.current !== chart) return;
-      overlays.forEach((series) => chart.removeSeries(series));
-      volume.applyOptions({ visible: true });
+      overlays.reverse().forEach((series) => chart.removeSeries(series));
+      volume?.applyOptions({ visible: true });
     };
-  }, [chartBars, compactDates, formatTick, freeHistory, height, hideVolume, workspace, keepVolume, mainIndicators, secondaryIndicators]);
+  }, [chartBars, compactDates, freeHistory, height, keepVolume, mainIndicators, secondaryIndicators, panes, upColor,downColor,formatTick,workspace,hideVolume]);
 
   return (
-    <div className={workspace ? "tw-canvas" : undefined} ref={containerRef} style={{ position: 'relative', width: '100%', height, overscrollBehavior: 'contain' }}>
+    <div className={workspace?"tw-canvas":undefined} ref={containerRef} style={{ position: 'relative', width: '100%', minHeight:workspace&&panes&&panes.length>2?165+panes.length*96:undefined, height: panes?Math.max(185,height-116)+112*panes.length+26:height, overscrollBehavior: 'contain' }}>
+      {layout?.headers.map((node,i)=><div key={i} style={{position:'absolute',top:tops[i]??0,left:0,right:0,zIndex:4}}>{node}</div>)}
       <div
         ref={dividerRef}
         style={{

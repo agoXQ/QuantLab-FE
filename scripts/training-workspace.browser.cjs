@@ -148,6 +148,7 @@ async function run(browser, width, height) {
   }
   await page.screenshot({ path: '/tmp/kline-' + width + '.png' });
   if (failed.length) throw Error(JSON.stringify(failed));
+  assert.equal(await page.locator('.tw .ql-board dd').count(),8);
   const graph = await page.locator('.tw-canvas').boundingBox();
   assert(graph.height > 130 && graph.y >= 0 && graph.y + graph.height < height);
   assert.equal(await page.locator('.tw').evaluate((el) => el.scrollHeight > el.clientHeight + 1), false);

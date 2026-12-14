@@ -165,7 +165,7 @@ export default function TrainingRecordDetail() {
           <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/trainings')}>返回训练中心</Button>
         </Space>
       </Space>
-      <TrainingIndicatorChart bars={replay.bars ?? []} trades={replay.trades ?? []} trainingStartBarIndex={startBarIndex} height={mobile ? 280 : 430} />
+      <TrainingIndicatorChart sessionId={sessionId} bars={replay.bars ?? []} trades={replay.trades ?? []} trainingStartBarIndex={startBarIndex} height={mobile ? 280 : 430} />
       <MobileSection title="资产曲线">
       <Card size="small" title="资产曲线">
         {equityPoints.length > 0 ? <EquityChart points={equityPoints} height={260} /> : <Empty description="暂无资产快照" />}

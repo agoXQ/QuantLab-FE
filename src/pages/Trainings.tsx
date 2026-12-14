@@ -1166,7 +1166,7 @@ export default function Trainings() {
           >
             {replay ? (
               <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-                <TrainingIndicatorChart
+                <TrainingIndicatorChart sessionId={replay.session_id}
                   bars={replay.bars ?? []}
                   trades={replay.trades ?? []}
                   trainingStartBarIndex={replay.training_start_bar_index}
