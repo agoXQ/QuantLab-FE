@@ -40,6 +40,7 @@ export function check(id, fn, touch = false) {
       const body = req.postDataJSON();
       calls.push({ path, method, body });
       let data = { items: [] };
+      if (path === '/strategies/plan-support') data = { version: 2 };
       if (path === '/strategies' && method === 'POST') {
         state.strategy = { ...body };
         data = { strategy_id: 7 };
@@ -60,7 +61,9 @@ export function check(id, fn, touch = false) {
       if (path === '/strategies/7')
         data = { strategy: { id: 7, title: '测试策略', author_id: 71, ...state.strategy } };
       if (path === '/strategies/versions/12')
-        data = { version: { id: 12, strategy_id: state.versionOwner, formula_text: 'C>O', formula_profile: tdx } };
+        data = {
+          version: { id: 12, strategy_id: state.versionOwner, formula_text: 'C>O', formula_profile: tdx },
+        };
       if (path === '/formulas/functions') data = { formula_profile: tdx, functions: [] };
       if (path === '/formulas/validate')
         data = { valid: !state.invalid, error: '错误表达式', formula_profile: tdx };

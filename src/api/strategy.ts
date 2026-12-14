@@ -4,6 +4,7 @@ import type { Strategy, StrategyVersion, Page } from '@/types';
 // The gateway normalizes all list responses to { items, cursor } (see
 // doc/API). Single resources keep their wrapper field (e.g. { strategy }).
 export const strategyApi = {
+  planSupport: () => apiClient.get<{version:number}>('/strategies/plan-support').then(r => r.data.version),
   list: (params?: { keyword?: string; sort?: string; author_id?: number; limit?: number; cursor?: string }) =>
     apiClient.get<Page<Strategy>>('/strategies', { params }).then((r) => r.data),
   search: (params?: { keyword?: string; tag?: string; author?: number; category?: string; sort?: string; limit?: number }) =>

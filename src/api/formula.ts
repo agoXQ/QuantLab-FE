@@ -282,6 +282,17 @@ export const formulaApi = {
         }
         throw e;
       }),
+  pageSaved: (params:{rule_type?:RuleType;scope:'mine'|'public';limit:number;offset:number;q:string},signal?:AbortSignal) =>
+    apiClient.get<{ items: SavedFormulaDTO[]; total:number }>('/formulas/library', { params, signal })
+      .then(({data})=>({items:(data.items??[]).map(normalizeSavedFormula),total:data.total})),
+  async listMine(rule_type?: RuleType) {
+    const items: SavedFormula[] = [];
+    for (;;) {
+      const page = await formulaApi.pageSaved({ scope:'mine',rule_type,limit:200,offset:items.length,q:'' });
+      items.push(...page.items);
+      if (page.items.length < 200 || items.length >= page.total || !page.total) return items;
+    }
+  },
   listSaved: (params?: { rule_type?: RuleType; scope?: 'mine' | 'public'; limit?: number; offset?: number }) =>
     apiClient
       .get<{ items: SavedFormulaDTO[] }>('/formulas/library', { params })

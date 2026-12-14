@@ -1,3 +1,4 @@
+import { uniqueKey } from '../hub';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Card, Col, Row, Space, Typography, Skeleton, Tag } from 'antd';
@@ -40,7 +41,7 @@ function DraftRow({ row, primary }: { row: Summary; primary: boolean }) {
   );
 }
 export function PersonalResearch({ uid }: { uid: number }) {
-  const [blankPath] = useState(() => '/strategies/new?blank=' + crypto.randomUUID());
+  const [blankPath] = useState(() => '/strategies/new?blank=' + uniqueKey());
   const drafts = useQuery({
     queryKey: ['research', uid, 'drafts'],
     queryFn: async () =>

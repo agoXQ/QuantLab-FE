@@ -1,0 +1,267 @@
+.hub,
+.hub * {
+  box-sizing: border-box;
+  min-width: 0;
+}
+.hub {
+  max-width: 1240px;
+  margin: auto;
+  color: #e6edf5;
+  --hub-line: #283542;
+  --hub-mute: #9eb0c4;
+  --hub-green: #44dcb0;
+}
+.hub h1,
+.hub h2,
+.hub h3,
+.hub p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.hub h1 {
+  font-size: clamp(19px, 2.3vw, 26px);
+}
+.hub h3 {
+  font-size: 16px;
+}
+.hub small,
+.hub .sub {
+  color: var(--hub-mute);
+  font-size: 13px;
+}
+.hub .spread,
+.hub .flow,
+.hub .hubtabs,
+.hub .choices {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.hub .spread {
+  justify-content: space-between;
+}
+.hub .flow,
+.hub .choices {
+  gap: 6px;
+}
+.hub .ant-btn,
+.hub button.choice,
+.hub .hubtabs button,
+.hub .ant-input-affix-wrapper,
+.hub .ant-select {
+  min-height: 44px;
+}
+.hub .hubtabs {
+  gap: 22px;
+  border-bottom: 1px solid var(--hub-line);
+  margin: 12px 0 16px;
+}
+.hub .hubtabs button,
+.hub .choice {
+  border: none;
+  color: var(--hub-mute);
+  background: transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  font: inherit;
+  padding: 7px 3px;
+}
+.hub .hubtabs button {
+  border-bottom: 3px solid transparent;
+}
+.hub .hubtabs button[aria-selected='true'] {
+  color: var(--hub-green);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.hub .choices {
+  border-radius: 9px;
+  background: #101923;
+  padding: 3px;
+  flex-wrap: nowrap;
+}
+.hub .choice {
+  padding: 4px 12px;
+  flex: 1;
+  border-radius: 6px;
+}
+.hub .choice[aria-pressed='true'],
+.hub .accent {
+  color: var(--hub-green);
+  background: #103931;
+  border-color: #245849;
+}
+.hub .entry,
+.hub .box {
+  border-radius: 12px;
+  padding: 17px;
+  background: #131c26;
+  border: 1px solid var(--hub-line);
+  margin: 12px 0;
+}
+.hub .entry {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.4fr) auto;
+  align-items: center;
+  gap: 16px;
+  overflow-wrap: anywhere;
+}
+.hub .entry .flow {
+  justify-content: flex-end;
+}
+.hub .entry code {
+  display: block;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 13px/1.65 monospace;
+  background: #0b131c;
+  color: #a7e9d9;
+  padding: 10px;
+  border-radius: 7px;
+  max-height: 120px;
+  overflow: auto;
+}
+.hub .summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+.hub .summary strong {
+  display: block;
+  font-size: 16px;
+}
+.hub .chart {
+  display: block;
+  width: 100%;
+  height: 42px;
+}
+.hub .chart.big {
+  height: 195px;
+}
+.hub .strip {
+  display: flex;
+  gap: 2px;
+  height: 5px;
+  margin-top: 9px;
+  max-width: 235px;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.hub .toolbar {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 10px;
+}
+.hub .search {
+  flex: 1;
+  min-width: 125px;
+}
+.hub .actions {
+  margin-top: 14px;
+}
+.hub .pager {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.hub .pager .ant-btn {
+  min-width: 44px;
+  padding-inline: 8px;
+}
+.hub .member {
+  display: grid;
+  grid-template-columns: minmax(140px, 1fr) minmax(110px, 1fr) 110px auto;
+  gap: 9px;
+  align-items: center;
+  margin-block: 14px;
+}
+.hub .ant-input-number {
+  width: 100%;
+}
+.hub .ant-input-number-input {
+  min-height: 42px;
+}
+.hub .compare {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: collapse;
+}
+.hub .compare td,
+.hub .compare th {
+  border-bottom: 1px solid var(--hub-line);
+  text-align: left;
+  padding: 10px 4px;
+  overflow-wrap: anywhere;
+}
+.hub .compare th:first-child {
+  width: 24%;
+}
+@media (max-width: 1200px) {
+  .hub .entry {
+    grid-template-columns: 1fr 1.3fr;
+  }
+  .hub .entry > .flow {
+    grid-column: 1/-1;
+    justify-content: flex-start;
+  }
+}
+@media (max-width: 760px) {
+  .hub .entry {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 13px;
+  }
+  .hub .hubtabs {
+    justify-content: space-between;
+    gap: 3px;
+  }
+  .hub .hubtabs button {
+    padding-inline: 0;
+  }
+  .hub .choices {
+    width: 100%;
+    gap: 0;
+  }
+  .hub .choice {
+    padding-inline: 3px;
+    font-size: 13px;
+  }
+  .hub .member {
+    grid-template-columns: 1fr 1fr;
+  }
+  .hub .box {
+    padding: 12px;
+  }
+  .hub .entry > .flow > .ant-btn {
+    flex: auto;
+    padding-inline: 8px;
+  }
+  .hub .toolbar .ant-btn {
+    padding-inline: 8px;
+  }
+  .hub .hubtabs button {
+    font-size: 14px;
+  }
+  .hub .summary strong {
+    font-size: 15px;
+  }
+  .hub .search {
+    min-width: 100px;
+  }
+  .hub small {
+    font-size: 12px;
+  }
+  .hub .spread {
+    gap: 5px;
+  }
+  .hub .fnav {
+    justify-content: flex-start;
+    gap: 24px;
+  }
+}

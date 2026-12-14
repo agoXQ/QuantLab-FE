@@ -1,3 +1,4 @@
+import { uniqueKey } from '../hub';
 import { useEffect, useRef, useState } from 'react';
 import { App, Button, Switch, Space } from 'antd';
 import { useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
@@ -89,7 +90,7 @@ export function useDraft(
   function change(fields: Fields, rules: Record<string, string>) {
     if (!ready || useTokenStore.getState().userId !== uid) return;
     const row = ref.current ?? {
-      draftId: newId ?? crypto.randomUUID(),
+      draftId: newId ?? uniqueKey(),
       userId: uid,
       strategyId: sid,
       epoch: epoch.current,
@@ -125,7 +126,7 @@ export function useDraft(
             ? undefined
             : (seed ?? rows.find((x) => (id ? x.draftId === id : x.strategyId === sid)));
         const fresh: Draft = {
-          draftId: newId ?? crypto.randomUUID(),
+          draftId: newId ?? uniqueKey(),
           userId: uid,
           strategyId: sid,
           epoch: pref.epoch,
@@ -285,7 +286,7 @@ export function useDraft(
           <Button
             onClick={() => {
               if (!ref.current) return;
-              const key = crypto.randomUUID();
+              const key = uniqueKey();
               transfer.set(key, {
                 ...ref.current,
                 draftId: key,

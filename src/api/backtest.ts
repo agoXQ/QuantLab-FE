@@ -20,6 +20,8 @@ function normalizeReport(jobId: number, report?: Partial<PerformanceReport> | nu
 
 export const backtestApi = {
   create: (data: {
+    require_plan_version?: number;
+    decision_policy?: BacktestConfig["decision_policy"];
     strategy_id: number;
     version_id: number;
     start_date: string;

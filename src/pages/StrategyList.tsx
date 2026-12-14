@@ -1,183 +1,246 @@
+import RunDialog, { type Target } from '@/features/research/RunDialog';
+import { uniqueKey } from '@/features/research/hub';
 import { useState } from 'react';
+import { Alert, App, Button, Dropdown, Empty, Input, Select, Skeleton, Tag } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Card, Table, Input, Tag, Typography, Space, Segmented, Empty, Button, Grid } from 'antd';
-import { SearchOutlined, PlusOutlined } from '@ant-design/icons';
-import type { TableColumnsType } from 'antd';
-import type { ReactNode } from 'react';
-import { Link as RouterLink, useNavigate } from 'react-router-dom';
-import { strategyApi } from '@/api/strategy';
+import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
-import type { Strategy } from '@/types';
-
-const { Link, Text, Title } = Typography;
-
-const statusLabels: Record<number, { text: string; color: string }> = {
-  1: { text: '草稿', color: 'default' },
-  2: { text: '已发布', color: 'green' },
-  3: { text: '已归档', color: 'orange' },
-};
-
-const visibilityLabels: Record<number, { text: string; color: string }> = {
-  1: { text: '私有', color: 'default' },
-  2: { text: '公开', color: 'green' },
-  3: { text: '不列出', color: 'orange' },
-};
-
+import { strategyApi } from '@/api/strategy';
+import { research, type Asset } from '@/api/researchHub';
+import { assetKey, initialTab, tabs } from '@/features/research/hub';
+import { Metrics, colors } from '@/features/research/Metrics';
+import Backtests from './Backtests';
+import '@/features/research/hub.css';
 export default function StrategyList() {
-  const navigate = useNavigate();
-  const mobile = !Grid.useBreakpoint().md;
-  const userId = useTokenStore((state) => state.userId);
-  const signedIn = useTokenStore((state) => state.isAuthenticated);
-  const [keyword, setKeyword] = useState('');
-  const [sort, setSort] = useState<string>('favorite_count');
-  const [scope, setScope] = useState<'square' | 'mine'>('square');
-
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['strategies', scope, userId, keyword, sort],
-    queryFn: () => strategyApi.list({ keyword, sort, author_id: scope === 'mine' && userId ? userId : undefined, limit: 50 }),
-    staleTime: 30_000,
+  const logged = useTokenStore((s) => s.isAuthenticated),
+    uid = useTokenStore((s) => s.userId);
+  const [params, set] = useSearchParams(),
+    nav = useNavigate(),
+    login = useLoginPath();
+  const { message } = App.useApp();
+  const tab = initialTab(params.get('tab'), logged),
+    square = tab === 'square';
+  const kind = params.get('kind') || 'all',
+    q = params.get('q') || '',
+    sort = params.get('sort') || 'updated',
+    cursor = params.get('cursor') || '0';
+  const [target, open] = useState<Target>();
+  const [busy, pending] = useState('');
+  function change(values: Record<string, string>, replace = false) {
+    const p = new URLSearchParams(params);
+    p.delete('cursor');
+    for (const [k, v] of Object.entries(values)) {
+      if (v) p.set(k, v);
+      else p.delete(k);
+    }
+    set(p, { replace });
+  }
+  const query = useQuery({
+    queryKey: ['research-assets', uid, tab, kind, q, sort, cursor],
+    queryFn: () => research.assets({ scope: tab, kind, q, sort, cursor, limit: 20 }),
+    enabled: (logged || square) && (tab === 'mine' || square),
+    retry: false,
   });
-
-  const columns: TableColumnsType<Strategy> = [
-    {
-      title: '策略名称',
-      dataIndex: 'title',
-      render: (title: string, r: Strategy) => (
-        <RouterLink onClick={(event) => event.stopPropagation()} to={`/strategies/${r.id}`} style={{ color: '#e6edf3', fontWeight: 500 }}>
-          {title}
-        </RouterLink>
-      ),
-    },
-    {
-      title: '作者',
-      dataIndex: 'author_name',
-      width: 140,
-      ellipsis: true,
-      render: (name: string, r: Strategy) =>
-        signedIn && r.author_id ? (
-          <Link
-            onClick={(event) => {
-              event.stopPropagation();
-              navigate(`/u/${r.author_id}`);
+  if (!logged && !square) return <Navigate to={login} replace />;
+  async function copy(a: Asset) {
+    if (!logged) return nav(login);
+    if (a.kind === 'portfolio') return nav('/portfolios/new?copy=' + a.id + '&version=' + a.version_id);
+    pending(assetKey(a));
+    try {
+      const id = await strategyApi.fork(a.id);
+      if (!id) throw Error();
+      nav('/strategies/' + id + '/edit');
+    } catch {
+      message.error('复制失败，请稍后重试');
+    } finally {
+      pending('');
+    }
+  }
+  const data = query.data;
+  return (
+    <section className="hub">
+      <div className="spread">
+        <h1>策略研究</h1>
+        {logged && (
+          <Dropdown
+            trigger={['click']}
+            menu={{
+              items: [
+                { key: '/strategies/new?blank=new', label: '新建单策略' },
+                { key: '/portfolios/new', label: '新建组合策略' },
+              ],
+              onClick: ({ key }) => nav(key.endsWith('=new') ? '/strategies/new?blank=' + uniqueKey() : key),
             }}
           >
-            {name || `用户 #${r.author_id}`}
-          </Link>
-        ) : (
-          <Text type="secondary">{name || '匿名用户'}</Text>
-        ),
-    },
-    {
-      title: '分类',
-      dataIndex: 'category',
-      width: 100,
-      render: (c: string) => (c ? <Tag bordered={false}>{c}</Tag> : <span style={{ color: '#484f58' }}>—</span>),
-    },
-    {
-      title: '标签',
-      dataIndex: 'tags',
-      width: 200,
-      render: (tags: string[]) =>
-        tags?.length ? (
-          <Space size={4} wrap>
-            {tags.slice(0, 3).map((t) => (
-              <Tag key={t} bordered={false} color="cyan" style={{ fontSize: 11 }}>{t}</Tag>
-            ))}
-          </Space>
-        ) : (
-          <span style={{ color: '#484f58' }}>—</span>
-        ),
-    },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      width: 90,
-      render: (s: number) => {
-        const meta = statusLabels[s] ?? { text: '未知', color: 'default' };
-        return <Tag bordered={false} color={meta.color}>{meta.text}</Tag>;
-      },
-    },
-    {
-      title: '可见性',
-      dataIndex: 'visibility',
-      width: 90,
-      render: (v: number) => {
-        const meta = visibilityLabels[v] ?? { text: '—', color: 'default' };
-        return <Tag bordered={false} color={meta.color}>{meta.text}</Tag>;
-      },
-    },
-    { title: '收藏', dataIndex: 'favorite_count', width: 80, align: 'right' as const, sorter: (a: Strategy, b: Strategy) => a.favorite_count - b.favorite_count },
-    { title: 'Fork', dataIndex: 'fork_count', width: 80, align: 'right' as const },
-    { title: '浏览', dataIndex: 'view_count', width: 80, align: 'right' as const },
-  ];
-
-  return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <div className="strategy-list-header">
-        <Space direction="vertical" size={2}>
-          <Title level={4} style={{ margin: 0 }}>{scope === 'square' ? '策略广场' : '我的策略'}</Title>
-          <Text type="secondary">{scope === 'square' ? '浏览公开策略，查看规则与版本。' : '管理草稿、私有策略和已发布策略。'}</Text>
-        </Space>
-        <Space className={signedIn ? "strategy-list-controls" : "public-strategy-controls"} wrap>
-          {signedIn && <Segmented
-            value={scope}
-            onChange={(v) => setScope(v as 'square' | 'mine')}
-            options={[
-              { label: '策略广场', value: 'square' },
-              { label: '我的策略', value: 'mine' },
-            ]}
-          />}
-          {signedIn && <Button type="primary" icon={<PlusOutlined />} onClick={() => navigate('/strategies/new')}>新建策略</Button>}
-          <Input
-            aria-label="搜索策略"
-            placeholder="搜索策略名称、标签..."
-            prefix={<SearchOutlined style={{ color: '#484f58' }} />}
-            value={keyword}
-            onChange={(e) => setKeyword(e.target.value)}
-            allowClear
-            style={{ width: 280 }}
-          />
-          <Segmented
-            value={sort}
-            onChange={(v) => setSort(v as string)}
-            options={[
-              { label: '最热', value: 'favorite_count' },
-              { label: '最新', value: 'created_at' },
-              { label: '浏览', value: 'view_count' },
-            ]}
-          />
-        </Space>
+            <Button type="primary">＋ 新建</Button>
+          </Dropdown>
+        )}
       </div>
-      {isError ? <Alert type="error" showIcon title="策略列表加载失败" action={<Button onClick={() => refetch()}>重试</Button>} /> : <Card styles={{ body: { padding: 0 } }}>
-        <Table
-          dataSource={data?.items ?? []}
-          showHeader={!mobile}
-          columns={mobile ? [{ key: 'summary', render: (_: unknown, r: Strategy) => (
-            <article className="mobile-record">
-              <RouterLink className="mobile-record-title" onClick={(event) => event.stopPropagation()} to={`/strategies/${r.id}`}>{r.title}</RouterLink>
-              <div className="mobile-record-meta">
-                <Tag color={statusLabels[r.status]?.color}>{statusLabels[r.status]?.text ?? '未知'}</Tag>
-                <Tag>{visibilityLabels[r.visibility]?.text ?? '—'}</Tag>
-                {r.category && <Tag>{r.category}</Tag>}
-              </div>
-              <div className="mobile-record-author">作者：{columns[1].render!(r.author_name, r, 0) as ReactNode}</div>
-              {!!r.tags?.length && <div className="mobile-record-meta">{r.tags.slice(0, 3).map(tag => <Tag key={tag}>{tag}</Tag>)}</div>}
-              <dl className="mobile-record-metrics">
-                <div><dt>收藏</dt><dd>{r.favorite_count ?? 0}</dd></div>
-                <div><dt>Fork</dt><dd>{r.fork_count ?? 0}</dd></div>
-                <div><dt>浏览</dt><dd>{r.view_count ?? 0}</dd></div>
-              </dl>
-            </article>
-          ) }] : columns}
-          scroll={mobile ? undefined : { x: 1100 }}
-          rowKey="id"
-          loading={isLoading}
-          pagination={{ pageSize: 20, showSizeChanger: false }}
-          size="middle"
-          locale={{ emptyText: <Empty description="暂无策略" /> }}
-          onRow={(r) => ({ onClick: () => navigate(`/strategies/${r.id}`), style: { cursor: 'pointer' } })}
-        />
-      </Card>}
-    </Space>
+      <div className="hubtabs" role="tablist">
+        {tabs.map(([key, name]) => (
+          <button key={key} role="tab" aria-selected={key === tab} onClick={() => change({ tab: key })}>
+            {name}
+          </button>
+        ))}
+      </div>
+      {tab === 'runs' || tab === 'compare' ? (
+        <Backtests open={open} compare={tab === 'compare'} />
+      ) : (
+        <>
+          <div className="toolbar">
+            <div className="choices">
+              {['全部', '单策略', '组合策略'].map((name, i) => {
+                const v = ['all', 'strategy', 'portfolio'][i];
+                return (
+                  <button
+                    className="choice"
+                    key={v}
+                    aria-pressed={kind === v}
+                    onClick={() => change({ kind: v })}
+                  >
+                    {name}
+                  </button>
+                );
+              })}
+            </div>
+            <Input
+              allowClear
+              className="search"
+              placeholder="搜索策略名称"
+              value={q}
+              onChange={(e) => change({ q: e.target.value }, true)}
+            />
+            {!square && (
+              <Select
+                aria-label="排序"
+                value={sort}
+                onChange={(value) => change({ sort: value })}
+                options={[
+                  { value: 'updated', label: '最近编辑' },
+                  { value: 'return', label: '累计收益' },
+                ]}
+              />
+            )}
+          </div>
+          {query.isLoading ? (
+            <Skeleton active />
+          ) : query.isError ? (
+            <Alert
+              type="error"
+              title="列表加载失败"
+              action={<Button onClick={() => query.refetch()}>重试</Button>}
+            />
+          ) : (
+            data && (
+              <>
+                {!!data.warnings?.length && (
+                  <Alert
+                    type="warning"
+                    title={data.warnings.join('、') + '暂不可用，当前仅按更新时间展示已加载内容'}
+                    action={<Button onClick={() => query.refetch()}>重试</Button>}
+                  />
+                )}
+                {!data.items.length && (
+                  <Empty description="暂无匹配的策略">
+                    <Button onClick={() => change({ kind: '', q: '' })}>清空筛选</Button>
+                  </Empty>
+                )}
+                {data.items.map((a) => {
+                  const mix = a.kind === 'portfolio',
+                    path = (mix ? '/portfolios/' : '/strategies/') + a.id;
+                  return (
+                    <article className="entry" key={assetKey(a)}>
+                      <div>
+                        <h3>
+                          {a.name} <Tag color={mix ? 'purple' : 'blue'}>{mix ? '组合策略' : '单策略'}</Tag>
+                        </h3>
+                        <small>
+                          {a.version_id
+                            ? a.version
+                              ? 'V' + a.version.replace(/^v/i, '')
+                              : '版本 #' + a.version_id
+                            : '未保存版本'}{' '}
+                          · {a.published ? '已发布' : '草稿'}
+                          {mix ? ' · ' + (a.members?.length || 0) + ' 个子策略' : ''}
+                        </small>
+                        {mix && (
+                          <div className="strip">
+                            {a.members?.map((m, i) => (
+                              <i
+                                key={m.strategy_id}
+                                title={m.weight + '%'}
+                                style={{ width: m.weight + '%', background: colors[i % colors.length] }}
+                              />
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                      <div>
+                        {square ? (
+                          <small>公开 · {new Date(a.updated_at * 1000).toLocaleDateString()} 更新</small>
+                        ) : mix ? (
+                          <small>组合回测暂未开放</small>
+                        ) : a.summary?.has_report ? (
+                          <Metrics s={a.summary} />
+                        ) : (
+                          <small>
+                            {data.warnings?.includes('回测')
+                              ? '摘要暂不可用'
+                              : !a.summary
+                                ? '当前版本未回测'
+                                : a.summary.status === 'COMPLETED'
+                                  ? '暂无报告'
+                                  : a.summary.status === 'FAILED'
+                                    ? '回测失败'
+                                    : '回测状态 · ' + a.summary.status}
+                          </small>
+                        )}
+                      </div>
+                      <div className="flow">
+                        {square ? (
+                          <Button loading={busy === assetKey(a)} onClick={() => copy(a)}>
+                            复制到我的策略
+                          </Button>
+                        ) : (
+                          <>
+                            <Button onClick={() => nav(path + '/edit')}>编辑</Button>
+                            <Button
+                              className="accent"
+                              disabled={mix || !a.version_id}
+                              onClick={() => open({ id: a.id, version: a.version_id, title: a.name })}
+                            >
+                              回测
+                            </Button>
+                          </>
+                        )}
+                        <Button type="text" onClick={() => nav(path)}>
+                          详情
+                        </Button>
+                      </div>
+                    </article>
+                  );
+                })}
+                {data.total > 20 && (
+                  <div className="pager">
+                    <Button
+                      disabled={+cursor === 0}
+                      onClick={() => change({ cursor: String(Math.max(0, +cursor - 20)) })}
+                    >
+                      上一页
+                    </Button>
+                    {Math.floor(+cursor / 20) + 1} / {Math.ceil(data.total / 20)}
+                    <Button disabled={!data.next_cursor} onClick={() => change({ cursor: data.next_cursor })}>
+                      下一页
+                    </Button>
+                  </div>
+                )}
+              </>
+            )
+          )}
+        </>
+      )}
+      {target && <RunDialog target={target} onClose={() => open(undefined)} />}
+    </section>
   );
 }

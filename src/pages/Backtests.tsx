@@ -1,165 +1,275 @@
-import { replayIsActive, replayLabel, replayReason } from '@/utils/replayMigration';
-import { QUANTLAB_PROFILE, resolveFormulaProfile } from '@/dsl/profile';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Card, Empty, Progress, Space, Table, Tag, Typography, Grid } from 'antd';
-import { LineChartOutlined } from '@ant-design/icons';
-import type { TableColumnsType } from 'antd';
-import type { ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import RouteButton from '@/components/RouteButton';
+import { Alert, Button, Empty, Skeleton, Tag } from 'antd';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useSearchParams, Link } from 'react-router-dom';
 import { backtestApi } from '@/api/backtest';
-import dayjs from 'dayjs';
-import type { BacktestJob } from '@/types';
-
-const { Title, Text } = Typography;
-
-const statusLabels: Record<string, string> = { COMPLETED: '已完成', RUNNING: '运行中', QUEUED: '排队中', FAILED: '失败', CANCELLED: '已取消' };
-
-const statusColor: Record<string, string> = {
-  COMPLETED: 'green',
-  RUNNING: 'processing',
-  QUEUED: 'default',
-  FAILED: 'red',
-  CANCELLED: 'orange',
+import { apiClient } from '@/api/client';
+import { research } from '@/api/researchHub';
+import { useTokenStore } from '@/store/auth';
+import { QUANTLAB_PROFILE, resolveFormulaProfile } from '@/dsl/profile';
+import { replayIsActive, replayLabel, replayReason } from '@/utils/replayMigration';
+import { differences, mergeRuns } from '@/features/research/hub';
+import { Metrics } from '@/features/research/Metrics';
+import WorkbenchCurve from '@/features/research/editor/WorkbenchCurve';
+import type { Target } from '@/features/research/RunDialog';
+import type { PerformanceReport } from '@/types';
+const labels: Record<string, string> = {
+  COMPLETED: '已完成',
+  FAILED: '失败',
+  CANCELLED: '已取消',
+  RUNNING: '运行中',
+  QUEUED: '排队中',
+  CREATED: '已创建',
 };
-
-export default function Backtests() {
-  const navigate = useNavigate();
-  const mobile = !Grid.useBreakpoint().md;
-  const qc = useQueryClient();
-
-  const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['backtests'],
-    queryFn: () => backtestApi.list({ limit: 100 }),
-    staleTime: 30_000,
-    refetchInterval: (q) => {
-      const items = q.state.data?.items ?? [];
-      return items.some((item) => resolveFormulaProfile(item.formula_profile) !== QUANTLAB_PROFILE && (item.status === 'RUNNING' || item.status === 'QUEUED') || replayIsActive(item.replay_migration)) ? 3000 : false;
-    },
-  });
-
-  const cancelMutation = useMutation({
-    mutationFn: (id: number) => backtestApi.cancel(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['backtests'] }),
-  });
-
-  const retryMutation = useMutation({
-    mutationFn: (id: number) => backtestApi.retry(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['backtests'] }),
-  });
-
-  const columns: TableColumnsType<BacktestJob> = [
-    {
-      title: '任务 ID',
-      dataIndex: 'id',
-      width: 80,
-      render: (id: number) => <Text style={{ fontFamily: 'monospace' }}>#{id}</Text>,
-    },
-    {
-      title: '策略',
-      dataIndex: 'strategy_id',
-      render: (sid: number) => (
-        <a onClick={() => navigate(`/strategies/${sid}`)} style={{ color: '#16c784' }}>策略 #{sid}</a>
+const active = (s: string) => ['CREATED', 'RUNNING', 'QUEUED'].includes(s);
+function Comparison({ ids }: { ids: number[] }) {
+  const uid = useTokenStore((s) => s.userId);
+  const query = useQuery({
+    queryKey: ['compare', uid, ...ids],
+    retry: false,
+    queryFn: () =>
+      Promise.all(
+        ids.map(async (id) => {
+          const [{ job, config }, { data }] = await Promise.all([
+            backtestApi.get(id),
+            apiClient.get<{ has_report?: boolean; report?: PerformanceReport }>(
+              '/backtests/' + id + '/report',
+            ),
+          ]);
+          if (
+            job?.id !== id ||
+            job.status !== 'COMPLETED' ||
+            data.has_report === false ||
+            !data.report ||
+            data.report.job_id !== id
+          )
+            throw Error('报告不可用');
+          return { params: { ...job, ...config }, report: data.report };
+        }),
       ),
-    },
-    { title: '回测区间', width: 220, render: (_: unknown, r: BacktestJob) => `${r.start_date} → ${r.end_date}` },
-    {
-      title: '状态',
-      dataIndex: 'status',
-      width: 100,
-      render: (s: string, r) => <Space wrap>
-        <Tag bordered={false} color={statusColor[s] ?? 'default'}>{statusLabels[s] ?? s}</Tag>
-        {r.replay_migration && <Tag bordered={false}>{replayLabel(r.replay_migration)} {replayReason(r.replay_migration)}</Tag>}
-      </Space>,
-    },
-    {
-      title: '进度',
-      dataIndex: 'progress',
-      width: 180,
-      render: (_: unknown, r: BacktestJob) => {
-        const percent = Math.min(100, Math.max(0, Math.round((r.progress ?? 0) * 1000) / 10));
-        if (r.status === 'COMPLETED') return <Progress percent={100} size="small" />;
-        if (r.status === 'FAILED' || r.status === 'CANCELLED') return <Text type="secondary" ellipsis>{r.error_message || '—'}</Text>;
-        return <Progress percent={percent} size="small" status={r.status === 'RUNNING' ? 'active' : 'normal'} />;
-      },
-    },
-    { title: '初始资金', dataIndex: 'initial_capital', width: 120, align: 'right' as const, render: (v: number) => <Text style={{ fontFamily: 'monospace' }}>{v?.toLocaleString() ?? '—'}</Text> },
-    {
-      title: '创建时间',
-      dataIndex: 'created_at',
-      width: 160,
-      render: (t: number) => (t ? dayjs.unix(t).format('YYYY-MM-DD HH:mm') : '—'),
-    },
-    {
-      title: '操作',
-      width: 150,
-      render: (_: unknown, r: BacktestJob) => {
-        const historic = resolveFormulaProfile(r.formula_profile) === QUANTLAB_PROFILE;
-        const running = !historic && (r.status === 'RUNNING' || r.status === 'QUEUED');
-        const retryable = !historic && (r.status === 'FAILED' || r.status === 'CANCELLED');
-        return (
-          <Space onClick={(event) => event.stopPropagation()}>
-            {running && (
-              <Button danger size="small" loading={cancelMutation.isPending} onClick={() => cancelMutation.mutate(r.id)}>
-                取消
-              </Button>
-            )}
-            {retryable && (
-              <Button type="primary" size="small" loading={retryMutation.isPending} onClick={() => retryMutation.mutate(r.id)}>
-                重试
-              </Button>
-            )}
-            {r.replay_migration?.status === 'succeeded' && r.replay_migration.target_job_id && (
-              <Button size="small" onClick={() => navigate(`/backtests/${r.replay_migration?.target_job_id}`)}>重算结果</Button>
-            )}
-            <Button size="small" onClick={() => navigate(`/backtests/${r.id}`)}>详情</Button>
-          </Space>
-        );
-      },
-    },
-  ];
-
+  });
+  if (query.isError)
+    return (
+      <Alert
+        type="error"
+        title="无法读取已完成的回测报告"
+        action={<Button onClick={() => query.refetch()}>重试</Button>}
+      />
+    );
+  if (!query.data) return <Skeleton active />;
+  const [a, b] = query.data,
+    diff = differences(a.params, b.params);
+  const usable = (report: PerformanceReport) =>
+    report.equity_curve?.some((p) => p.trade_date && Number.isFinite(p.return_rate));
+  const rows = query.data.map(({ params: p, report: r }) => [
+    p.start_date + ' 至 ' + p.end_date,
+    p.benchmark,
+    p.initial_capital,
+    p.commission_rate,
+    p.slippage_rate,
+    p.tax_rate,
+    Number.isFinite(r.total_return) ? (r.total_return * 100).toFixed(2) + '%' : '—',
+    Number.isFinite(r.max_drawdown) ? (-Math.abs(r.max_drawdown) * 100).toFixed(2) + '%' : '—',
+    r.sharpe_ratio?.toFixed(2) ?? '—',
+  ]);
   return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Space>
-        <LineChartOutlined style={{ fontSize: 20, color: '#16c784' }} />
-        <Title level={4} style={{ margin: 0 }}>我的回测</Title>
-      </Space>
-      {isError ? <Alert type="error" showIcon title="回测记录加载失败" action={<Button onClick={() => refetch()}>重试</Button>} /> : <Card styles={{ body: { padding: 0 } }}>
-        <Table
-          dataSource={data?.items ?? []}
-          showHeader={!mobile}
-          columns={mobile ? [{ key: 'summary', render: (_: unknown, r: BacktestJob) => (
-            <article className="mobile-record">
-              <div className="mobile-record-heading">
-                <a className="mobile-record-title" onClick={() => navigate(`/backtests/${r.id}`)}>回测 #{r.id}</a>
-                <Tag color={statusColor[r.status]}>{statusLabels[r.status] ?? r.status}</Tag>
-                {r.replay_migration && <Tag>{replayLabel(r.replay_migration)} {replayReason(r.replay_migration)}</Tag>}
-              </div>
-              <a onClick={(event) => { event.stopPropagation(); navigate(`/strategies/${r.strategy_id}`); }}>策略 #{r.strategy_id}</a>
-              <dl className="mobile-record-details">
-                <div><dt>回测区间</dt><dd>{r.start_date}<br />至 {r.end_date}</dd></div>
-                <div><dt>初始资金</dt><dd>{r.initial_capital?.toLocaleString() ?? '—'}</dd></div>
-                <div><dt>创建时间</dt><dd>{r.created_at ? dayjs.unix(r.created_at).format('YYYY-MM-DD HH:mm') : '—'}</dd></div>
-              </dl>
-              <div className="mobile-record-progress">{columns[4].render!(undefined, r, 0) as ReactNode}</div>
-              <div className="mobile-record-actions">{columns[7].render!(undefined, r, 0) as ReactNode}</div>
-            </article>
-          ) }] : columns}
-          scroll={mobile ? undefined : { x: 1100 }}
-          rowKey="id"
-          loading={isLoading}
-          pagination={{ pageSize: 20, showSizeChanger: false }}
-          size="middle"
-          locale={{ emptyText: <Empty description="暂无回测记录">
-            <Space wrap>
-              <RouteButton type="primary" to="/strategies">选择策略开始回测</RouteButton>
-              <Link to="/learn/backtest">查看示例回测</Link>
-            </Space>
-          </Empty> }}
-          onRow={(r) => ({ onClick: () => navigate(`/backtests/${r.id}`), style: { cursor: 'pointer' } })}
+    <div className="box">
+      {diff.length ? (
+        <Alert type="warning" title={'参数不同或缺失（' + diff.join('、') + '），仅并列展示'} />
+      ) : usable(a.report) && usable(b.report) ? (
+        <WorkbenchCurve first={a.report} second={b.report} />
+      ) : (
+        <Alert title="净值曲线不完整" />
+      )}
+      <table className="compare">
+        <thead>
+          <tr>
+            <th>任务</th>
+            {ids.map((id) => (
+              <th key={id}>
+                <Link to={'/backtests/' + id}>#{id}</Link>
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows[0].map((value, i) => (
+            <tr key={i}>
+              <th>
+                {
+                  [
+                    '区间',
+                    '基准',
+                    '初始资金',
+                    '佣金率',
+                    '滑点率',
+                    '税率',
+                    '累计收益',
+                    '最大回撤',
+                    '夏普比率',
+                  ][i]
+                }
+              </th>
+              <td>{value ?? '—'}</td>
+              <td>{rows[1][i] ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+export default function Backtests({ compare, open }: { compare: boolean; open: (t: Target) => void }) {
+  const uid = useTokenStore((s) => s.userId),
+    qc = useQueryClient(),
+    [p, set] = useSearchParams(),
+    cursor = p.get('cursor') || '';
+  const ids = [
+    ...new Set(
+      (p.get('ids') || '')
+        .split(',')
+        .map(Number)
+        .filter((id) => id > 0 && Number.isSafeInteger(id)),
+    ),
+  ].slice(0, 2);
+  const key = ['backtests', 'hub', uid, cursor];
+  const query = useQuery({
+    queryKey: key,
+    retry: false,
+    queryFn: async () => {
+      const data = await research.runs(cursor);
+      return { ...data, items: mergeRuns(qc.getQueryData<typeof data>(key)?.items || [], data.items || []) };
+    },
+    refetchInterval: (q) =>
+      q.state.data?.items.some((j) => active(j.status) || replayIsActive(j.replay_migration)) ? 3000 : false,
+  });
+  const mutation = useMutation({
+    mutationFn: async ({ id, cancel }: { id: number; cancel: boolean }) => {
+      if (cancel) await backtestApi.cancel(id);
+      else await backtestApi.retry(id);
+    },
+    onSuccess: () => qc.resetQueries({ queryKey: ['backtests'] }),
+  });
+  const data = query.data;
+  function select(next: number[]) {
+    set(
+      (prev) => {
+        prev.set('ids', next.join(','));
+        return prev;
+      },
+      { replace: true },
+    );
+  }
+  function go(next: string) {
+    set((prev) => {
+      prev.set('cursor', next);
+      return prev;
+    });
+  }
+  return (
+    <>
+      <div className="toolbar">
+        选择两条已完成的回测{' '}
+        {ids.map((id) => (
+          <Button key={id} onClick={() => select(ids.filter((i) => i !== id))}>
+            #{id} ×
+          </Button>
+        ))}
+        {!compare && (
+          <Button
+            type="primary"
+            disabled={ids.length !== 2}
+            onClick={() =>
+              set((prev) => {
+                prev.set('tab', 'compare');
+                prev.delete('cursor');
+                return prev;
+              })
+            }
+          >
+            对比 ({ids.length}/2)
+          </Button>
+        )}
+      </div>
+      {compare && ids.length === 2 && <Comparison ids={ids} />}
+      {mutation.error && <Alert type="error" title={mutation.error.message} />}
+      {query.isError ? (
+        <Alert
+          type="error"
+          title="回测记录加载失败"
+          action={<Button onClick={() => query.refetch()}>重试</Button>}
         />
-      </Card>}
-    </Space>
+      ) : !data ? (
+        <Skeleton active />
+      ) : !data.items.length ? (
+        <Empty description="暂无回测记录" />
+      ) : (
+        data.items.map((j) => {
+          const s = data.summaries?.find((x) => x.job_id === j.id && x.version_id === j.version_id),
+            l = data.labels?.[j.version_id],
+            title = l?.title || j.name || '策略 #' + j.strategy_id;
+          const historic = resolveFormulaProfile(j.formula_profile) === QUANTLAB_PROFILE,
+            selected = ids.includes(j.id);
+          return (
+            <article key={j.id} className="entry">
+              <div>
+                <h3>
+                  {title} <Tag>{labels[j.status] || j.status}</Tag>
+                </h3>
+                <small>
+                  #{j.id} · {l?.version_no || '版本 #' + j.version_id} · {j.start_date} 至 {j.end_date}
+                </small>
+                {j.error_message && <div>{j.error_message}</div>}
+                {j.replay_migration && (
+                  <div>
+                    {replayLabel(j.replay_migration)} {replayReason(j.replay_migration)}
+                    {j.replay_migration.target_job_id && (
+                      <Link to={'/backtests/' + j.replay_migration.target_job_id}>重算结果</Link>
+                    )}
+                  </div>
+                )}
+              </div>
+              <div>
+                {s?.has_report ? <Metrics s={s} /> : active(j.status) ? (j.progress || 0) + '%' : '暂无报告'}
+              </div>
+              <div className="flow">
+                {!historic && (active(j.status) || ['FAILED', 'CANCELLED'].includes(j.status)) && (
+                  <Button
+                    disabled={mutation.isPending}
+                    onClick={() => mutation.mutate({ id: j.id, cancel: active(j.status) })}
+                  >
+                    {active(j.status) ? '取消' : '重试'}
+                  </Button>
+                )}
+                {!historic && !active(j.status) && (
+                  <Button
+                    onClick={() => open({ id: j.strategy_id, version: j.version_id, title, job: j.id })}
+                  >
+                    重跑
+                  </Button>
+                )}
+                <Button
+                  aria-pressed={selected}
+                  disabled={!selected && (ids.length >= 2 || j.status !== 'COMPLETED' || !s?.has_report)}
+                  onClick={() => select(selected ? ids.filter((id) => id !== j.id) : [...ids, j.id])}
+                >
+                  {selected ? '已选择' : '选择对比'}
+                </Button>
+                <Button href={'/backtests/' + j.id}>详情</Button>
+              </div>
+            </article>
+          );
+        })
+      )}
+      {(cursor || data?.next_cursor) && (
+        <div className="pager">
+          <Button disabled={!cursor} onClick={() => go('')}>
+            首页
+          </Button>
+          <Button disabled={!data?.next_cursor} onClick={() => go(data!.next_cursor!)}>
+            下一页
+          </Button>
+        </div>
+      )}
+    </>
   );
 }

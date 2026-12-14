@@ -5,8 +5,6 @@ import {
   DashboardOutlined,
   ExperimentOutlined,
   FunctionOutlined,
-  FundOutlined,
-  LineChartOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -29,13 +27,10 @@ const { Header, Sider, Content } = Layout;
 const navItems = {
   workspace: { key: '/workspace', icon: <DashboardOutlined />, label: '工作台' },
   markets: { key: '/markets', icon: <StockOutlined />, label: '行情中心' },
-  strategies: { key: '/strategies', icon: <ExperimentOutlined />, label: '策略' },
-  formulas: { key: '/formulas', icon: <FunctionOutlined />, label: '公式' },
-  backtests: { key: '/backtests', icon: <LineChartOutlined />, label: '回测' },
+  strategies: { key: '/strategies', icon: <ExperimentOutlined />, label: '策略中心' },
   trainings: { key: '/trainings', icon: <ThunderboltOutlined />, label: 'K 线训练' },
   community: { key: '/community', icon: <TeamOutlined />, label: '社区' },
   rankings: { key: '/rankings', icon: <TrophyOutlined />, label: '排行榜' },
-  portfolios: { key: '/portfolios', icon: <FundOutlined />, label: '组合' },
   learn: { key: '/learn', icon: <FunctionOutlined />, label: '入门教程' },
 };
 const menuItems = Object.values(navItems);
@@ -45,9 +40,6 @@ const switcherLinks = [
   { ...navItems.markets, label: '行情' },
   navItems.strategies,
   { ...navItems.trainings, label: '训练' },
-  navItems.backtests,
-  navItems.formulas,
-  navItems.portfolios,
   navItems.community,
   { ...navItems.rankings, label: '排行' },
   { ...navItems.learn, label: '教程' },
@@ -61,7 +53,7 @@ const sectionLabels: Record<string, string> = {
   '/markets/watchlist': '自选监控',
   '/markets/etfs': 'ETF 雷达',
   '/markets/stocks': '所有股票',
-  '/formulas': '公式工作台',
+  '/formulas': '公式库',
   '/formulas/screener': '公式选股',
   '/formulas/sandbox': '公式试验台',
   '/settings': '设置',
@@ -110,6 +102,26 @@ function FeatureLinks({
         </Link>
       ))}
     </div>
+  );
+}
+
+function ResearchSwitcher() {
+  const { pathname, search } = useLocation();
+  const [researchSearch, setResearchSearch] = useState('');
+  useLayoutEffect(() => {
+    if (pathname === '/strategies') setResearchSearch(search);
+  }, [pathname, search]);
+
+  const formulas = matches(pathname, '/formulas');
+  return (
+    <nav className="research-switcher" aria-label="研究模块切换">
+      <Link to={'/strategies' + researchSearch} aria-current={!formulas ? 'page' : undefined}>
+        策略研究
+      </Link>
+      <Link to="/formulas" aria-current={formulas ? 'page' : undefined}>
+        公式库
+      </Link>
+    </nav>
   );
 }
 
@@ -163,7 +175,10 @@ export default function AppLayout() {
     enabled: !!userId,
   });
   const profilePath = `/u/${userId}`;
-  const selected = menuItems.find(({ key }) => matches(pathname, key));
+  const research = ['/strategies', '/formulas', '/portfolios', '/backtests'].some((path) =>
+    matches(pathname, path),
+  );
+  const selected = research ? navItems.strategies : menuItems.find(({ key }) => matches(pathname, key));
   const selectedKey = selected?.key;
   const section = /^\/markets\/\d{6}(?:\/|$)/.test(pathname)
     ? '个股行情'
@@ -201,9 +216,10 @@ export default function AppLayout() {
             <Link to="/workspace" aria-label="QuantLab 工作台">
               <BrandIcon size={26} />
             </Link>
-            <span>{section}</span>
+            {!research && <span>{section}</span>}
           </div>
-          {collapsed && (
+          {research && <ResearchSwitcher key={userId} />}
+          {collapsed && !research && (
             <FeatureLinks selectedKey={selectedKey} label="顶部功能切换" className="desktop-feature-links" />
           )}
           <Dropdown

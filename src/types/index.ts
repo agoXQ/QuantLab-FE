@@ -48,7 +48,23 @@ export interface Strategy {
   updated_at: number;
 }
 
+export interface PlanStep {ratio:number; expression?:string; label?:string}
+export interface TradingPlan {
+ version:2
+ entry_mode:'signal'|'direct'
+ exit_mode:'clear'|'staged'|'external'
+ buy_steps:PlanStep[]
+ trim_steps?:PlanStep[]
+ position_mode:'equal'|'fixed'|'formula'
+ max_positions:number
+ budget_ratio?:number
+ rebalance?:'rotate'|'weight'
+ period?:'daily'|'weekly'|'monthly'
+ freeze_drawdown?:number
+ liquidate_drawdown?:number
+}
 export interface StrategyVersion {
+  trading_plan?: TradingPlan;
   formula_profile?: FormulaProfile | '';
   id: number;
   strategy_id: number;
@@ -229,6 +245,7 @@ export interface CommunityProfile {
 }
 
 export interface PortfolioItem {
+  version_id?:number;weight_units?:number;
   id: number;
   strategy_name?: string;
   strategy_id: number;
@@ -243,6 +260,7 @@ export interface RebalanceRule {
 }
 
 export interface Portfolio {
+  draft_version?:number;
   id: number;
   owner_id: number;
   name: string;
@@ -271,7 +289,22 @@ export interface EquityPoint {
   return_rate: number;
 }
 
+export interface DecisionPolicy {
+  version: number;
+  max_positions: number;
+  budget_ratio: number;
+  steps: number[];
+  add_rule?: string;
+  trim_rule?: string;
+  trim_ratio?: number;
+  rebalance?: 'weight' | 'rotate';
+  freeze_drawdown?: number;
+  liquidate_drawdown?: number;
+}
+
 export interface BacktestConfig {
+  trading_plan?: TradingPlan;
+  decision_policy?: DecisionPolicy;
   job_id: number;
   commission_rate: number;
   slippage_rate: number;

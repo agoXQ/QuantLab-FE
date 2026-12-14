@@ -1,3 +1,4 @@
+import PatternScreen from "./PatternScreen";
 import StockPrediction from './StockPrediction';
 import StockIntradayDialog from './StockIntradayDialog';
 import { useCallback, useMemo, useState } from 'react';
@@ -227,6 +228,7 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
             <RouteButton to={`/formulas/screener?${new URLSearchParams({ stocks: stock.stock_code, ...(latest?.trade_date ? { date: latest.trade_date } : {}) })}`}>
               公式选股
             </RouteButton>
+            <PatternScreen code={stock.stock_code} date={requestedDate} codes={watchlist.items.map(item => item.stock_code)} />
             <StockPrediction key={stock.stock_code} code={stock.stock_code} name={stock.stock_name || stock.stock_code} />
           </div>
         </header>

@@ -286,3 +286,24 @@ body { margin: 0; }
   .profile-metrics-column { flex: 0 0 100%; max-width: 100%; }
   .profile-metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; }
 }
+
+.research-switcher {
+  display: flex;
+  align-items: stretch;
+  height: 100%;
+  gap: clamp(14px, 3vw, 28px);
+  margin-right: auto;
+}
+.research-switcher a {
+  display: inline-flex;
+  align-items: center;
+  padding-inline: 4px;
+  color: #aab9ce;
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+.research-switcher a:hover, .research-switcher a[aria-current] { color: #44dcb0; }
+.research-switcher a[aria-current] { box-shadow: inset 0 -2px #44dcb0; }
+.research-switcher a:focus-visible { outline: 2px solid #44dcb0; outline-offset: -3px; }

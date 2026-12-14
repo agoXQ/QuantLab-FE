@@ -29,14 +29,14 @@ const StrategyList = lazy(() => import('@/pages/StrategyList'));
 const StrategyDetail = lazy(() => import('@/pages/StrategyDetail'));
 const StrategyEditor = lazy(() => import('@/pages/StrategyEditor'));
 const Rankings = lazy(() => import('@/pages/Rankings'));
-const Backtests = lazy(() => import('@/pages/Backtests'));
+import {legacy} from '@/features/research/hub';
 const Trainings = lazy(() => import('@/pages/Trainings'));
 const TrainingRecordDetail = lazy(() => import('@/pages/TrainingRecordDetail'));
 const Community = lazy(() => import('@/pages/Community'));
 const CommunityDetail = lazy(() => import('@/pages/CommunityDetail'));
 const BacktestCreate = lazy(() => import('@/pages/BacktestCreate'));
 const BacktestDetail = lazy(() => import('@/pages/BacktestDetail'));
-const Portfolios = lazy(() => import('@/pages/Portfolios'));
+const PortfolioEditor=lazy(()=>import('@/pages/PortfolioEditor'));
 const PortfolioDetail = lazy(() => import('@/pages/PortfolioDetail'));
 const Profile = lazy(() => import('@/pages/Profile'));
 const Settings = lazy(() => import('@/pages/Settings'));
@@ -115,12 +115,14 @@ function AppRoutes() {
               <Route path="/strategies/new" element={<StrategyEditor />} />
               <Route path="/strategies/:id/edit" element={<StrategyEditor />} />
               <Route path="/strategies/:id/backtest" element={<BacktestCreate />} />
-              <Route path="/backtests" element={<Backtests />} />
+              <Route path="/backtests" element={<Navigate replace to={legacy("backtests",location.search)}/>} />
               <Route path="/backtests/:id" element={<BacktestDetail />} />
               <Route path="/trainings" element={<Trainings />} />
               <Route path="/trainings/records/:sessionId" element={<TrainingRecordDetail />} />
-              <Route path="/portfolios" element={<Portfolios />} />
-              <Route path="/portfolios/:id" element={<PortfolioDetail />} />
+              <Route path="/portfolios" element={<Navigate replace to={legacy("portfolios",location.search)}/>} />
+              <Route path="/portfolios/new" element={<PortfolioEditor />} />
+<Route path="/portfolios/:id/edit" element={<PortfolioEditor />} />
+<Route path="/portfolios/:id" element={<PortfolioDetail />} />
               <Route path="/u/:id" element={<Profile />} />
               <Route path="/settings" element={<Settings />} />
               <Route path="/formulas" element={<FormulaWorkshop />} />

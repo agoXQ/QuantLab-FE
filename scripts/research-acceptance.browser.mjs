@@ -3,15 +3,14 @@ import { check as run, screen, edit, tdx } from './research-fixture.browser.mjs'
 const check = (id, fn) => run(id, fn, true);
 const home = '/workspace';
 check('seven', async ({ p, see, count }) => {
-  await p.goto(edit);
-  await see('策略信息');
+  await p.goto('/strategies/7/edit');
+  await see('策略研究工作台');
   await p.locator('#title').fill('完整草稿');
-  await p.locator('summary').filter({ hasText: '高级规则' }).tap();
-  for (let i = 0; i < 7; i++)
-    await p
-      .locator('.cm-content')
-      .nth(i)
-      .fill('C>' + i);
+  for (let i = 0; i < 7; i++) {
+    await p.locator('.wb-categories button').nth(i).tap();
+    await p.locator('.cm-content').fill('C>' + i);
+  }
+  await p.getByRole('button', { name: '策略信息' }).tap();
   await p.locator('#change_log').fill('复验说明');
   await p.locator('#description').fill('说明甲');
   await p.waitForTimeout(1200);
@@ -19,10 +18,11 @@ check('seven', async ({ p, see, count }) => {
   await p.reload();
   await p.getByText('恢复本机草稿').tap();
   await p.waitForTimeout(450);
-  assert.deepEqual(
-    await p.locator('.cm-content').allTextContents(),
-    Array.from({ length: 7 }, (_, i) => 'C>' + i),
-  );
+  for (let i = 0; i < 7; i++) {
+    await p.locator('.wb-categories button').nth(i).tap();
+    assert.equal(await p.locator('.cm-content').textContent(), 'C>' + i);
+  }
+  await p.getByRole('button', { name: '策略信息' }).tap();
   assert.equal(await p.locator('#change_log').inputValue(), '复验说明');
   assert.equal(await p.locator('#description').inputValue(), '说明甲');
 });
@@ -32,7 +32,7 @@ check('blankReload', async ({ p, see }) => {
   await p.locator('#title').fill('不应消失');
   await see(/已暂存到本机/);
   await p.reload();
-  await see('策略信息');
+  await see('策略研究工作台');
   await p.waitForTimeout(550);
   assert.ok(
     (await p.getByText('恢复本机草稿').count()) || (await p.locator('#title').inputValue()) === '不应消失',
@@ -44,7 +44,7 @@ check('touchControls', async ({ p, btn, see }) => {
   await see('热门策略');
   const link = await p.getByText('入门教程', { exact: true }).filter({ visible: true }).first().boundingBox();
   await p.goto(edit);
-  await see('策略信息');
+  await see('策略研究工作台');
   const back = await btn('返回').isVisible();
   await p.goto(screen);
   await btn('开始选股').tap();
@@ -59,11 +59,11 @@ check('touchControls', async ({ p, btn, see }) => {
 });
 check('lateTitle', async ({ p, btn, see }) => {
   await p.goto(edit);
-  await see('策略信息');
+  await see('策略研究工作台');
   await p.locator('#title').fill('测试');
   await p.locator('.cm-content').first().fill('C>O');
   await p.locator('#title').clear();
-  await p.locator('#change_log').scrollIntoViewIfNeeded();
+  await p.locator('.wb-results').scrollIntoViewIfNeeded();
   await btn('保存版本').tap();
   await p.waitForTimeout(500);
   const box = await p.locator('#title').boundingBox();
@@ -103,9 +103,11 @@ check('untouched', async ({ p, btn, see, state, count }) => {
   state.strategy = { current_version_id: 12 };
   state.versions = [{ formula_text: 'C>O', id: 12, formula_profile: tdx, strategy_id: 7 }];
   await p.goto('/strategies/7/edit');
-  await see('策略信息');
-  await btn('保存并配置回测').tap();
-  await p.waitForURL('**/7/backtest?version_id=12');
+  await see('策略研究工作台');
+  await btn('策略回测').tap();
+  await p.locator('#wb-start').waitFor();
+  await p.keyboard.press('Escape');
+  await p.waitForURL('**/7/edit');
   assert.equal(count('/versions') + count('/backtests'), 0);
 });
 check('publishRetry', async ({ p, btn, see, count }) => {
@@ -133,17 +135,16 @@ check('advancedError', async ({ p, btn, see, count }) => {
   await p.goto(edit);
   await p.locator('#title').fill('高级错误');
   await p.locator('.cm-content').first().fill('C>O');
-  const group = p.locator('details').filter({ hasText: '高级规则' });
-  await group.locator('summary').tap();
-  await p.locator('.cm-content').nth(5).fill('bad');
+  await btn('风险').tap();
+  await btn('设置风控').tap();
+  await p.getByLabel('使用个股风险公式').check();
+  await p.locator('.cm-content').fill('bad');
   await see(/无效风险规则/);
-  if (await group.evaluate((d) => d.open)) await group.locator('summary').tap();
+  await btn('选股').tap();
+  const group = p.locator('#rule-risk_rule');
   await btn('保存版本').tap();
   await p.waitForTimeout(600);
-  assert.ok(
-    await group.evaluate((d) => d.open && d.contains(document.activeElement)),
-    'first invalid rule focused',
-  );
+  assert.ok(await group.evaluate((d) => d.contains(document.activeElement)), 'first invalid rule focused');
   assert.equal(count('/strategies'), 0);
 });
 check('poolLimit', async ({ p, btn, see, calls, state }) => {
@@ -184,14 +185,14 @@ check('foreign', async ({ p, btn, see, state, count }) => {
 });
 check('reachable', async ({ p, see, btn }) => {
   for (const [url, ready] of [
-    [edit, '策略信息'],
+    [edit, '策略研究工作台'],
     [screen, '股票池'],
   ]) {
     await p.goto(url);
     await see(ready);
     await p.setViewportSize({ width: 360, height: 450 });
     if (url === edit) {
-      await p.locator('#change_log').tap();
+      await p.locator('#title').tap();
     } else {
       await btn('开始选股').tap();
       await see('样本0');
@@ -352,8 +353,8 @@ check('slowStorage', async ({ p, btn, see, count }) => {
   await p.waitForFunction(() => window.storagePending);
   assert.equal(await p.locator('#title:enabled').count(), 0, 'must not edit while recovering');
   await p.waitForFunction(() => document.querySelector('#title')?.value === '延迟恢复');
-  await btn('保存并配置回测').tap();
-  await p.waitForURL('**/7/backtest?version_id=12', { timeout: 12000 });
+  await btn('保存版本').tap();
+  await p.waitForURL('**/7/edit', { timeout: 12000 });
   assert.equal(count('/versions'), 1);
 });
 check('rankingTap', async ({ p }) => {
@@ -373,7 +374,10 @@ check('rankingTap', async ({ p }) => {
   await p.goto(home);
   const item = (period) => p.getByRole('link', { name: '测试周期' + period });
   await item(6).waitFor();
-  for (const [label, period] of [['近1年', 5], ['近3月', 3]]) {
+  for (const [label, period] of [
+    ['近1年', 5],
+    ['近3月', 3],
+  ]) {
     await p.getByText(label, { exact: true }).first().tap();
     await item(period).waitFor();
   }

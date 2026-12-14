@@ -1,3 +1,4 @@
+import { uniqueKey } from '../hub';
 import type { FormulaProfile } from '@/dsl/profile';
 export type Fields = { title: string; category: string; description: string; tags: string[]; change_log: string };
 export type Receipt = {
@@ -79,7 +80,7 @@ export function putDraft(input: Draft) {
     const conflict = (old?.revision ?? 0) !== input.revision;
     const next = { ...input, updatedAt: Date.now(), revision: conflict ? 1 : input.revision + 1 };
     if (conflict) {
-      next.draftId = crypto.randomUUID();
+      next.draftId = uniqueKey();
       next.conflict = true;
     }
     await request(d.put(next));

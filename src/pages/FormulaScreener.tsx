@@ -1,3 +1,4 @@
+import { uniqueKey } from '@/features/research/hub';
 import { snapshot } from '@/features/research/screening/session';
 import { useScreen } from '@/features/research/screening/useScreen';
 import { ResearchActions } from '@/features/research/shared/ResearchActions';
@@ -160,7 +161,7 @@ function Screener() {
 
   const { data: remoteFormulas = [] } = useQuery({
     queryKey: ['saved-formulas', 'mine', 'stock_select'],
-    queryFn: () => formulaApi.listSaved({ scope: 'mine', rule_type: 'stock_select', limit: 200 }),
+    queryFn: () => formulaApi.listMine('stock_select'),
     retry: false,
   });
 
@@ -332,7 +333,7 @@ function Screener() {
       if (validRun.current !== runId) return;
       const d: Draft = {
         userId,
-        draftId: crypto.randomUUID(),
+        draftId: uniqueKey(),
         strategyId: 0,
         baseline: '',
         epoch: pref.epoch,

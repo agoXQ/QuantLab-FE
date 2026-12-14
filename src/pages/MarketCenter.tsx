@@ -1,3 +1,5 @@
+/// <reference types="vite/client" />
+import MarketBreadth from "@/components/MarketBreadth";
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Input, Popconfirm, Select, Skeleton, Table } from 'antd';
@@ -196,6 +198,7 @@ function MarketOverview({ date, page, onPage, sectorPage, onSectorPage }: {
           <p className="market-muted">{data.previous_date ? `较 ${data.previous_date} ` : '较前次已同步交易日 '}<Change value={data.amount_change_pct} /></p>
         </Panel>
       </div>
+      {import.meta.env.VITE_MARKET_BREADTH === "true" && snapshotDate && <MarketBreadth key={snapshotDate} date={snapshotDate} sectors={sectors.data?.items ?? []} />}
       <div className="market-split lower">
         <Panel title="领涨板块" extra={<Link to={datedPath('/markets/sectors', data.date)}>查看全部</Link>}>
           <LoadState loading={sectors.isPending} failed={sectors.isError} retry={sectors.refetch}>

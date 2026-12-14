@@ -116,8 +116,8 @@ const save = (p) =>
 check('3.1', async ({ p }) => {
   await p.goto(edit);
   await name(p).waitFor();
-  assert.ok(await p.getByText(/高级规则/).count());
-  assert.equal(await p.locator('.cm-content:visible').count(), 3);
+  assert.equal(await p.locator('.wb-categories button').count(), 7);
+  assert.equal(await p.locator('.cm-content:visible').count(), 1);
 });
 check('3.2', async ({ p, state, count }) => {
   state.invalid = true;
@@ -151,14 +151,20 @@ check('3.5', async ({ p, btn, count }) => {
   await p.getByRole('button', { name: /发布/ }).first().click();
   await p.waitForTimeout(400);
   assert.equal(count('/strategies'), 0);
-  await btn('取消发布').click();
+  await btn('返回修改').click();
   await save(p);
   await p.waitForURL('**/7/edit');
 });
 check('3.6', async ({ p, btn, count }) => {
   await prepare(p);
-  assert.ok(await btn('保存并配置回测').count());
-  await btn('保存并配置回测').click();
+  assert.equal(await btn('保存并配置回测').count(), 0);
+  await btn('保存版本').click();
+  await p.waitForURL('**/7/edit');
+  await btn('策略回测').click();
+  await p.locator('#wb-start').waitFor();
+  await p.keyboard.press('Escape');
+  assert.equal(count('/versions'), 1);
+  await p.goto('/strategies/7/backtest?version_id=12');
   await p.waitForURL('**/7/backtest?version_id=12');
   assert.equal(count('/backtests'), 0);
 });
@@ -232,7 +238,13 @@ check('5.1', async ({ p, btn, see, count }) => {
   await p.locator('.app-desktop-brand').click();
   await p.getByText('继续编辑').first().click();
   await p.waitForFunction(() => document.querySelector('#title')?.value === '联调');
-  await btn('保存并配置回测').click();
+  await btn('保存版本').click();
+  await p.waitForURL('**/7/edit');
+  await btn('策略回测').click();
+  await p.locator('#wb-start').waitFor();
+  await p.keyboard.press('Escape');
+  assert.equal(count('/versions'), 1);
+  await p.goto('/strategies/7/backtest?version_id=12');
   await p.waitForURL('**/7/backtest?version_id=12');
   assert.equal(count('/publish') + count('/backtests'), 0);
 });
@@ -268,7 +280,7 @@ check('5.3', async ({ p, see }) => {
     await p.setViewportSize({ width, height });
     for (const [url, label] of [
       ['/workspace', '热门策略'],
-      [edit, '策略信息'],
+      [edit, '策略研究工作台'],
       [screen, '股票池'],
     ]) {
       await p.goto(url);
@@ -461,7 +473,7 @@ check('logoutEpoch', async ({ p }) => {
 check('contrast', async ({ p, see }) => {
   for (const [path, label] of [
     ['/workspace', '用示例试一次选股'],
-    [edit, '策略信息'],
+    [edit, '策略研究工作台'],
     [screen, '股票池'],
   ]) {
     await p.goto(path);
@@ -477,7 +489,8 @@ check('contrast', async ({ p, see }) => {
               .reduce((acc, v, i) => {
                 const x = Number(v) / 255;
                 return (
-                  acc + [0.2126, 0.7152, 0.0722][i] * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
+                  acc +
+                  [0.2126, 0.7152, 0.0722][i] * (x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4)
                 );
               }, 0);
           let el = node;
@@ -490,4 +503,18 @@ check('contrast', async ({ p, see }) => {
       );
     assert.ok(ratios.length && ratios.every((x) => x >= 4.5), path + JSON.stringify(ratios));
   }
+});
+
+check('workspace-http', async ({ p }) => {
+  await p.addInitScript(() => Object.defineProperty(crypto, 'randomUUID', { value: undefined }));
+  await p.goto('/workspace');
+  const blank = p.locator('a[href*="/strategies/new?blank="]').first();
+  await blank.or(p.getByText('页面渲染出错')).first().waitFor();
+  assert.equal(await p.getByText('页面渲染出错').count(), 0, await p.locator('body').innerText());
+  assert.match(await blank.getAttribute('href'), /blank=[a-f\d]{8}-[a-f\d]{4}-4[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i);
+  await blank.click();
+  await name(p).fill('HTTP 草稿');
+  await p.getByText(/已暂存到本机/).first().waitFor();
+  await p.goto('/workspace');
+  await p.getByText('HTTP 草稿', { exact: true }).first().waitFor();
 });

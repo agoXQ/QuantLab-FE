@@ -23,7 +23,8 @@ import {
   ExperimentOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import {useTokenStore} from '@/store/auth';
+import { Link, useNavigate, useSearchParams,useLocation } from 'react-router-dom';
 import { maExpression, maWindows } from '@/utils/maExample';
 import FormulaEditor from '@/components/FormulaEditor';
 import FormulaDataNotices from '@/components/FormulaDataNotices';
@@ -42,7 +43,7 @@ export default function FormulaSandbox() {
   const { message } = App.useApp();
   const formulaStore = useFormulaStore();
 
-  const [params] = useSearchParams();
+  const [params] = useSearchParams();const uid=useTokenStore(s=>s.userId);const seed=useLocation().state?.formulaSeed;
   const sourceVersionId = Number(params.get('version_id') || 0);
   const sourceVersion = useQuery({
     queryKey: ['strategy-formula-version', sourceVersionId],
@@ -50,14 +51,14 @@ export default function FormulaSandbox() {
     enabled: sourceVersionId > 0,
   });
   const { data: remoteFormulas = [] } = useQuery({
-    queryKey: ['saved-formulas', 'mine'],
-    queryFn: () => formulaApi.listSaved({ scope: 'mine', limit: 200 }),
+    queryKey: ['saved-formulas', 'mine',uid],
+    queryFn: () => formulaApi.listMine(),
     enabled: !sourceVersionId,
     retry: false,
   });
   const savedFormulas = (remoteFormulas.length > 0 ? remoteFormulas : formulaStore.formulas).filter(isAvailableSavedFormula);
   const window = maWindows.find((days) => String(days) === params.get('window')) ?? 20;
-  const [expr, setExpr] = useState(() => params.get('example') === 'ma' ? maExpression(window) : '');
+  const [expr, setExpr] = useState<string>(() => seed?.uid===uid&&typeof seed?.text==='string'?seed.text:params.get('example') === 'ma' ? maExpression(window) : '');
   const [loadedVersionId, setLoadedVersionId] = useState(0);
   const sourceFormula = sourceVersion.data?.can_view_formula === false ? undefined : sourceVersion.data?.formula_text;
   const profile = TDX_DAILY_PROFILE;
