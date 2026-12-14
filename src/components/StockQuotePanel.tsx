@@ -167,7 +167,7 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
 
   return (
     <article className="stock-quote" aria-label="个股行情">
-      <section className="stock-quote-summary">
+      <section className="stock-quote-chart" aria-label="历史日线">
         <header className="stock-quote-heading">
           <div>
             <div className="stock-quote-meta">
@@ -193,11 +193,8 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
         {requestedDate && latest && requestedDate !== latest.trade_date && (
           <p className="stock-quote-note stock-quote-as-of">{requestedDate} 无该股票日线，显示此前最近一条记录。</p>
         )}
-      </section>
-
-      {intradayDate && <StockIntradayDialog key={intradayDate} code={stock.stock_code} date={intradayDate}
-        name={stock.stock_name || stock.stock_code} onClose={() => setIntradayDate(undefined)} />}
-      <section className="stock-quote-chart" aria-label="历史日线">
+        {intradayDate && <StockIntradayDialog key={intradayDate} code={stock.stock_code} date={intradayDate}
+          name={stock.stock_name || stock.stock_code} onClose={() => setIntradayDate(undefined)} />}
         {bars.isLoading ? <Skeleton active paragraph={{ rows: 7 }} /> : bars.isError && !bars.data ? (
           <Alert type="error" showIcon title="行情加载失败" action={<Button onClick={() => bars.refetch()}>重试</Button>} />
         ) : !latest || !viewed ? (
@@ -212,14 +209,12 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
                 <Button size="small" onClick={() => {
                   setVisibleDates(undefined); setCrosshairDate(undefined); setChartReset((value) => value + 1);
                 }}>回到最新</Button>
+                <Button size="small" onClick={() => setIntradayDate(viewed.trade_date)}>查看分时</Button>
               </div>
             </div>
             {newerQuoteDate && <p className="stock-quote-note stock-quote-chart-note">
               最新快照为 {newerQuoteDate}，连续日线及指标截至 {latest.trade_date}。
             </p>}
-            <div className="stock-quote-readout" aria-label="图表读数">
-              <Button size="small" onClick={() => setIntradayDate(viewed.trade_date)}>查看分时</Button>
-            </div>
             <div className="stock-quote-indicators">
               <div role="group" aria-label="主图指标">
                 <span className="stock-quote-indicator-label">主图</span>

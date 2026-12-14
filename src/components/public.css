@@ -26,7 +26,15 @@
   font-size: 17px;
   font-weight: 700;
 }
-.public-header nav { display: flex; flex-wrap: wrap; gap: 6px clamp(12px, 3vw, 32px); }
+.public-header nav {
+  display: flex;
+  min-width: 0;
+  overflow-x: auto;
+  white-space: nowrap;
+  gap: clamp(12px, 3vw, 32px);
+  scrollbar-width: none;
+}
+.public-shell .public-header nav a:focus-visible { outline-offset: -2px; }
 .public-header nav a { padding-block: 10px; color: #abb9c5; font-size: 14px; }
 .public-header nav a:hover, .public-header nav a.active { color: #61e7b3; }
 .public-account {
@@ -74,12 +82,20 @@
 .login-page { padding: 20px 0; }
 @media (max-width: 767px) {
   .public-header-inner, .public-main { width: calc(100% - 32px); }
-  .public-header-inner { flex-wrap: wrap; padding-block: 10px 4px; gap: 4px 12px; }
-  .public-header nav { order: 3; width: 100%; gap: 4px 18px; }
+  .public-header-inner { min-height: 56px; gap: 12px; }
+  .public-header nav { gap: 16px; }
   .public-main { padding-block: 20px 36px; }
   .welcome-hero, .learn-grid { grid-template-columns: minmax(0, 1fr); }
   .welcome-preview { padding: 12px; }
   .public-strategy-controls input { width: 100%; }
   .public-main .ant-space-item { min-width: 0; max-width: 100%; }
   .public-main .ant-segmented { max-width: 100%; overflow-x: auto; }
+}
+
+@media (max-width: 575px) {
+  .public-header-inner { gap: 10px; width: calc(100% - 24px); }
+  .public-brand { gap: 6px; font-size: 15px; }
+  .public-account { padding: 6px 9px; font-size: 13px; }
+  .public-header nav { gap: 12px; font-size: 13px; }
+  .public-header nav a { font-size: inherit; }
 }

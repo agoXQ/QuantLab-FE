@@ -10,16 +10,19 @@
   gap: 16px;
   min-width: 0;
 }
-.stock-quote-summary, .stock-quote-chart {
+.stock-quote-chart {
   border: 1px solid var(--quote-border);
   border-radius: 12px;
   background: var(--quote-background);
   min-width: 0;
   padding: 20px;
 }
-.stock-quote-summary {
-  background: linear-gradient(115deg, #182841, var(--quote-background) 65%);
+.stock-quote-heading {
+  border-bottom: 1px solid var(--quote-border);
+  padding-bottom: 12px;
+  margin-bottom: 12px;
 }
+.stock-quote-toolbar { margin-bottom: 10px; }
 .stock-quote-heading, .stock-quote-toolbar, .stock-quote-actions, .stock-quote-meta, .stock-quote-price {
   display: flex;
   align-items: center;
@@ -46,7 +49,7 @@
   margin-top: 17px;
   padding-top: 14px;
 }
-.stock-quote-price, .stock-quote-metrics dd, .stock-quote-readout, .stock-quote-legend { font-variant-numeric: tabular-nums; }
+.stock-quote-price, .stock-quote-metrics dd, .stock-quote-legend { font-variant-numeric: tabular-nums; }
 .stock-quote-price { align-items: baseline; gap: 7px; }
 .stock-quote-price strong { font-size: clamp(32px, 5vw, 48px); line-height: 1.15; font-weight: 650; letter-spacing: -.04em; }
 .stock-quote-price > span { color: var(--quote-muted); }
@@ -62,15 +65,15 @@
 .stock-quote-detail-groups h3 { margin: 0 0 6px; font-size: 13px; }
 .stock-quote-detail-groups dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(88px, 1fr)); gap: 8px; }
 .stock-quote-detail-groups dd { font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.stock-quote-summary .stock-quote-as-of { margin-top: 10px; }
-.stock-quote-readout, .stock-quote-indicators > div, .stock-quote-legend {
+.stock-quote .stock-quote-as-of { margin-bottom: 10px; }
+.stock-quote-indicators > div, .stock-quote-legend {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 5px 12px;
   font-size: 12px;
 }
-.stock-quote-readout { color: var(--quote-muted); margin: 13px 0 9px; }
+
 .stock-quote-indicators { display: grid; gap: 6px; margin-bottom: 10px; }
 .stock-quote-indicator-label { color: var(--quote-muted); }
 .stock-quote-footer { margin-top: 11px; }
@@ -78,8 +81,20 @@
 @media (max-width: 900px) {
   .stock-quote-summary-data { grid-template-columns: minmax(0,1fr); }
 }
+@media (max-width: 767px) {
+  .stock-quote-chart { padding: 12px; }
+  .stock-quote-actions { gap: 6px; }
+  .stock-quote-actions .ant-btn { padding-inline: 8px; font-size: 13px; gap: 4px; }
+  .stock-quote-toolbar .ant-segmented-item-label { padding-inline: 7px; }
+  .stock-quote-meta { gap: 5px; }
+  .stock-quote-meta > span + span::before { margin-right: 5px; }
+}
 @media (max-width: 575px) {
-  .stock-quote-summary, .stock-quote-chart { padding: 12px; }
+  .stock-quote-heading > div:first-child { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap-reverse; }
+  .stock-quote-heading h1 { order: -1; font-size: 20px; margin: 0; }
+  .stock-quote-heading .stock-quote-actions { flex: 1 0 100%; }
+  .stock-quote-actions .ant-btn { padding-inline: 5px; font-size: 12px; }
+  .stock-quote-toolbar .ant-segmented-item-label { padding-inline: 5px; font-size: 12px; }
   .stock-quote-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); }
   .stock-quote-legend { flex-basis: 100%; }
 }
