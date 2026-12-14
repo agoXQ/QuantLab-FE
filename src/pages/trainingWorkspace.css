@@ -1,0 +1,420 @@
+body.training-active {
+  overflow: hidden;
+}
+.tw,
+.tw-form {
+  font:
+    14px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    sans-serif;
+  color: #edf3fb;
+  font-variant-numeric: tabular-nums;
+}
+.tw {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  height: 100dvh;
+  overflow: auto;
+  background: #0b1017;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+.tw *,
+.tw-form *,
+.tw {
+  box-sizing: border-box;
+}
+.tw button,
+.tw-form button,
+.tw-cancel {
+  cursor: pointer;
+  border: 1px solid #334152;
+  background: #192331;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  border-radius: 9px;
+  padding: 8px 12px;
+  touch-action: manipulation;
+}
+.tw button:hover:enabled,
+.tw-form button:hover:enabled,
+.tw-cancel:hover {
+  filter: brightness(1.25);
+  border-color: currentColor;
+}
+.tw button:disabled,
+.tw-form button:disabled {
+  opacity: 0.44;
+  cursor: default;
+}
+.tw small,
+.tw-form p {
+  color: #a3b3c9;
+  font-size: 13px;
+}
+.tw-header,
+.tw-row,
+.tw-foot,
+.tw-quote,
+.tw-pair {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tw-row,
+.tw-foot {
+  justify-content: space-between;
+}
+.tw-header {
+  padding: 10px 2vw;
+  border-bottom: 1px solid #273342;
+  background: #121a25;
+  gap: 18px;
+}
+.tw-header strong {
+  font-size: 17px;
+  margin-right: auto;
+}
+.tw-header button:last-child {
+  margin-left: auto;
+}
+.tw-header progress {
+  width: 14vw;
+  height: 9px;
+  accent-color: #33d397;
+}
+.tw-tag {
+  color: #55dfb6;
+  background: #11332e;
+  border-radius: 7px;
+  padding: 6px 10px;
+  font-weight: 600;
+}
+.tw-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 435px);
+  gap: 16px;
+  padding: 16px;
+  flex: 1;
+  min-height: 542px;
+  width: 100%;
+  max-width: 1800px;
+  margin: auto;
+}
+.tw-body section {
+  border: 1px solid #273342;
+  border-radius: 15px;
+  background: #121a25;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.tw-quote {
+  padding: 14px 18px;
+  border-bottom: 1px solid #273342;
+}
+.tw-quote strong {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.tw-quote b {
+  font-size: 24px;
+}
+.tw-quote small {
+  margin-left: auto;
+}
+.tw .gain {
+  color: #36d99c;
+}
+.tw .loss {
+  color: #ff7482;
+}
+.tw .training-indicator-chart {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  padding: 10px 12px 0;
+}
+.tw .training-indicator-controls {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.tw .training-indicator-controls .ant-select {
+  flex: 1;
+  min-width: 88px;
+  max-width: 180px;
+}
+.tw .training-indicator-controls button {
+  font-size: 12px;
+  padding: 5px 9px;
+  background: transparent;
+}
+.tw button[aria-pressed='true'] {
+  color: #63e2b9;
+  background: #14332e;
+  border-color: #21564b;
+}
+.tw .training-indicator-legend,
+.tw .training-indicator-values {
+  flex-wrap: nowrap;
+  white-space: nowrap;
+}
+.tw .training-indicator-legend {
+  overflow: auto;
+  scrollbar-width: thin;
+}
+.tw .tw-canvas {
+  flex: 1 1 0;
+  min-height: 0;
+}
+.tw-foot {
+  border-top: 1px solid #273342;
+  padding: 9px 14px;
+  color: #adc0d4;
+  font-size: 13px;
+}
+.tw-foot button {
+  border: 0;
+  background: transparent;
+  color: #59e4b2;
+  white-space: nowrap;
+}
+.tw-side {
+  padding: clamp(14px, 1.5vw, 26px);
+  justify-content: space-between;
+  gap: 14px;
+}
+.tw-account {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(8px, 1.6vh, 22px);
+}
+.tw-account b {
+  display: block;
+  font-size: 17px;
+}
+.tw-pnl {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: auto auto;
+  align-items: center;
+}
+.tw-pnl b {
+  grid-row: 1;
+  grid-column: 2;
+  text-align: right;
+}
+.tw-pnl strong {
+  grid-column: span 2;
+  font-size: 32px;
+}
+.tw-actions {
+  display: grid;
+  gap: 12px;
+  border-top: 1px solid #273342;
+  padding-top: 16px;
+}
+.tw-row b {
+  white-space: nowrap;
+}
+.tw-row small {
+  text-align: right;
+}
+.tw-quick {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px;
+}
+.tw-quick button {
+  padding: clamp(6px, 1.25vh, 15px) 0;
+}
+.tw-quick small {
+  display: block;
+  color: inherit;
+  font-weight: 400;
+}
+button.tw-buy {
+  color: #51e3b0;
+  background: #12342f;
+  border-color: #245b4d;
+}
+button.tw-sell {
+  color: #ff8996;
+  background: #39212c;
+  border-color: #683541;
+}
+.tw-pair {
+  gap: 8px;
+}
+.tw-pair button {
+  flex: 1;
+  white-space: nowrap;
+  padding: 11px 4px;
+}
+.tw button.tw-custom {
+  color: #75e9c4;
+  border-color: #38cda0;
+  background: #112d2a;
+}
+.tw button.tw-next {
+  background: #29d298;
+  color: #06231c;
+  border-color: #29d298;
+  flex: 1.23;
+}
+.tw-actions > small {
+  text-align: center;
+  font-size: 12px;
+}
+.tw-form {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.tw-form label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 16px 0;
+}
+.tw-form input,
+.tw-form select {
+  font: inherit;
+  font-size: 16px;
+  width: 67%;
+  border-radius: 8px;
+  border: 1px solid #425269;
+  background: #101721;
+  color: inherit;
+  padding: 10px;
+}
+.tw-form button {
+  font-size: 13px;
+}
+.tw-form [role='alert'] {
+  color: #ff8792;
+}
+@media (max-width: 840px) {
+  .tw .tw-wide,
+  .tw-account > div:nth-child(n + 5) {
+    display: none;
+  }
+  .tw-header {
+    padding: 6px 10px;
+    justify-content: space-between;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .tw-header button {
+    padding: 7px 9px;
+  }
+  .tw-header button:last-child {
+    margin: 0;
+  }
+  .tw-body {
+    grid-template-columns: 100%;
+    grid-template-rows: minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 6px;
+    min-height: 550px;
+  }
+  .tw-quote {
+    padding: 5px 12px;
+    font-size: 13px;
+  }
+  .tw-quote b {
+    font-size: 19px;
+  }
+  .tw .training-indicator-chart {
+    padding: 5px 7px 0;
+  }
+  .tw .training-indicator-controls {
+    gap: 4px;
+  }
+  .tw .training-indicator-controls button {
+    padding: 4px 6px;
+  }
+  .tw .training-indicator-controls .ant-select {
+    font-size: 12px;
+    height: 28px;
+  }
+  .tw .training-indicator-legend {
+    margin: 5px 0;
+    font-size: 11px;
+  }
+  .tw-foot {
+    padding: 3px 8px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .tw-foot button {
+    padding: 6px 2px;
+  }
+  .tw-side {
+    padding: 9px 10px;
+    gap: 7px;
+  }
+  .tw-account {
+    display: flex;
+    justify-content: space-between;
+    gap: 3px;
+  }
+  .tw-account b,
+  .tw-pnl strong {
+    font-size: 13px;
+  }
+  .tw small {
+    font-size: 11px;
+  }
+  .tw-pnl {
+    display: block;
+  }
+  .tw-pnl small {
+    display: block;
+  }
+  .tw-pnl b {
+    display: inline;
+    font-size: 11px;
+    margin-left: 4px;
+  }
+  .tw-actions {
+    gap: 7px;
+    padding-top: 7px;
+    font-size: 13px;
+  }
+  .tw-quick {
+    grid-template-columns: repeat(4, 1fr);
+    gap: 5px;
+  }
+  .tw-quick button {
+    padding: 6px 0;
+  }
+}
+@media (max-width: 440px) {
+  .tw .training-indicator-controls .ant-select {
+    order: -1;
+    min-width: 45%;
+    max-width: none;
+  }
+  .tw .training-indicator-controls button {
+    flex: auto;
+  }
+  .tw-pnl b {
+    display: block;
+    text-align: left;
+    margin: 0;
+  }
+  .tw-form button {
+    font-size: 12px;
+  }
+}

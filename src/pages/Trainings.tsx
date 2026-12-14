@@ -1,6 +1,8 @@
+import { firstBarIndex } from './trainingSession';
+import TrainingWorkspace from './TrainingWorkspace';
 import Statistic from '@/components/ResponsiveStatistic';
 import RouteButton from '@/components/RouteButton';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import {
@@ -26,7 +28,7 @@ import {
   Tag,
   Typography,
 } from 'antd';
-import { ArrowRightOutlined, DownOutlined, PlayCircleOutlined, ThunderboltOutlined, TrophyOutlined, ShareAltOutlined } from '@ant-design/icons';
+import { PlayCircleOutlined, ThunderboltOutlined, TrophyOutlined, ShareAltOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { marketApi } from '@/api/market';
 import type { TradingCalendarDay } from '@/api/market';
@@ -38,13 +40,12 @@ import CommunityPublishModal, { type CommunityPublishTarget } from '@/components
 import TrainingIndicatorChart from '@/components/TrainingIndicatorChart';
 import { useTokenStore } from '@/store/auth';
 import { useFormulaStore } from '@/store/formula';
-import type { KLineBar, TrainingFeeConfig, TrainingHeatmapItem, TrainingOpportunity, TrainingOrder, TrainingResult, TrainingSession, TrainingTrade } from '@/types';
+import type { KLineBar, TrainingHeatmapItem, TrainingOpportunity, TrainingOrder, TrainingResult, TrainingSession, TrainingTrade } from '@/types';
 
 const { Title, Text, Paragraph } = Typography;
-const emptyTrades: TrainingTrade[] = [];
 const emptyRecords: TrainingResult[] = [];
 const emptyHeatmap: TrainingHeatmapItem[] = [];
-type TrainingOrderType = 'MARKET' | 'LIMIT' | 'TAKE_PROFIT' | 'STOP_LOSS';
+
 
 type CreateForm = {
   mode: 'BLIND_RANDOM' | 'SPECIFIED_DATE';
@@ -121,13 +122,6 @@ function stageText(stage?: number | string) {
   return '开盘阶段';
 }
 
-function statusColor(status?: string) {
-  if (status === 'COMPLETED') return 'green';
-  if (status === 'RUNNING') return 'processing';
-  if (status === 'BANKRUPT_SETTLED') return 'red';
-  return 'default';
-}
-
 function sideText(side: number | string) {
   return side === 'SELL' || side === 2 ? '卖出' : '买入';
 }
@@ -138,24 +132,12 @@ function orderTypeText(type: number | string) {
   return type === 'LIMIT' || type === 2 ? '限价' : '市价';
 }
 
-function isConditionalOrderType(type?: TrainingOrderType | number | string) {
-  return type === 'TAKE_PROFIT' || type === 'STOP_LOSS' || type === 3 || type === 4;
-}
-
-function isPricedOrderType(type?: TrainingOrderType | number | string) {
-  return type === 'LIMIT' || type === 2 || isConditionalOrderType(type);
-}
-
 function orderStatusText(status: number | string) {
   if (status === 'FILLED' || status === 2) return '已成交';
   if (status === 'CANCELLED_ORDER' || status === 3) return '已撤单';
   if (status === 'EXPIRED' || status === 4) return '已过期';
   if (status === 'REJECTED' || status === 5) return '已拒绝';
   return '委托中';
-}
-
-function pendingOrder(status: number | string) {
-  return status === 'PENDING' || status === 1;
 }
 
 function isOpportunityLocked(status: number | string) {
@@ -180,23 +162,6 @@ function opportunityStatusText(status: number | string) {
   if (isOpportunityInProgress(status)) return '训练中';
   if (isOpportunityCompleted(status)) return '已完成';
   return String(status || '未知');
-}
-
-function maxAffordableHands(cash: number, price: number, fees?: TrainingFeeConfig) {
-  if (!Number.isFinite(price) || price <= 0 || !Number.isFinite(cash) || cash <= 0) return 0;
-  const lotPrice = price * 100;
-  let low = 0;
-  let high = Math.min(2_147_483_647, Math.floor(cash / lotPrice) + 1);
-  while (low < high) {
-    const hands = Math.ceil((low + high) / 2);
-    const amount = price * (hands * 100);
-    const commission = amount * (fees?.buy_commission_rate ?? 0);
-    const fee = (commission > 0 ? Math.max(commission, fees?.min_commission ?? 0) : 0)
-      + amount * (fees?.transfer_fee_rate ?? 0);
-    if (amount + fee <= cash) low = hands;
-    else high = hands - 1;
-  }
-  return low;
 }
 
 function calendarTradeDate(day: TradingCalendarDay) {
@@ -262,40 +227,6 @@ function liquidationText(result?: TrainingResult) {
 
 function isCalendarOpen(day: TradingCalendarDay) {
   return day.is_open ?? day.isOpen ?? false;
-}
-
-function mergeBars(incoming: KLineBar[] = [], current: KLineBar[] = []) {
-  const byIndex = new Map<number, KLineBar>();
-  [...incoming, ...current].forEach((bar, index) => {
-    const barIndex = bar.bar_index ?? index;
-    byIndex.set(barIndex, { ...bar, bar_index: barIndex });
-  });
-  return Array.from(byIndex.values()).sort((left, right) => left.bar_index - right.bar_index);
-}
-
-function firstBarIndex(bars: KLineBar[] = []) {
-  return bars.length ? Math.min(...bars.map((bar, index) => bar.bar_index ?? index)) : 0;
-}
-
-function mergeSessionBars(next: TrainingSession, previousBars?: KLineBar[], previousHasMore = false): TrainingSession {
-  const mergedBars = previousBars?.length ? mergeBars(previousBars, next.revealed_bars) : next.revealed_bars;
-  return {
-    ...next,
-    revealed_bars: mergedBars,
-    has_more_history: previousHasMore || firstBarIndex(mergedBars) > 0,
-  };
-}
-
-function mergeOrders(left: TrainingOrder[] = [], right: TrainingOrder[] = []) {
-  const byId = new Map<string, TrainingOrder>();
-  [...left, ...right].forEach((order) => byId.set(order.order_id, order));
-  return Array.from(byId.values()).sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
-}
-
-function mergeTrades(left: TrainingTrade[] = [], right: TrainingTrade[] = []) {
-  const byId = new Map<string, TrainingTrade>();
-  [...left, ...right].forEach((trade) => byId.set(trade.trade_id, trade));
-  return Array.from(byId.values()).sort((a, b) => (a.created_at ?? 0) - (b.created_at ?? 0));
 }
 
 function replayTitle(record?: TrainingResult) {
@@ -498,17 +429,6 @@ export default function Trainings() {
   const [form] = Form.useForm<CreateForm>();
   const [recordFilterForm] = Form.useForm<RecordFilterForm>();
   const mode = Form.useWatch('mode', form);
-  const [orderType, setOrderType] = useState<TrainingOrderType>('MARKET');
-  const [orderPrice, setOrderPrice] = useState<number | null>(null);
-  const [orderHands, setOrderHands] = useState<number | null>(1);
-  const [orderHandsError, setOrderHandsError] = useState('');
-  const tradingActionInFlight = useRef(false);
-  const runTradingAction = useCallback((action: () => void) => {
-    if (tradingActionInFlight.current) return;
-    tradingActionInFlight.current = true;
-    action();
-  }, []);
-  const releaseTradingAction = () => { tradingActionInFlight.current = false; };
   const isAuthenticated = useTokenStore((state) => state.isAuthenticated);
   const accessToken = useTokenStore((state) => state.accessToken);
   const userId = useTokenStore((state) => state.userId);
@@ -533,17 +453,9 @@ export default function Trainings() {
   const [batchId, setBatchId] = useState('');
   const [opportunities, setOpportunities] = useState<TrainingOpportunity[]>([]);
   const [session, setSession] = useState<TrainingSession | null>(null);
-  const sessionId = session?.session_id;
-  useEffect(() => {
-    if (!sessionId) return;
-    setOrderType('MARKET');
-    setOrderPrice(null);
-    setOrderHands(1);
-    setOrderHandsError('');
-  }, [sessionId]);
   const [replay, setReplay] = useState<ReplayState | null>(null);
   const showTrainingHome = !session && !replay;
-  const activeStageId = sessionId ?? (mobile ? replay?.session_id : undefined);
+  const activeStageId = mobile ? replay?.session_id : undefined;
   useEffect(() => {
     if (!activeStageId) return;
     const frame = requestAnimationFrame(() => {
@@ -706,7 +618,6 @@ export default function Trainings() {
       : item));
     setReplay(null);
     setTrainingStartBarIndex(s.current_bar_index);
-    message.success('训练开始');
   };
 
   const startMutation = useMutation({
@@ -759,85 +670,16 @@ export default function Trainings() {
     } catch {
       if (!finalResult) finalResult = await trainingApi.getResult(sessionId);
     }
-    if (!finalResult) return;
+    if (!finalResult) throw new Error('暂时无法读取结算结果');
     setCompletionSummary({ session_id: sessionId, result: finalResult, replay: replayData });
     setSession(null);
     setTrainingStartBarIndex(undefined);
     setResultModalOpen(true);
-    await refreshOpportunities();
+    await refreshOpportunities().catch(() => message.warning('暂时无法刷新训练机会'));
     refetchOverview();
     refetchRecords();
     refetchHeatmap();
   };
-
-  const advanceMutation = useMutation({
-    mutationFn: () => trainingApi.advance(session!.session_id),
-    onSuccess: async (data) => {
-      setSession((current) => mergeSessionBars(data.session, current?.revealed_bars, current?.has_more_history));
-      if (data.result) {
-        message.success('训练已完成');
-        await showCompletionSummary(data.session.session_id, data.result);
-      }
-    },
-    onError: (e) => message.error(e instanceof Error ? e.message : '推进失败'),
-    onSettled: releaseTradingAction,
-  });
-
-  const orderMutation = useMutation({
-    mutationFn: async (payload: { side: 'BUY' | 'SELL'; order_type: TrainingOrderType; price?: number; hand_count: number }) => {
-      const placed = await trainingApi.placeOrder(session!.session_id, {
-        ...payload,
-        time_in_force: isConditionalOrderType(payload.order_type) ? 'GTC' : payload.order_type === 'LIMIT' ? 'DAY' : 'STAGE',
-      });
-      const advanced = await trainingApi.advance(placed.session.session_id).catch(() => null);
-      if (!advanced) {
-        const refreshed = await trainingApi.getSession(placed.session.session_id).catch(() => null);
-        return { placed, advanced, refreshed };
-      }
-      return { placed, advanced };
-    },
-    onSuccess: async ({ placed, advanced, refreshed }) => {
-      const latest = advanced?.session ?? refreshed ?? placed.session;
-      const nextSession = {
-        ...latest,
-        orders: mergeOrders(placed.session.orders, latest.orders),
-        trades: mergeTrades(placed.session.trades, latest.trades),
-      };
-      setSession((current) => mergeSessionBars(nextSession, current?.revealed_bars, current?.has_more_history));
-      if (advanced?.result || latest.status === 'COMPLETED' || latest.status === 'BANKRUPT_SETTLED') {
-        message.success('训练已完成');
-        await showCompletionSummary(latest.session_id, advanced?.result);
-      } else if (!advanced && (!refreshed || (latest.current_stage === placed.session.current_stage && latest.current_bar_index === placed.session.current_bar_index))) {
-        message.warning(refreshed ? '委托已提交，阶段未推进，请点击「下一阶段」' : '委托已提交，阶段状态暂未确认，请刷新查看进度');
-      } else {
-        message.success(placed.trade ? '成交成功，已进入下一阶段' : '委托已提交，已进入下一阶段');
-      }
-    },
-    onError: (e) => message.error(e instanceof Error ? e.message : '下单失败'),
-    onSettled: releaseTradingAction,
-  });
-
-  const cancelOrderMutation = useMutation({
-    mutationFn: (orderId: string) => trainingApi.cancelOrder(session!.session_id, orderId),
-    onSuccess: (data) => {
-      setSession((current) => mergeSessionBars(data.session, current?.revealed_bars, current?.has_more_history));
-      message.success('撤单成功');
-    },
-    onError: (e) => message.error(e instanceof Error ? e.message : '撤单失败'),
-    onSettled: releaseTradingAction,
-  });
-
-  const completeMutation = useMutation({
-    mutationFn: () => trainingApi.complete(session!.session_id),
-    onSuccess: async (result) => {
-      const latest = await trainingApi.getSession(session!.session_id);
-      setSession((current) => mergeSessionBars(latest, current?.revealed_bars, current?.has_more_history));
-      await showCompletionSummary(latest.session_id, result);
-      message.success('训练已结束');
-    },
-    onError: (e) => message.error(e instanceof Error ? e.message : '结束训练失败'),
-    onSettled: releaseTradingAction,
-  });
 
   const replayMutation = useMutation({
     mutationFn: async (item: TrainingOpportunity) => {
@@ -879,56 +721,6 @@ export default function Trainings() {
     onError: (e) => message.error(e instanceof Error ? e.message : '加载详情失败'),
   });
 
-  const latestBar = session?.revealed_bars?.[session.revealed_bars.length - 1];
-  const loadHistoryMutation = useMutation({
-    mutationFn: (beforeBarIndex: number) => trainingApi.listSessionBars(session!.session_id, { before_bar_index: beforeBarIndex, limit: 80 }),
-    onSuccess: (data) => {
-      setSession((current) => current ? ({ ...current, revealed_bars: mergeBars(data.bars, current.revealed_bars), has_more_history: data.has_more }) : current);
-    },
-    onError: (e) => message.error(e instanceof Error ? e.message : '加载历史K线失败'),
-  });
-  const completed = session?.status === 'COMPLETED' || session?.status === 'BANKRUPT_SETTLED';
-  const tradingBusy = orderMutation.isPending || advanceMutation.isPending || cancelOrderMutation.isPending || completeMutation.isPending;
-  const currentPrice = latestBar?.partial ? latestBar.open : latestBar?.close ?? latestBar?.open ?? 0;
-  const availableHands = Math.floor((session?.position?.available_quantity ?? 0) / 100);
-  const halfSellHands = Math.floor(availableHands / 2);
-  const orderIsConditional = isConditionalOrderType(orderType);
-  const availableCash = session?.current_cash ?? 0;
-  const marketBuyHands = maxAffordableHands(availableCash, currentPrice, session?.fee_config);
-  const halfBuyHands = maxAffordableHands(availableCash / 2, currentPrice, session?.fee_config);
-  const maxBuyHands = orderType === 'LIMIT' ? maxAffordableHands(availableCash, Number(orderPrice), session?.fee_config) : marketBuyHands;
-  const sessionProfit = session ? session.current_asset - session.initial_asset : 0;
-  const returnRate = session?.initial_asset ? sessionProfit / session.initial_asset : 0;
-  const sessionProgress = session && trainingStartBarIndex != null
-    ? Math.max(1, session.current_bar_index - trainingStartBarIndex + 1)
-    : undefined;
-
-  const submitOrder = (side: 'BUY' | 'SELL', hands: number | null, type = orderType) => {
-    if (!session || completed || tradingBusy || tradingActionInFlight.current) return;
-    if (hands === null || !Number.isInteger(hands) || hands < 1) {
-      setOrderHandsError('请输入至少 1 手');
-      return;
-    }
-    if (isPricedOrderType(type) && (!orderPrice || orderPrice <= 0)) {
-      message.warning(isConditionalOrderType(type) ? '请输入有效触发价' : '请输入有效委托价');
-      return;
-    }
-    const maxHands = side === 'SELL' ? availableHands : type === 'LIMIT' ? maxBuyHands : marketBuyHands;
-    if (hands > maxHands) {
-      const action = side === 'BUY' ? '买入' : '卖出';
-      const unavailable = side === 'BUY' ? '可用资金不足' : '可卖持仓不足';
-      setOrderHandsError(maxHands > 0 ? `最多可${action} ${maxHands} 手` : unavailable);
-      return;
-    }
-    setOrderHandsError('');
-    runTradingAction(() => orderMutation.mutate({
-      side,
-      order_type: type,
-      price: isPricedOrderType(type) ? orderPrice ?? undefined : undefined,
-      hand_count: hands,
-    }));
-  };
-
   const tradeColumns = useMemo<TableColumnsType<TrainingTrade>>(() => [
     { title: '方向', dataIndex: 'side', width: 70, render: (v: number | string) => <Tag color={sideText(v) === '买入' ? 'green' : 'red'}>{sideText(v)}</Tag> },
     { title: '价格', dataIndex: 'price', width: 90, align: 'right' as const, render: (v: number) => v?.toFixed(2) },
@@ -949,13 +741,7 @@ export default function Trainings() {
     { title: '冻结股数', dataIndex: 'frozen_quantity', width: 90, align: 'right' as const, render: (v: number) => v || '--' },
     { title: '状态', dataIndex: 'status', width: 90, render: (v: number | string) => <Tag>{orderStatusText(v)}</Tag> },
     { title: '拒绝/备注', dataIndex: 'reject_reason', width: 140, ellipsis: true, render: (v?: string) => v || '--' },
-    {
-      title: '操作', width: 70, render: (_, record) => pendingOrder(record.status)
-        ? <Button type="link" size="small" disabled={tradingBusy} loading={cancelOrderMutation.isPending}
-            onClick={() => runTradingAction(() => cancelOrderMutation.mutate(record.order_id))}>撤单</Button>
-        : null,
-    },
-  ], [cancelOrderMutation, runTradingAction, tradingBusy]);
+  ], []);
 
   const compactRecordColumns = useMemo<TableColumnsType<TrainingResult>>(() => [
     {
@@ -989,7 +775,6 @@ export default function Trainings() {
     },
   ], [recordDetailMutation, recordReplayMutation]);
 
-  const trades = session?.trades ?? emptyTrades;
   const nextOpportunity = useMemo(() => opportunities.find((item) => isOpportunityUnlocked(item.status)), [opportunities]);
   const activeResult = completionSummary?.result;
   const maxPosition = useMemo(
@@ -1093,6 +878,17 @@ export default function Trainings() {
     setRecordFilters({});
   };
 
+  if (session) {
+    return <TrainingWorkspace key={session.session_id} initial={session} start={trainingStartBarIndex}
+      onFinish={showCompletionSummary}
+      onBack={() => { setSession(null); setTrainingStartBarIndex(undefined); void activeTraining.refetch(); }}
+      orderColumns={orderColumns} tradeColumns={tradeColumns} />;
+  }
+
+  const resultBars = completionSummary?.replay?.bars ?? [];
+  const firstOpen = resultBars.find(bar => bar.trade_date && bar.trade_date === activeResult?.start_trade_date)?.open;
+  const lastClose = resultBars.find(bar => bar.trade_date && bar.trade_date === activeResult?.end_trade_date)?.close;
+
   return (
     <Space className="training-page" orientation="vertical" size={16} style={{ width: '100%' }}>
       <Modal
@@ -1128,6 +924,7 @@ export default function Trainings() {
                 <Text style={{ color: activeResult.profit_amount >= 0 ? '#16c784' : '#ea3943' }}>{formatSignedMoney(activeResult.profit_amount)}</Text>
               </Descriptions.Item>
               <Descriptions.Item label="收益率">{formatPercent(activeResult.return_rate)}</Descriptions.Item>
+              {!!firstOpen && !!lastClose && <Descriptions.Item label="同期持有涨跌幅">{formatPercent(lastClose / firstOpen - 1)}</Descriptions.Item>}
               <Descriptions.Item label="最大回撤">{formatPercent(activeResult.max_drawdown)}</Descriptions.Item>
               <Descriptions.Item label="交易胜率">{activeResult.success_rate == null ? '--' : formatPercent(activeResult.success_rate)}</Descriptions.Item>
               <Descriptions.Item label="交易次数">{activeResult.trade_count}</Descriptions.Item>
@@ -1360,19 +1157,12 @@ export default function Trainings() {
           </MobileSection>
         </Col>
 
-        <Col ref={stageRef} tabIndex={-1} className={session || replay ? 'training-stage training-stage-active' : 'training-stage'} xs={24} md={showSetup ? 17 : 24}>
+        <Col ref={stageRef} tabIndex={-1} className={replay ? 'training-stage training-stage-active' : 'training-stage'} xs={24} md={showSetup ? 17 : 24}>
           <Card
-            title={replay ? `${replay.display_name} · 训练复盘` : session ? (
-              <div className="training-session-heading">
-                <span>{session.display_name}</span>
-                <Tag color={statusColor(session.status)}>{stageText(session.current_stage)}</Tag>
-                {sessionProgress != null && <Text type="secondary">第 {sessionProgress}{session.bar_count ? ` / ${session.bar_count}` : ''} 根</Text>}
-              </div>
-            ) : '训练复盘中心'}
+            title={replay ? `${replay.display_name} · 训练复盘` : '训练复盘中心'}
             extra={replay
               ? <Button onClick={() => setReplay(null)}>返回训练看板</Button>
-              : session && <Button danger disabled={completed || tradingBusy}
-                onClick={() => runTradingAction(() => completeMutation.mutate())} loading={completeMutation.isPending}>结束训练</Button>}
+              : null}
           >
             {replay ? (
               <Space orientation="vertical" size={16} style={{ width: '100%' }}>
@@ -1407,7 +1197,7 @@ export default function Trainings() {
                 <Table scroll={{ x: 'max-content' }} rowKey="trade_id" size="small" columns={tradeColumns} dataSource={replay.trades ?? []} pagination={false} locale={{ emptyText: '暂无成交' }} />
                 </MobileSection>
               </Space>
-            ) : !session ? (
+            ) : (
               <Space orientation="vertical" size={16} style={{ width: '100%' }}>
                 <Row gutter={16}>
                   <Col xs={12} md={6}><Statistic title="复盘样本收益" value={recentStats.total_profit} precision={2} valueStyle={{ color: recentStats.total_profit >= 0 ? '#16c784' : '#ea3943' }} /></Col>
@@ -1466,133 +1256,6 @@ export default function Trainings() {
                 <Paragraph type="secondary" style={{ marginBottom: 0 }}>
                   这里用于快速回看最近训练：K线、训练起点、BS买卖点、委托和成交明细会在点击复盘后完整还原。
                 </Paragraph>
-              </Space>
-            ) : (
-              <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-                <div className="training-session-metrics" role="group" aria-label="本局交易概览">
-                  <Statistic title="可用资金" value={session.current_cash} precision={2} />
-                  <div className="training-session-profit" style={{ color: sessionProfit > 0 ? '#16c784' : sessionProfit < 0 ? '#ea3943' : undefined }}>
-                    <Statistic title="本局收益" value={sessionProfit} precision={2} prefix={sessionProfit > 0 ? '+' : undefined}
-                      styles={{ content: { color: 'inherit' } }} />
-                    <span aria-label="本局收益率">{formatPercent(returnRate)}</span>
-                  </div>
-                  <Statistic title="持仓" value={session.position?.total_quantity ?? 0} precision={0} suffix="股" />
-                  <Statistic title="当前价格" value={currentPrice} precision={2} />
-                </div>
-                <TrainingIndicatorChart
-                  height={mobile ? 260 : 420}
-                  bars={session.revealed_bars ?? []}
-                  trades={session.trades ?? []}
-                  trainingStartBarIndex={trainingStartBarIndex}
-                  hasMoreHistory={!!session.has_more_history}
-                  loadingHistory={loadHistoryMutation.isPending}
-                  onLoadEarlier={(beforeBarIndex) => loadHistoryMutation.mutate(beforeBarIndex)}
-                />
-                {!completed && (
-                  <Card className="training-order-panel" size="small" title="交易下单">
-                    <div className="training-order-actions">
-                      <div className="training-order-shortcuts">
-                        <div className="training-quick-trades" role="group" aria-label="快捷交易" aria-busy={tradingBusy}>
-                          <Button color="primary" variant="outlined" disabled={tradingBusy || halfBuyHands < 1}
-                            onClick={() => submitOrder('BUY', halfBuyHands, 'MARKET')}>
-                            <span>半仓买入<small>{halfBuyHands} 手</small></span>
-                          </Button>
-                          <Button color="primary" variant="outlined" disabled={tradingBusy || marketBuyHands < 1}
-                            onClick={() => submitOrder('BUY', marketBuyHands, 'MARKET')}>
-                            <span>全仓买入<small>{marketBuyHands} 手</small></span>
-                          </Button>
-                          <Button danger disabled={tradingBusy || halfSellHands < 1}
-                            onClick={() => submitOrder('SELL', halfSellHands, 'MARKET')}>
-                            <span>半仓卖出<small>{halfSellHands} 手</small></span>
-                          </Button>
-                          <Button danger disabled={tradingBusy || availableHands < 1}
-                            onClick={() => submitOrder('SELL', availableHands, 'MARKET')}>
-                            <span>全仓卖出<small>{availableHands} 手</small></span>
-                          </Button>
-                        </div>
-                        <Text type="secondary" className="training-quick-trade-hint" role="status">
-                          {orderMutation.isPending ? '正在提交委托并推进阶段…' : '快捷交易使用市价，买入手数已计入费用。'}
-                        </Text>
-                        <Text type="secondary" className="training-sell-availability">
-                          当前可卖 {availableHands} 手
-                          {!!session.position?.today_buy_quantity && ` · 今日买入 ${session.position.today_buy_quantity} 股，下个交易日可卖`}
-                          {!!session.position?.frozen_quantity && ` · 委托冻结 ${session.position.frozen_quantity} 股`}
-                        </Text>
-                      </div>
-                      <div className="training-stage-action">
-                        <Button
-                          type="primary"
-                          icon={<ArrowRightOutlined aria-hidden />}
-                          iconPlacement="end"
-                          disabled={tradingBusy}
-                          loading={advanceMutation.isPending}
-                          onClick={() => runTradingAction(() => advanceMutation.mutate())}
-                        >
-                          下一阶段
-                        </Button>
-                      </div>
-                    </div>
-                    <details className="training-custom-order" key={sessionId}>
-                      <summary>自定义委托<DownOutlined aria-hidden /></summary>
-                      <Form
-                        layout="inline"
-                          disabled={tradingBusy}
-                        onFinish={() => submitOrder(orderIsConditional ? 'SELL' : 'BUY', orderHands)}
-                      >
-                        <Form.Item label="类型" htmlFor="training-order-type">
-                          <Select
-                            id="training-order-type"
-                            aria-label="委托类型"
-                            value={orderType}
-                            onChange={(value) => { setOrderType(value); setOrderHandsError(''); }}
-                            style={{ width: 110 }}
-                            options={[
-                              { label: '市价', value: 'MARKET' },
-                              { label: '限价', value: 'LIMIT' },
-                              { label: '止盈', value: 'TAKE_PROFIT' },
-                              { label: '止损', value: 'STOP_LOSS' },
-                            ]}
-                          />
-                        </Form.Item>
-                        {isPricedOrderType(orderType) && (
-                          <Form.Item label={orderIsConditional ? '触发价' : '委托价'} htmlFor="training-order-price" required>
-                            <InputNumber id="training-order-price" aria-label={orderIsConditional ? '触发价' : '委托价'} value={orderPrice} onChange={setOrderPrice}
-                              min={0.01} step={0.01} precision={2} style={{ width: 110 }} />
-                          </Form.Item>
-                        )}
-                        <Form.Item label="手数" htmlFor="training-order-hands" required
-                          validateStatus={orderHandsError ? 'error' : undefined} help={orderHandsError || undefined}>
-                          <InputNumber id="training-order-hands" aria-label="手数" value={orderHands}
-                            onChange={(value) => { setOrderHands(value); setOrderHandsError(''); }}
-                            min={1} max={Math.max(maxBuyHands, availableHands) || undefined} precision={0} style={{ width: 100 }} />
-                        </Form.Item>
-                        <Form.Item>
-                          <Space wrap>
-                            <Button type={orderIsConditional ? 'default' : 'primary'} danger={orderIsConditional}
-                              disabled={tradingBusy || (orderIsConditional && availableHands < 1)} htmlType="submit">{orderIsConditional ? '设置条件单' : '按手数买入'}</Button>
-                            {!orderIsConditional && <Button danger disabled={tradingBusy || availableHands < 1} onClick={() => submitOrder('SELL', orderHands)}>按手数卖出</Button>}
-                            {orderType === 'LIMIT' && <Button danger disabled={tradingBusy || availableHands < 1} onClick={() => submitOrder('SELL', availableHands)}>限价全仓卖出</Button>}
-                          </Space>
-                        </Form.Item>
-                      </Form>
-                      <Text type="secondary">{!orderIsConditional && `按当前${orderType === 'LIMIT' ? '委托价' : '阶段价'}可买 ${maxBuyHands} 手。`}限价单当日有效，止盈和止损为长期有效的卖单。</Text>
-                    </details>
-                  </Card>
-                )}
-                <details className="mobile-section training-session-details" key={sessionId}>
-                  <summary>
-                    <span>本局委托与成交</span>
-                    <span className="training-session-details-count">
-                      {session.orders.length} 笔委托 · {trades.length} 笔成交
-                      <DownOutlined className="mobile-section-chevron" aria-hidden />
-                    </span>
-                  </summary>
-                  <div className="mobile-section-body">
-                    {session.orders.length > 0 && <Table scroll={{ x: 'max-content' }} rowKey="order_id" size="small" columns={orderColumns} dataSource={session.orders} pagination={false} />}
-                    {trades.length > 0 && <Table scroll={{ x: 'max-content' }} rowKey="trade_id" size="small" columns={tradeColumns} dataSource={trades} pagination={false} />}
-                    {session.orders.length === 0 && trades.length === 0 && <Text type="secondary">本局暂无委托和成交</Text>}
-                  </div>
-                </details>
               </Space>
             )}
           </Card>

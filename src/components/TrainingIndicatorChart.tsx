@@ -1,10 +1,10 @@
-import { useEffect, useId, useMemo, useState, type ComponentProps } from 'react';
+import { useRef, useEffect, useId, useMemo, useState, type ComponentProps } from 'react';
 import { Select } from 'antd';
 import {
   averageTrueRangeIndicator, calculateIndicator, mainIndicators, movingAverageIndicator,
   secondaryIndicators, williamsRIndicator, type IndicatorSeries,
 } from '@/indicators/stockIndicators';
-import TrainingKLineChart from './TrainingKLineChart';
+import TrainingKLineChart, { type ChartControls } from './TrainingKLineChart';
 import './trainingIndicatorChart.css';
 
 const mainPresets = {
@@ -62,7 +62,10 @@ function IndicatorReadout({ series, barIndex }: { series: IndicatorSeries[]; bar
   );
 }
 
-export default function TrainingIndicatorChart({ bars, height = 420, ...props }: Props) {
+export default function TrainingIndicatorChart({ bars, height = 420, workspace, costPrice, ...props }: Props) {
+  const controls = useRef<ChartControls>(null);
+  const [cost, setCost] = useState(true);
+  const [volumeVisible, setVolumeVisible] = useState(true);
   const chartId = useId();
   const [preferences, setPreferences] = useState(readPreferences);
   const [hoveredBarIndex, setHoveredBarIndex] = useState<number>();
@@ -95,22 +98,30 @@ export default function TrainingIndicatorChart({ bars, height = 420, ...props }:
   return (
     <div className="training-indicator-chart">
       <div className="training-indicator-controls" role="group" aria-label="训练图表指标">
-        <label htmlFor={`${chartId}-main`}>主图</label>
+        {workspace && <>
+          <button aria-pressed={volumeVisible} onClick={() => setVolumeVisible(!volumeVisible)}>成交量</button>
+          <button disabled={!costPrice} aria-pressed={cost && !!costPrice} onClick={() => setCost(!cost)}>成本线</button>
+          <button aria-label="缩小" onClick={() => controls.current?.zoom(1.3)}>−</button>
+          <button aria-label="放大" onClick={() => controls.current?.zoom(.75)}>＋</button>
+          <button onClick={() => controls.current?.zoom(0)}>还原</button>
+        </>}
+        {!workspace && <label htmlFor={`${chartId}-main`}>主图</label>}
         <Select<MainPreset> id={`${chartId}-main`} aria-label="训练主图指标" options={mainOptions} value={preferences.main}
           onChange={(main) => setPreferences((current) => ({ ...current, main }))} />
-        <label htmlFor={`${chartId}-secondary`}>副图</label>
+        {!workspace && <label htmlFor={`${chartId}-secondary`}>副图</label>}
         <Select<SecondaryPreset> id={`${chartId}-secondary`} aria-label="训练副图指标" options={secondaryOptions} value={preferences.secondary}
-          onChange={(secondary) => setPreferences((current) => ({ ...current, secondary }))} />
+          onChange={(secondary) => { if (secondary === 'volume') setVolumeVisible(true); setPreferences((current) => ({ ...current, secondary })); }} />
       </div>
       <div className="training-indicator-legend" aria-label="指标读数">
         {showingPreviousClose && <span>上一根已收盘</span>}
         <IndicatorReadout series={main} barIndex={readoutIndex} />
-        <IndicatorReadout series={volume} barIndex={readoutIndex} />
+        {volumeVisible && <IndicatorReadout series={volume} barIndex={readoutIndex} />}
         <IndicatorReadout series={secondary} barIndex={readoutIndex} />
       </div>
-      {insufficientHistory && <p className="training-indicator-note">历史数据不足的指标以「—」显示。</p>}
+      {!workspace && insufficientHistory && <p className="training-indicator-note">历史数据不足的指标以「—」显示。</p>}
       <TrainingKLineChart {...props} bars={bars} height={height + 72} mainIndicators={main}
-        secondaryIndicators={secondary} keepVolume
+        workspace={workspace} controls={controls} costPrice={cost ? costPrice : undefined}
+        secondaryIndicators={secondary} keepVolume={volumeVisible} hideVolume={!volumeVisible}
         onCrosshairDateChange={(_, barIndex) => setHoveredBarIndex(barIndex)} />
     </div>
   );

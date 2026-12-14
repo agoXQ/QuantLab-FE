@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useImperativeHandle, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   CandlestickSeries,
   ColorType,
@@ -22,7 +22,13 @@ import dayjs from 'dayjs';
 import { negativeHistogramColor, type IndicatorSeries } from '@/indicators/stockIndicators';
 import type { KLineBar, TrainingTrade } from '@/types';
 
+export type ChartControls = { zoom: (factor: number) => void };
 interface Props {
+  controls?: Ref<ChartControls>;
+  costPrice?: number;
+  hideVolume?: boolean;
+  workspace?: boolean;
+  blind?: boolean;
   bars: KLineBar[];
   trades?: TrainingTrade[];
   trainingStartBarIndex?: number;
@@ -115,9 +121,16 @@ function clampLeftBoundary(chart: IChartApi, range: LogicalRange | null) {
 
 export default function TrainingKLineChart({
   bars, trades = noTrades, trainingStartBarIndex, hasMoreHistory = false, loadingHistory = false,
-  onLoadEarlier, initialVisibleBars, onVisibleDateRangeChange, height = 420, compactDates = false, redUp = false,
+  controls, costPrice, hideVolume, workspace, blind, onLoadEarlier, initialVisibleBars, onVisibleDateRangeChange, height = 420, compactDates = false, redUp = false,
   onCrosshairDateChange, onBarClick, mainIndicators = noIndicators, secondaryIndicators = noIndicators, keepVolume = false,
 }: Props) {
+  const blindStart = blind ? trainingStartBarIndex : undefined;
+  const formatTick = useCallback((time: Time) => {
+    if (!blind) return formatChartTime(time);
+    const index = dayjs(formatChartTime(time)).diff(dayjs('2000-01-01'), 'day');
+    if (blindStart == null) return 'K' + (index + 1);
+    return index < blindStart ? 'T' + (index - blindStart) : 'D' + (index - blindStart + 1);
+  }, [blind, blindStart]);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const candleRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
@@ -285,7 +298,7 @@ export default function TrainingKLineChart({
     if (!container) return undefined;
     const chart = createChart(container, {
       autoSize: true,
-      height,
+      height: workspace ? container.clientHeight : height,
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
         textColor: '#8b949e',
@@ -294,7 +307,7 @@ export default function TrainingKLineChart({
       localization: {
         locale: 'zh-CN',
         dateFormat: 'yyyy-MM-dd',
-        timeFormatter: formatChartTime,
+        timeFormatter: formatTick,
       },
       grid: { vertLines: { color: '#21262d' }, horzLines: { color: '#21262d' } },
       crosshair: {
@@ -312,7 +325,7 @@ export default function TrainingKLineChart({
         fixLeftEdge: true,
         fixRightEdge: true,
         rightBarStaysOnScroll: false,
-        tickMarkFormatter: (time: Time) => compactDates ? formatChartTime(time).slice(5) : formatChartTime(time),
+        tickMarkFormatter: (time: Time) => compactDates ? formatTick(time).slice(5) : formatTick(time),
       },
       handleScroll: {
         mouseWheel: true,
@@ -381,7 +394,24 @@ export default function TrainingKLineChart({
       pendingPrependCountRef.current = 0;
       lastVisibleRangeRef.current = null;
     };
-  }, [compactDates, downColor, freeHistory, height, loadOlderHistory, upColor]);
+  }, [compactDates, downColor, formatTick, freeHistory, height, loadOlderHistory, upColor, workspace]);
+
+  useImperativeHandle(controls, () => ({
+    zoom(factor) {
+      const chart = chartRef.current;
+      const range = chart?.timeScale().getVisibleLogicalRange();
+      if (!chart || !range || !chartBars.length) return;
+      const span = factor ? Math.max(8, (range.to - range.from) * factor) : (initialVisibleBars ?? DEFAULT_VISIBLE_BARS) - 1;
+      moveVisibleRightToIndex(chart, factor ? Math.round(range.to) : chartBars.length - 1, span, 1);
+    },
+  }), [chartBars, initialVisibleBars]);
+
+  useEffect(() => {
+    const series = candleRef.current;
+    if (!series || !costPrice || costPrice <= 0) return;
+    const line = series.createPriceLine({ price: costPrice, color: '#79a7ff', title: '成本', lineStyle: 2 });
+    return () => { if (candleRef.current === series) series.removePriceLine(line); };
+  }, [costPrice, compactDates, formatTick, downColor, freeHistory, height, upColor, workspace]);
 
   useEffect(() => {
     setVisibleStartIndex(initialVisibleStartIndex);
@@ -442,7 +472,7 @@ export default function TrainingKLineChart({
     }
     lastBarIndexRef.current = latestBarIndex;
     updateDivider();
-  }, [candleData, chartBars, compactDates, freeHistory, height, initialVisibleBars, markers, updateDivider, volumeData]);
+  }, [candleData, chartBars, compactDates, formatTick, freeHistory, height, initialVisibleBars, markers, updateDivider, volumeData]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -470,7 +500,13 @@ export default function TrainingKLineChart({
         }
       }
     };
-    volume.applyOptions({ visible: keepVolume || !secondaryIndicators.length || secondaryIndicators.some(({ kind }) => kind === 'volume') });
+    volume.applyOptions({ visible: !hideVolume && (keepVolume || !secondaryIndicators.length || secondaryIndicators.some(({ kind }) => kind === 'volume')) });
+    if (workspace) {
+      // Keep one visible chart pane when both volume and the oscillator are off.
+      const target = hideVolume && !secondaryIndicators.length ? 0 : 1;
+      if (volume.getPane().paneIndex() !== target) volume.moveToPane(target);
+      chart.panes()[1]?.setStretchFactor(1);
+    }
     addIndicators(mainIndicators, 0);
     addIndicators(secondaryIndicators, keepVolume ? 2 : 1);
     if (keepVolume) chart.panes()[2]?.setStretchFactor(1.4);
@@ -480,10 +516,10 @@ export default function TrainingKLineChart({
       overlays.forEach((series) => chart.removeSeries(series));
       volume.applyOptions({ visible: true });
     };
-  }, [chartBars, compactDates, freeHistory, height, keepVolume, mainIndicators, secondaryIndicators]);
+  }, [chartBars, compactDates, formatTick, freeHistory, height, hideVolume, workspace, keepVolume, mainIndicators, secondaryIndicators]);
 
   return (
-    <div ref={containerRef} style={{ position: 'relative', width: '100%', height, overscrollBehavior: 'contain' }}>
+    <div className={workspace ? "tw-canvas" : undefined} ref={containerRef} style={{ position: 'relative', width: '100%', height, overscrollBehavior: 'contain' }}>
       <div
         ref={dividerRef}
         style={{
