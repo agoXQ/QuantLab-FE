@@ -431,3 +431,70 @@ button.tw-sell {
 .tw .ql-board dd {overflow-wrap:anywhere;}
 .tw .ql-board .ql-row button {min-height:24px;}
 .tw .ql-controls {margin:0;}
+
+/* Mobile training with one indicator. Keep both menus out of chart sizing. */
+.tw-menu-slot:empty { display: none; }
+.tw-menu-slot { margin-left: auto; }
+.tw-compact { display: flex; gap: 6px; }
+.tw .tw-compact > button {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 5px 8px;
+  color: #a8caff;
+  background: #1a293c;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.tw-compact > button[aria-expanded=true] { border-color: #78aeff; }
+.tw-popover {
+  position: absolute;
+  inset: 100% 3px auto;
+  z-index: 12;
+  max-height: min(45dvh, 360px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 10px;
+  background: #182534;
+  border: 1px solid #35475b;
+  border-radius: 10px;
+  box-shadow: 0 10px 25px #080f19b0;
+  font-size: 12px;
+  font-weight: 400;
+  white-space: normal;
+}
+.tw .tw-popover .ql-board { border: 0; background: transparent; padding: 0; }
+.tw .tw-popover .ql-board dl { margin: 10px 0; }
+.tw .tw-popover .ql-board dl:first-of-type > div { display: block; }
+.tw .tw-popover .ql-board dd { margin-top: 4px; }
+.tw .tw-popover .ql-controls { margin-top: 10px; flex-wrap: wrap; gap: 4px; }
+.tw .tw-popover .training-indicator-controls .ant-select { min-width: 110px; }
+
+.tw:has(.tw-compact) {
+  .tw-quote { position: relative; padding: 3px 8px; gap: 7px; min-height: 42px; flex-shrink: 0; }
+  .tw-quote > strong { font-size: 12px; }
+  .tw-quote > b { font-size: 17px; }
+  .training-indicator-chart { padding: 0 7px; }
+  .training-indicator-legend { margin: 0; min-height: 27px; }
+  .training-indicator-values { gap: 8px; }
+  .tw-foot { padding-block: 0; }
+  .tw-side { padding-block: 12px; gap: 9px; }
+  .tw-actions { gap: 9px; padding-top: 9px; }
+  .tw-quick button { padding-block: 8px; }
+  .tw-pair button { padding-block: 9px; }
+}
+@media (max-height: 780px) {
+  .tw:has(.tw-compact) {
+    .tw-body { gap: 5px; padding: 5px; }
+    .tw-header { padding-block: 4px; }
+    .tw-quote { min-height: 37px; }
+    .training-indicator-legend { min-height: 24px; }
+    .tw-side { gap: 5px; padding: 7px 8px; }
+    .tw-actions { gap: 5px; padding-top: 5px; }
+    .tw-quick button { padding-block: 5px; }
+    .tw-account b, .tw-pnl strong { font-size: 12px; }
+    .tw-pnl b { display: inline; font-size: 11px; margin-left: 3px; }
+    .tw-pnl b::before { content: '('; }
+    .tw-pnl b::after { content: ')'; }
+  }
+}

@@ -24,7 +24,7 @@ const secondaryPresets = {
 type MainPreset = keyof typeof mainPresets;
 type SecondaryPreset = keyof typeof secondaryPresets;
 type Preferences = { main: MainPreset; secondary: SecondaryPreset };
-type Props = {sessionId?:string} & Omit<ComponentProps<typeof TrainingKLineChart>,
+type Props = {sessionId?:string; chartMenu?: HTMLDivElement | null} & Omit<ComponentProps<typeof TrainingKLineChart>,
   'mainIndicators' | 'secondaryIndicators' | 'keepVolume' | 'onCrosshairDateChange'>;
 
 const preferenceKey = 'quantlab-training-chart-indicators';
@@ -60,7 +60,7 @@ function IndicatorReadout({ series, barIndex }: { series: IndicatorSeries[]; bar
   );
 }
 
-export default function TrainingIndicatorChart({ sessionId,bars, height = 420, workspace, costPrice, ...props }: Props) {
+export default function TrainingIndicatorChart({ sessionId,bars, height = 420, workspace, costPrice, chartMenu, ...props }: Props) {
   const controls = useRef<ChartControls>(null);
   const [cost, setCost] = useState(true);
   const chartId = useId();
@@ -91,28 +91,76 @@ export default function TrainingIndicatorChart({ sessionId,bars, height = 420, w
     ({ values }) => values.get(lastClosedIndex) == null,
   );
 
-  return (
-    <div className="training-indicator-chart">
-      <div className="training-indicator-controls" role="group" aria-label="训练图表指标">
-        {workspace && <>
-          <button disabled={!costPrice} aria-pressed={cost && !!costPrice} onClick={() => setCost(!cost)}>成本线</button>
-          <button aria-label="缩小" onClick={() => controls.current?.zoom(1.3)}>−</button>
-          <button aria-label="放大" onClick={() => controls.current?.zoom(.75)}>＋</button>
+  const toolbar = (
+    <div className="training-indicator-controls" role="group" aria-label="训练图表指标">
+      {workspace && (
+        <>
+          <button disabled={!costPrice} aria-pressed={cost && !!costPrice} onClick={() => setCost(!cost)}>
+            成本线
+          </button>
+          <button aria-label="缩小" onClick={() => controls.current?.zoom(1.3)}>
+            −
+          </button>
+          <button aria-label="放大" onClick={() => controls.current?.zoom(0.75)}>
+            ＋
+          </button>
           <button onClick={() => controls.current?.zoom(0)}>还原</button>
-        </>}
-        {!workspace && <label htmlFor={`${chartId}-main`}>主图</label>}
-        <Select<MainPreset> id={`${chartId}-main`} aria-label="训练主图指标" options={mainOptions} value={preferences.main}
-          onChange={(main) => setPreferences((current) => ({ ...current, main }))} />
-      </div>
+        </>
+      )}
+      {!workspace && <label htmlFor={`${chartId}-main`}>主图</label>}
+      <Select<MainPreset>
+        id={`${chartId}-main`}
+        aria-label="训练主图指标"
+        options={mainOptions}
+        value={preferences.main}
+        onChange={(main) => setPreferences((current) => ({ ...current, main }))}
+      />
+    </div>
+  );
+  const legend = (
+    <>
       <div className="training-indicator-legend" aria-label="指标读数">
         {showingPreviousClose && <span>上一根已收盘</span>}
         <IndicatorReadout series={main} barIndex={readoutIndex} />
       </div>
-      {!workspace && insufficientHistory && <p className="training-indicator-note">历史数据不足的指标以「—」显示。</p>}
-      <ChartWorkspace workspace={workspace} key={sessionId} session={sessionId} bars={bars} training selected={hoveredBarIndex}>{(layout,legacy)=>
-      <TrainingKLineChart {...props} layout={layout} secondaryIndicators={legacy} keepVolume={!!legacy?.length} workspace={workspace} controls={controls} costPrice={cost ? costPrice : undefined} bars={bars} height={height} mainIndicators={main}
-
-        onCrosshairDateChange={(_, barIndex) => setCursor(old=>old.sessionId===sessionId&&old.index===barIndex?old:{sessionId,index:barIndex})} />}</ChartWorkspace>
+      {!workspace && insufficientHistory && (
+        <p className="training-indicator-note">历史数据不足的指标以「—」显示。</p>
+      )}
+    </>
+  );
+  return (
+    <div className="training-indicator-chart">
+      <ChartWorkspace
+        toolbar={toolbar}
+        legend={legend}
+        menuHost={chartMenu}
+        workspace={workspace}
+        key={sessionId}
+        session={sessionId}
+        bars={bars}
+        training
+        selected={hoveredBarIndex}
+      >
+        {(layout, legacy) => (
+          <TrainingKLineChart
+            {...props}
+            layout={layout}
+            secondaryIndicators={legacy}
+            keepVolume={!!legacy?.length}
+            workspace={workspace}
+            controls={controls}
+            costPrice={cost ? costPrice : undefined}
+            bars={bars}
+            height={height}
+            mainIndicators={main}
+            onCrosshairDateChange={(_, barIndex) =>
+              setCursor((old) =>
+                old.sessionId === sessionId && old.index === barIndex ? old : { sessionId, index: barIndex },
+              )
+            }
+          />
+        )}
+      </ChartWorkspace>
     </div>
   );
 }

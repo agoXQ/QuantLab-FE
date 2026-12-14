@@ -1,4 +1,4 @@
-import { singlePane } from './singlePane';
+import { singlePane, volumeTick } from './singlePane';
 import type {PaneLayout} from './ChartWorkspace';
 import { useImperativeHandle, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -135,7 +135,6 @@ export default function TrainingKLineChart({
     if (blindStart == null) return 'K' + (index + 1);
     return index < blindStart ? 'T' + (index - blindStart) : 'D' + (index - blindStart + 1);
   }, [blind, blindStart]);
-  const revealedPane = useRef<string | undefined>(undefined);
   const panes=layout?.panes; const multi=panes!=null; const [tops,setTops]=useState<number[]>([]); const locked=useRef<number|undefined>(undefined);
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
@@ -446,6 +445,11 @@ export default function TrainingKLineChart({
     // Prepending bars reindexes the time scale before all series are updated.
     // Clear the crosshair so hit testing cannot read stale histogram indexes.
     chart.clearCrosshairPosition();
+    const prior = crosshairBarsRef.current.at(-1)?.source;
+    const latest = chartBars.at(-1)?.source;
+    if (workspace && (prior?.bar_index !== latest?.bar_index || prior?.partial !== latest?.partial)) {
+      locked.current = undefined;
+    }
     if(locked.current!=null&&!chartBars.some(b=>b.source.bar_index===locked.current))locked.current=undefined;
     if(locked.current==null)reportCrosshairRef.current?.(undefined);
     crosshairBarsRef.current = chartBars;
@@ -506,7 +510,10 @@ export default function TrainingKLineChart({
           const area=chart.addSeries(AreaSeries,{...options,invertFilledArea:true,lineColor:indicator.color,lineWidth:1},pane);
           area.setData(data);overlays.push(area);
         }else if (indicator.kind === 'histogram'||indicator.kind==='volume') {
-          const series = chart.addSeries(HistogramSeries, options, pane);
+          const compactVolume = workspace && narrow && panes?.length === 1 && indicator.kind === 'volume';
+          const series = chart.addSeries(HistogramSeries, compactVolume ? {
+            ...options, priceFormat: { type: 'custom', minMove: 1, formatter: volumeTick },
+          } : options, pane);
           series.setData(data.map((point,i)=>{
             if(point.value==null)return point;
             const b=chartBars[i].source;
@@ -533,12 +540,7 @@ export default function TrainingKLineChart({
     const parent = canvas?.parentElement;
     const header = workspace && narrow && panes?.length === 1
       ? canvas?.querySelector<HTMLElement>('.ql-pane') : null;
-    const summary = header && parent?.querySelector<HTMLElement>('.ql-board dl');
     let lastLayout = '';
-    let viewport = '';
-    let capacity = 0;
-    let bottomPosition = -1;
-    if (!header) revealedPane.current = undefined;
     let frame=0;
     const measure=()=>{
       cancelAnimationFrame(frame);
@@ -555,16 +557,7 @@ export default function TrainingKLineChart({
           // Measure the original flex space independently of our own min-height.
           const offset = canvas.getBoundingClientRect().top - parent.getBoundingClientRect().top + parent.scrollTop;
           const available = Math.max(160, parent.clientHeight - offset) - extra;
-          // Hold the tallest quote summary so the chart cannot oscillate
-          // beneath a stationary cursor when values wrap to a second line.
-          if (summary && summary.clientHeight > (parseFloat(summary.style.minHeight) || 0)) {
-            summary.style.minHeight = Math.ceil(summary.getBoundingClientRect().height) + 'px';
-          }
-          // Preserve main pane space across quote wrapping at this viewport size.
-          const bounds = [parent.clientWidth, parent.clientHeight].join();
-          capacity = viewport === bounds ? Math.max(capacity, available) : available;
-          viewport = bounds;
-          const size = singlePane(capacity, headerHeight, Math.max(185, height - 116));
+          const size = singlePane(available, headerHeight);
           const key = [size.main, size.sub, size.top, extra].join();
           if (key !== lastLayout) {
             lastLayout = key;
@@ -575,22 +568,16 @@ export default function TrainingKLineChart({
             sub.priceScale('right').applyOptions({ scaleMargins });
             if (panes?.[0].id === 'margin') sub.priceScale('balance').applyOptions({ scaleMargins });
           }
-          // Reveal once, then follow late text reflow only while still at the
-          // bottom. Let users scroll back to the controls or expand the board.
-          if (panes && (revealedPane.current !== panes[0].id ||
-              (parent.scrollTop === bottomPosition && !parent.querySelector('.ql-board [aria-expanded="true"]')))) {
-            const end = parent.scrollHeight - parent.clientHeight;
-            if (parent.scrollTop !== end) parent.scrollTop = end;
-            bottomPosition = end;
-            revealedPane.current = panes[0].id;
-          }
         }
+        // Price labels can change plot width without changing the logical range.
+        if (workspace) updateDividerRef.current();
         const y=containerRef.current?.getBoundingClientRect().top??0;
         const next=all.slice(1).map(p=>Math.round((p.getHTMLElement()?.getBoundingClientRect().top??y)-y));
         setTops(old=>old.join()===next.join()?old:next);
       });
     };
     const observer=new ResizeObserver(measure);
+    if (workspace) chart.timeScale().subscribeSizeChange(measure);
     if (header && parent) {
       observer.observe(header);
       observer.observe(parent);
@@ -610,9 +597,9 @@ export default function TrainingKLineChart({
 
     return () => {
       observer.disconnect();cancelAnimationFrame(frame);
-      summary?.style.removeProperty('min-height');
       if (header && canvas) canvas.style.removeProperty('--single-pane-height');
       if (chartRef.current !== chart) return;
+      if (workspace) chart.timeScale().unsubscribeSizeChange(measure);
       overlays.reverse().forEach((series) => chart.removeSeries(series));
       volume?.applyOptions({ visible: true });
     };

@@ -2,7 +2,7 @@
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
 const origin = process.env.TRAINING_URL || 'http://127.0.0.1:5246';
-async function run(browser, width, height) {
+async function run(browser, width, height, closed = false) {
   const page = await browser.newPage({ viewport: { width, height } });
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -23,6 +23,29 @@ async function run(browser, width, height) {
     volume: i % 2 ? 12345 : 4321,
     partial: i === 89,
   }));
+  // The same non-uniform candles used for the approved closing-stage preview.
+  if (closed) {
+    const price = (i) =>
+      10.07 +
+      0.23 * Math.sin(i * 0.31) +
+      0.085 * Math.sin(i * 2.32) +
+      0.056 * Math.cos(i * 0.7) +
+      0.008 * (i - 85);
+    bars.forEach((bar, i) => {
+      const open = price(i - 1) + 0.035 * Math.cos(i * 4);
+      Object.assign(bar, {
+        open,
+        close: price(i),
+        partial: false,
+        high: Math.max(open, price(i)) + 0.025 + (0.075 * (1 + Math.cos(i * 8))) / 2,
+        low: Math.min(open, price(i)) - 0.04 - (0.06 * (1 + Math.cos(i * 3))) / 2,
+        volume: Math.round(
+          (1.2 + Math.sin(i * 5) * 0.5 + Math.cos(i * 2.5) * 0.25 + (i % 13 === 0 ? 1.5 : 0)) * 18950000,
+        ),
+        amount: 358200000,
+      });
+    });
+  }
   const session = {
     session_id: '1',
     display_name: '随机盲练',
@@ -31,7 +54,7 @@ async function run(browser, width, height) {
     current_asset: 102000,
     initial_asset: 100000,
     status: 'RUNNING',
-    current_stage: 1,
+    current_stage: closed ? 2 : 1,
     bar_count: 60,
     current_bar_index: 89,
     revealed_bars: bars,
@@ -111,7 +134,7 @@ async function run(browser, width, height) {
       items: [],
       account: {},
       session: active || action !== 'active-session' ? session : null,
-      training_start_bar_index: 89,
+      training_start_bar_index: closed ? 78 : 89,
       batch_id: '1',
       bars,
       orders: session.orders,
@@ -140,13 +163,29 @@ async function run(browser, width, height) {
   if (mobilePane) {
     const range = () => page.evaluate(() => globalThis.testChart.timeScale().getVisibleLogicalRange());
     const original = await range();
+    const verifyRange = async () => {
+      // Fractional bar positions round-trip through chart pixel coordinates.
+      const next = await range();
+      for (const key of ['from', 'to']) assert.ok(Math.abs(next[key] - original[key]) < 1e-10, JSON.stringify(next));
+    };
     await button('1 张副图').click();
     await page.waitForTimeout(350);
+    await page.mouse.move(1, 1);
+    const board = button(/^看板$/);
+    const tools = button(/^指标$/);
+    const area = page.locator('.training-indicator-chart');
     const metrics = await page.locator('.tw-canvas').evaluate(el => ({
       rows: [...el.querySelectorAll('tr')].map(r => r.clientHeight),
       header: el.querySelector('.ql-pane').clientHeight,
     }));
     console.log(width, metrics);
+    const checks = {
+      '2.2 main': metrics.rows[0] >= 220,
+      '2.3 board': await board.isVisible() && !await page.locator('.ql-board').isVisible(),
+      '2.4 tools': await tools.isVisible() && !await button('放大').isVisible(),
+      '2.5 viewport': await area.evaluate(el => el.scrollTop === 0 && el.scrollHeight <= el.clientHeight + 1),
+    };
+    assert.deepEqual(Object.keys(checks).filter(k => !checks[k]), []);
     await page.screenshot({path: '/tmp/mobile-pane-' + width + '.png'});
     assert.ok(metrics.rows.at(-2) - metrics.header >= 80);
     const verifyScale = async axis => {
@@ -160,11 +199,79 @@ async function run(browser, width, height) {
     const canvas = page.locator('.tw-canvas');
     const pane = canvas.locator('.ql-pane');
     await verifyScale('right');
+    if (closed) {
+      const capture = async name => {
+        await page.mouse.move(1, 1);
+        await page.waitForTimeout(250);
+        await page.screenshot({path: '/tmp/training-v2-' + width + '-' + name + '.png'});
+      };
+      const visible = async loc => {
+        const box = await loc.boundingBox();
+        assert.ok(box && box.y >= 0 && box.y + box.height <= height && box.x >= 0 && box.x + box.width <= width + 1, String(loc));
+      };
+      await visible(canvas);
+      await visible(button('观望至次日开盘'));
+      await visible(button(/半仓买入/));
+      await capture('chart');
+      const offset = await canvas.evaluate(el => {
+        const line = el.querySelector('[style*="dashed"]');
+        const x = line.getBoundingClientRect().left - el.getBoundingClientRect().left;
+        return x - globalThis.testChart.timeScale().logicalToCoordinate(78);
+      });
+      assert.ok(Math.abs(offset) < 1, 'training marker offset ' + offset);
+      await verifyRange();
+      await board.click();
+      await visible(page.locator('.ql-board'));
+      await capture('board');
+      await tools.click();
+      await visible(button('指标库'));
+      await capture('tools');
+      await page.locator('.tw-popover .ant-select').click();
+      await page.locator('.ant-select-item-option').filter({hasText: 'EMA'}).first().click();
+      await page.locator('.training-indicator-legend').filter({hasText: 'EMA'}).waitFor();
+      assert.equal(await tools.getAttribute('aria-expanded'), 'true');
+      await button('放大').click();
+      await page.waitForFunction(from => globalThis.testChart.timeScale().getVisibleLogicalRange().from > from, original.from);
+      await button('还原').click();
+      await page.waitForFunction(() => {
+        const r = globalThis.testChart.timeScale().getVisibleLogicalRange();
+        return Math.abs(r.to - r.from - 37) < 0.01;
+      });
+      await button('指标库').click();
+      await page.locator('.ql-lib').waitFor();
+      assert.equal(await board.getAttribute('aria-expanded'), 'false');
+      assert.deepEqual(writes, []);
+      assert.deepEqual(errors, []);
+      console.log(width, 'close PASS');
+      await page.close();
+      return;
+    }
     const count = async n => {
       await button(n + ' 张副图').click();
       await page.waitForTimeout(250);
       assert.equal(await pane.count(), n);
     };
+    await page.locator('.tw-canvas tr').first().click({position:{x:80,y:50}});
+    await board.click();
+    const summary = page.locator('.ql-board');
+    assert.equal(await summary.locator('dd').count(), 8);
+    const chosen = await summary.locator('strong').innerText();
+    assert.match(chosen, /第 (?!89 )\d+ 根/);
+    await tools.click();
+    assert.equal(await summary.isVisible(), false);
+    await button('成本线').click();
+    await button('成本线').click();
+    await page.keyboard.press('Escape');
+    await board.click();
+    assert.equal(await summary.locator('strong').innerText(), chosen);
+    await board.click();
+    await verifyRange();
+    // The chart treats a rapid second click at the same point as a double tap.
+    await page.waitForTimeout(550);
+    await page.locator('.tw-canvas tr').first().click({position:{x:80,y:50}});
+    await page.mouse.move(1,1);
+    await text('上一根已收盘').waitFor();
+    await tools.click();
     await count(3);
     await count(4);
     assert.ok((await canvas.boundingBox()).height >= 165 + 4 * 96);
@@ -174,8 +281,11 @@ async function run(browser, width, height) {
     await count(1);
     await button('VOL说明').click();
     await page.locator('.ant-modal-confirm button').first().click();
+    await board.click();
+    assert.equal(await summary.locator('dd').nth(3).innerText(), '—');
     await button('展开看板').click();
     await button('收起看板').click();
+    await board.click();
     for (const name of ['MACD', 'KDJ', '融资资金动向', 'VOL']) {
       await pane.locator('button').first().click();
       await button('替换 ' + name).click();
@@ -188,9 +298,12 @@ async function run(browser, width, height) {
       }), name);
       await verifyScale('right');
       if (name === '融资资金动向') await verifyScale('balance');
-      assert.deepEqual(await range(), original);
+      await verifyRange();
     }
-    await pane.evaluate(el => el.style.minHeight = '76px');
+    await pane.evaluate(el => {
+      el.style.minHeight = '76px';
+      el.style.fontSize = '19px';
+    });
     await page.waitForTimeout(300);
     assert.ok(await pane.evaluate(el =>
       el.closest('.tw-canvas').querySelectorAll('tr')[2].clientHeight - el.clientHeight >= 90));
@@ -204,8 +317,22 @@ async function run(browser, width, height) {
       return ys;
     });
     assert.equal(new Set(positions).size, 1);
+    await page.setViewportSize({ width, height: 620 });
+    await page.waitForTimeout(300);
+    assert.ok(await area.evaluate(el => el.scrollHeight > el.clientHeight));
+    await verifyScale('right');
+    await tools.click();
+    await page.setViewportSize({ width: 900, height: 670 });
+    await tools.waitFor({state: 'detached'});
+    await button('放大').waitFor();
+    assert.equal(await tools.count(), 0);
+    await page.setViewportSize({ width, height });
+    await tools.waitFor();
+    assert.equal(await button('放大').count(), 0);
     await button('关闭 VOL').click();
     await count(2);
+    await canvas.locator('tr').first().hover({ position: {x: 40, y: 20} });
+    await page.mouse.move(1, 1);
     await page.locator('.training-indicator-chart').evaluate(el => el.scrollTop = 0);
     await page.waitForTimeout(300);
   }
@@ -237,6 +364,7 @@ async function run(browser, width, height) {
   await button('继续训练').click();
   assert.deepEqual(writes, []);
   await button('成交量').click();
+  if (width <= 840) await button(/^指标$/).click();
   await button('成交量').click();
   await button('放大').click();
   await button('还原').click();
@@ -337,6 +465,7 @@ async function run(browser, width, height) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    for (const size of [[360,740],[390,844]]) await run(browser, ...size, true);
     for (const size of [
       [360, 740],
       [977, 665],

@@ -1,5 +1,6 @@
+import { createPortal } from 'react-dom';
 import { useChartContext } from './useChartContext';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useMemo, useState, type ReactNode } from 'react';
 import { Drawer, Grid, Modal } from 'antd';
 import {
   anchoredSeries,
@@ -170,6 +171,9 @@ function Board({
 }
 export type PaneLayout = { panes: Pane[]; headers: ReactNode[] };
 type WorkspaceProps = {
+  menuHost?: HTMLDivElement | null;
+  toolbar?: ReactNode;
+  legend?: ReactNode;
   workspace?: boolean;
   code?: string;
   session?: string;
@@ -190,14 +194,20 @@ export default function ChartWorkspace(props: WorkspaceProps) {
         ? []
         : [{ ...b, high: b.high, low: b.low, close: b.close }],
     );
-    return props.children(
-      undefined,
-      props.training && id ? calculateIndicator(chartDefinitions[id], closed) : [],
+    return (
+      <>
+        {props.toolbar}
+        {props.legend}
+        {props.children(undefined, props.training && id ? calculateIndicator(chartDefinitions[id], closed) : [])}
+      </>
     );
   }
   return <MultiChart {...props} />;
 }
 function MultiChart({
+  menuHost,
+  toolbar,
+  legend,
   workspace,
   code,
   session,
@@ -211,10 +221,7 @@ function MultiChart({
 }: WorkspaceProps) {
   const key = training ? 'ql.training.panes.v2' : 'ql.stock.panes.v2';
   const [ids, set] = useState(() =>
-    readPanes(
-      load(key),
-      training ? (load('quantlab-training-chart-indicators')?.secondary ?? 'macd') : undefined,
-    ),
+    readPanes(load(key), training ? (load('quantlab-training-chart-indicators')?.secondary ?? 'macd') : undefined),
   );
   const [stars, star] = useState<string[]>(() => {
     const v = load('ql.chart.stars');
@@ -224,6 +231,42 @@ function MultiChart({
     [target, choose] = useState<number | null>(null),
     [filter, tag] = useState(0),
     [search, query] = useState('');
+  const compact = workspace && ids.length === 1 ? menuHost : null;
+  const [menu, setMenu] = useState<'board' | 'tools' | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const last = bars.at(-1);
+  useEffect(() => {
+    setMenu(null);
+    if (compact) expand(false);
+  }, [compact, last?.bar_index, last?.partial]);
+  useEffect(() => {
+    if (compact) return () => expand(false);
+  }, [compact]);
+  useEffect(() => {
+    if (!compact || !menu) return;
+    const outside = (event: PointerEvent) => {
+      if (
+        event.target instanceof Element &&
+        !compact.contains(event.target) &&
+        !event.target.closest('.ant-select-dropdown')
+      ) {
+        setMenu(null);
+        expand(false);
+      }
+    };
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || compact.querySelector('.ant-select-open')) return;
+      setMenu(null);
+      expand(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener('pointerdown', outside);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [compact, menu]);
   const desktop = Grid.useBreakpoint().lg;
   useEffect(() => persist(key, ids), [key, ids]);
   useEffect(() => persist('ql.chart.stars', stars), [stars]);
@@ -277,6 +320,7 @@ function MultiChart({
     [ids, closed, rows, period, firstIndex],
   );
   function library(i: number) {
+    setMenu(null);
     choose(i);
     tag(0);
     query('');
@@ -317,47 +361,87 @@ function MultiChart({
       </div>
     );
   });
+  const board = current && (
+    <Board
+      training={training}
+      bar={current}
+      quote={quote}
+      values={row?.values ?? {}}
+      ratio={current.partial ? null : ratio?.values.get(current.bar_index)}
+      open={open}
+      setOpen={expand}
+    />
+  );
+  const controls = (
+    <div className="ql-row ql-controls">
+      {workspace && (
+        <>
+          <button
+            aria-pressed={ids.includes('volume')}
+            disabled={ids.length === 4 && !ids.includes('volume')}
+            onClick={() => update(ids.includes('volume') ? ids.filter((x) => x !== 'volume') : ['volume', ...ids])}
+          >
+            成交量
+          </button>
+        </>
+      )}
+      副图
+      {[0, 1, 2, 3, 4].map((n) => (
+        <button
+          key={n}
+          aria-label={n + ' 张副图'}
+          aria-pressed={ids.length === n}
+          onClick={() => update(resizePanes(ids, n))}
+        >
+          {n}
+        </button>
+      ))}
+      <button onClick={() => library(-1)}>指标库</button>
+      <button onClick={() => update(['volume', 'macd', 'breadth'])}>三图示例</button>
+    </div>
+  );
   return (
     <>
-      {current && (
-        <Board
-          training={training}
-          bar={current}
-          quote={quote}
-          values={row?.values ?? {}}
-          ratio={current.partial ? null : ratio?.values.get(current.bar_index)}
-          open={open}
-          setOpen={expand}
-        />
+      {!compact && toolbar}
+      {legend}
+      {compact ? (
+        createPortal(
+          <div className="tw-compact">
+            {(['board', 'tools'] as const).map((key) => (
+              <button
+                key={key}
+                aria-expanded={menu === key}
+                onClick={(event) => {
+                  trigger.current = event.currentTarget;
+                  expand(false);
+                  setMenu(menu === key ? null : key);
+                }}
+              >
+                {key === 'board' ? '看板' : '指标'}
+                <span aria-hidden="true">{menu === key ? '⌃' : '⌄'}</span>
+              </button>
+            ))}
+            {menu && (
+              <div className="tw-popover" role="region" aria-label={menu === 'board' ? '行情看板' : '指标设置'}>
+                {menu === 'board' ? (
+                  board
+                ) : (
+                  <>
+                    {toolbar}
+                    {controls}
+                  </>
+                )}
+              </div>
+            )}
+          </div>,
+          compact,
+        )
+      ) : (
+        <>
+          {board}
+          {controls}
+        </>
       )}
-      <div className="ql-row ql-controls">
-        {workspace && (
-          <>
-            <button
-              aria-pressed={ids.includes('volume')}
-              disabled={ids.length === 4 && !ids.includes('volume')}
-              onClick={() =>
-                update(ids.includes('volume') ? ids.filter((x) => x !== 'volume') : ['volume', ...ids])
-              }
-            >
-              成交量
-            </button>
-          </>
-        )}
-        副图
-        {[0, 1, 2, 3, 4].map((n) => (
-          <button
-            key={n}
-            aria-label={n + ' 张副图'}
-            aria-pressed={ids.length === n}
-            onClick={() => update(resizePanes(ids, n))}
-          >
-            {n}
-          </button>
-        ))}
-        <button onClick={() => library(-1)}>指标库</button>
-        <button onClick={() => update(['volume', 'macd', 'breadth'])}>三图示例</button>
-      </div>
       {failed && (
         <div className="ql-row">
           附加行情加载失败<button onClick={reload}>重试</button>

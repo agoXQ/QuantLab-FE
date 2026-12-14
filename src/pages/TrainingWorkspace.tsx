@@ -164,6 +164,7 @@ export default function TrainingWorkspace({
   const historyLock = useRef(false);
   const mounted = useRef(true);
   const id = session.session_id;
+  const [chartMenu, setChartMenu] = useState<HTMLDivElement | null>(null);
   const [narrow, setNarrow] = useState(window.innerWidth <= 840);
   useEffect(() => {
     mounted.current = true;
@@ -352,9 +353,10 @@ export default function TrainingWorkspace({
             <strong>{session.display_name || '盲练'} · 日 K</strong>
             <b>{number(price)}</b>
             {!!previous && <span className={tone(price - previous)}>{signed(100 * (price / previous - 1))}%</span>}
+            {narrow && <div className="tw-menu-slot" ref={setChartMenu} />}
           </div>
           <TrainingIndicatorChart sessionId={session.session_id}
-            workspace narrow={narrow}
+            workspace narrow={narrow} chartMenu={chartMenu}
             blind={session.blind_mode}
             bars={chartBars}
             trades={session.trades}
