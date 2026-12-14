@@ -1,9 +1,21 @@
 import { Suspense, useLayoutEffect, useRef, useState } from 'react';
-import { Avatar, Button, Dropdown, Layout, Menu, Skeleton } from 'antd';
+import { clearDrafts, draftGuard, listDrafts } from '@/features/research/editor/draftDb';
+import { App, Avatar, Button, Dropdown, Layout, Menu, Skeleton } from 'antd';
 import {
-  DashboardOutlined, ExperimentOutlined, FunctionOutlined, FundOutlined,
-  LineChartOutlined, LogoutOutlined, MenuFoldOutlined, MenuUnfoldOutlined,
-  SettingOutlined, StockOutlined, TeamOutlined, ThunderboltOutlined, TrophyOutlined, UserOutlined,
+  DashboardOutlined,
+  ExperimentOutlined,
+  FunctionOutlined,
+  FundOutlined,
+  LineChartOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  SettingOutlined,
+  StockOutlined,
+  TeamOutlined,
+  ThunderboltOutlined,
+  TrophyOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import { Link, Outlet, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
@@ -59,7 +71,11 @@ function matches(pathname: string, key: string) {
   return pathname === key || pathname.startsWith(key + '/');
 }
 
-function FeatureLinks({ selectedKey, label, className }: {
+function FeatureLinks({
+  selectedKey,
+  label,
+  className,
+}: {
   selectedKey?: string;
   label?: string;
   className: string;
@@ -75,10 +91,26 @@ function FeatureLinks({ selectedKey, label, className }: {
     else if (item.right > view.right - 6) strip.scrollLeft += item.right - view.right + 6;
   }, [selectedKey]);
 
-  return <div ref={track} className={`feature-links ${className}`} role={label ? 'navigation' : undefined} aria-label={label}>
-    {switcherLinks.map(item => <Link key={item.key} to={item.key} aria-label={item.label}
-      aria-current={selectedKey === item.key ? 'page' : undefined}>{item.icon}<span>{item.label}</span></Link>)}
-  </div>;
+  return (
+    <div
+      ref={track}
+      className={`feature-links ${className}`}
+      role={label ? 'navigation' : undefined}
+      aria-label={label}
+    >
+      {switcherLinks.map((item) => (
+        <Link
+          key={item.key}
+          to={item.key}
+          aria-label={item.label}
+          aria-current={selectedKey === item.key ? 'page' : undefined}
+        >
+          {item.icon}
+          <span>{item.label}</span>
+        </Link>
+      ))}
+    </div>
+  );
 }
 
 export default function AppLayout() {
@@ -87,6 +119,44 @@ export default function AppLayout() {
   const { pathname, hash } = useLocation();
   const navigationType = useNavigationType();
   const { userId, logout } = useTokenStore();
+  const { modal } = App.useApp();
+  async function signOut() {
+    if (!userId) return;
+    const finish = async () => {
+      if (useTokenStore.getState().userId !== userId) return;
+      try {
+        await clearDrafts(userId);
+      } catch {
+        modal.confirm({
+          title: '本机草稿未清除',
+          content: '存储不可用，退出后将再次尝试清除。公共设备请清理站点数据。',
+          cancelText: '返回重试',
+          okText: '仍然退出',
+          onOk: () => {
+            if (useTokenStore.getState().userId === userId) {
+              logout();
+              navigate('/welcome');
+            }
+          },
+        });
+        return;
+      }
+      if (useTokenStore.getState().userId !== userId) return;
+      draftGuard.cleared = userId;
+      logout();
+      navigate('/welcome');
+    };
+    const rows = await listDrafts(userId).catch(() => null);
+    if (!rows || rows.length || draftGuard.dirty)
+      modal.confirm({
+        title: '退出并清除本机草稿？',
+        content: '未保存到服务器的内容将被清除。',
+        okText: '确认退出',
+        cancelText: '继续使用',
+        onOk: finish,
+      });
+    else await finish();
+  }
   const { data: currentUser } = useQuery({
     queryKey: ['user', userId],
     queryFn: () => userApi.getUser(userId!),
@@ -95,8 +165,9 @@ export default function AppLayout() {
   const profilePath = `/u/${userId}`;
   const selected = menuItems.find(({ key }) => matches(pathname, key));
   const selectedKey = selected?.key;
-  const section = /^\/markets\/\d{6}(?:\/|$)/.test(pathname) ? '个股行情'
-    : sectionLabels[pathname] ?? (matches(pathname, '/u') ? '个人主页' : selected?.label ?? '工作台');
+  const section = /^\/markets\/\d{6}(?:\/|$)/.test(pathname)
+    ? '个股行情'
+    : (sectionLabels[pathname] ?? (matches(pathname, '/u') ? '个人主页' : (selected?.label ?? '工作台')));
 
   useLayoutEffect(() => {
     if (!hash && navigationType !== 'POP') window.scrollTo(0, 0);
@@ -105,33 +176,71 @@ export default function AppLayout() {
   return (
     <Layout className="app-shell">
       <Sider className="desktop-sidebar" trigger={null} collapsible collapsed={collapsed} width={208}>
-        <Link to="/workspace" className="app-desktop-brand"><BrandIcon size={28} />{!collapsed && <strong>QuantLab</strong>}</Link>
-        <Menu theme="dark" mode="inline" selectedKeys={selectedKey ? [selectedKey] : []} items={menuItems}
-          onClick={({ key }) => navigate(key)} />
+        <Link to="/workspace" className="app-desktop-brand">
+          <BrandIcon size={28} />
+          {!collapsed && <strong>QuantLab</strong>}
+        </Link>
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={selectedKey ? [selectedKey] : []}
+          items={menuItems}
+          onClick={({ key }) => navigate(key)}
+        />
       </Sider>
       <Layout className="app-main-layout">
         <Header className="app-header">
-          <Button type="text" className="app-sidebar-toggle" aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
+          <Button
+            type="text"
+            className="app-sidebar-toggle"
+            aria-label={collapsed ? '展开侧栏' : '收起侧栏'}
             icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
-            onClick={() => setCollapsed(value => !value)} />
+            onClick={() => setCollapsed((value) => !value)}
+          />
           <div className="app-mobile-context">
-            <Link to="/workspace" aria-label="QuantLab 工作台"><BrandIcon size={26} /></Link>
+            <Link to="/workspace" aria-label="QuantLab 工作台">
+              <BrandIcon size={26} />
+            </Link>
             <span>{section}</span>
           </div>
-          {collapsed && <FeatureLinks selectedKey={selectedKey} label="顶部功能切换" className="desktop-feature-links" />}
-          <Dropdown trigger={['click']} placement="bottomRight" menu={{
-            items: [
-              { key: 'profile', icon: <UserOutlined />, label: '个人主页', onClick: () => navigate(profilePath) },
-              { key: 'settings', icon: <SettingOutlined />, label: '设置', onClick: () => navigate('/settings') },
-              { type: 'divider' as const },
-              { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: () => { logout(); navigate('/welcome'); } },
-            ],
-          }}>
-            <Button type="text" className="app-account-toggle" aria-label="账户菜单"
-              icon={<Avatar size={30} src={safeAvatarUrl(currentUser?.avatar)} icon={<UserOutlined />} />} />
+          {collapsed && (
+            <FeatureLinks selectedKey={selectedKey} label="顶部功能切换" className="desktop-feature-links" />
+          )}
+          <Dropdown
+            trigger={['click']}
+            placement="bottomRight"
+            menu={{
+              items: [
+                {
+                  key: 'profile',
+                  icon: <UserOutlined />,
+                  label: '个人主页',
+                  onClick: () => navigate(profilePath),
+                },
+                {
+                  key: 'settings',
+                  icon: <SettingOutlined />,
+                  label: '设置',
+                  onClick: () => navigate('/settings'),
+                },
+                { type: 'divider' as const },
+                { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: signOut },
+              ],
+            }}
+          >
+            <Button
+              type="text"
+              className="app-account-toggle"
+              aria-label="账户菜单"
+              icon={<Avatar size={30} src={safeAvatarUrl(currentUser?.avatar)} icon={<UserOutlined />} />}
+            />
           </Dropdown>
         </Header>
-        <Content className="app-content"><Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}><Outlet /></Suspense></Content>
+        <Content className="app-content">
+          <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+            <Outlet />
+          </Suspense>
+        </Content>
       </Layout>
       <nav className="mobile-nav" aria-label="常用功能">
         <FeatureLinks selectedKey={selectedKey} className="mobile-feature-links" />

@@ -140,6 +140,8 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     await picker.click();
     await page.getByText('库中的兼容公式', { exact: false }).last().click();
 
+    await page.locator('.ant-modal-confirm-btns .ant-btn-primary').click()
+    await page.waitForFunction(()=>document.querySelector('.cm-content')?.textContent==='LONGCROSS(C,O,2)')
     assert.equal(await editor.textContent(), expression);
     await page.getByRole('button', { name: '解释规则' }).first().click();
     await page.getByText('兼容规则解释').waitFor();
@@ -149,8 +151,8 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
         req.postDataJSON()?.formula_profile === tdx && req.postDataJSON()?.formula === expression);
     }
 
-    await page.getByRole('button', { name: '保存草稿' }).click();
-    await page.waitForURL('**/strategies/7');
+    await page.getByRole('button', { name: '保存版本' }).click();
+    await page.getByText('已保存版本 #12').waitFor();
     assert.equal(versions[0].formula_profile, tdx);
     assert.equal(original.formula_profile, undefined);
     const reopenedCatalogue = page.waitForRequest(req => req.url().includes('/formulas/functions'));
@@ -229,8 +231,8 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
 
     await page.getByPlaceholder('例如：价量趋势选股').fill('新的兼容策略');
     await page.locator('.cm-content').first().fill(expression);
-    await page.getByRole('button', { name: '保存草稿' }).click();
-    await page.waitForURL('**/strategies/8');
+    await page.getByRole('button', { name: '保存版本' }).click();
+    await page.waitForURL('**/strategies/8/edit');
     assert.equal(initialVersion.formula_profile, tdx);
     assert.equal(initialVersion.formula_text, expression);
   } catch (err) {

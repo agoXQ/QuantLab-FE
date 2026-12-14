@@ -1,0 +1,49 @@
+import { parseStockCodes } from '../../../utils/stocks.ts';
+import type { FormulaProfile } from '../../../dsl/profile';
+type Conditions = {
+  formula: string;
+  profile: FormulaProfile;
+  date: string;
+  limit: number;
+  strategy: number;
+  version: number;
+  mode: 'manual' | 'filtered';
+  manual: string;
+  exchange?: string;
+  industry?: string;
+};
+export function snapshot(c: Conditions) {
+  const { profile, date, limit, mode, strategy, version } = c;
+  const manual = mode === 'manual';
+  const pool = manual ? parseStockCodes(c.manual) : [];
+  return {
+    formula: c.formula.trim(),
+    profile,
+    date,
+    limit,
+    mode,
+    strategy,
+    version,
+    exchange: manual ? undefined : c.exchange,
+    industry: manual ? undefined : c.industry,
+    manual: pool.join(' '),
+    codes: pool.slice(0, limit),
+    ignored: Math.max(0, pool.length - limit),
+  };
+}
+export type Snapshot = ReturnType<typeof snapshot>;
+export function changes(a: Snapshot, b: Snapshot) {
+  const labels = {
+    formula: '公式',
+    date: '交易日',
+    profile: '口径',
+    mode: '股票池',
+    strategy: '策略',
+    version: '版本',
+    exchange: '交易所',
+    industry: '行业',
+    manual: '股票列表',
+    limit: '上限',
+  };
+  return (Object.keys(labels) as Array<keyof typeof labels>).filter((k) => a[k] !== b[k]).map((k) => labels[k]);
+}

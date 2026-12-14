@@ -98,14 +98,42 @@ test('real gateway, browser, PostgreSQL and replay agree on the version and snap
     assert.equal(denied.reason,'FORMULA_PROFILE_RETIRED');
     assert.deepEqual((await evaluate(plainExpression)).selection,[code]);
     assert.deepEqual(selected(await screen(plainExpression)),[code]);
+    // Exercise the real research workflow without submitting a backtest.
+    await page.goto('/workspace')
+    await page.locator('.research-page a[href="/formulas/screener"]').click()
+    await page.goto('/formulas/screener?stocks='+code+'&date='+signalDate)
+    const runScreen=page.getByRole('button',{name:'开始选股'})
+    const formula=page.locator('.cm-content').first()
+    await formula.fill('C>O')
+    await runScreen.click()
+    const convert=page.getByRole('button',{name:'用此公式新建策略'})
+    await convert.waitFor()
+    const filterExpression='C>O AND VOL>0'
+    assert.equal((await screen(filterExpression)).plan_type,'FILTER')
+    await formula.fill(filterExpression)
+    await page.getByText(/条件已修改/).waitFor()
+    await runScreen.click()
+    await convert.click()
+    await page.waitForFunction(text=>location.pathname==='/strategies/new'&&document.querySelector('.cm-content')?.textContent===text,filterExpression)
+    await page.getByPlaceholder('例如：价量趋势选股').fill('隔离工作流')
+    await page.getByText(/已暂存到本机/).waitFor()
+    await page.locator('.app-desktop-brand').click()
+    await page.getByText('继续编辑',{exact:true}).first().click()
+    await page.waitForFunction(()=>document.querySelector('#title')?.value==='隔离工作流')
+    await page.getByRole('button',{name:'保存并配置回测'}).click()
+    await page.waitForURL('**/backtest?version_id=*')
+    const chosen=Number(new URL(page.url()).searchParams.get('version_id'))
+    assert.equal((await request('/strategies/versions/'+chosen)).version.formula_text,filterExpression)
+    assert.equal(((await request('/backtests')).items??[]).length,0)
+    console.log('Workspace -> screen -> restore -> configure confirmed',chosen)
     await page.goto('/strategies/new');
     await page.getByRole('heading',{name:'新建策略'}).waitFor();
     assert.equal(await page.getByRole('radio',{name:/通达信日线兼容|QuantLab 原口径/}).count(),0);
     await page.getByPlaceholder('例如：价量趋势选股').fill('兼容口径端到端');
     await page.locator('.cm-content').first().fill(expression);
-    await page.getByRole('button', { name: '保存草稿' }).click();
-    await page.waitForURL(/\/strategies\/\d+$/);
-    const strategyId = Number(new URL(page.url()).pathname.split('/').at(-1));
+    await page.getByRole('button', { name: '保存版本' }).click();
+    await page.waitForURL(/\/strategies\/\d+\/edit$/);
+    const strategyId = Number(new URL(page.url()).pathname.split('/').at(-2));
     const [version] = (await request(`/strategies/${strategyId}/versions`)).items;
     assert.equal(version.formula_profile, tdx);
     assert.equal(version.formula_text, expression);
@@ -122,6 +150,7 @@ test('real gateway, browser, PostgreSQL and replay agree on the version and snap
     const futureReference = 'REFDATE(C,1250612)';
     assert.equal((await evaluate(futureReference)).values?.[0]?.value, null);
 
+    await page.getByRole('button',{name:'查看详情'}).click()
     await page.getByRole('link', { name: '试算此版本' }).click();
     const date = page.getByPlaceholder('选择日期');
     await date.fill(signalDate);

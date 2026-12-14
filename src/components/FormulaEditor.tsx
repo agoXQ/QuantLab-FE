@@ -31,6 +31,7 @@ interface Props {
   height?: string;
   /** Disable live validation (e.g. while the formula is intentionally partial). */
   validate?: boolean;
+  onDiagnostic?: (text: string, problem: string) => void;
 }
 
 function diagnosticRange(text: string, message: string) {
@@ -50,8 +51,13 @@ export default function FormulaEditor({
   placeholder,
   height = '120px',
   validate = true,
+  onDiagnostic,
 }: Props) {
   const editorRef = useRef<ReactCodeMirrorRef>(null);
+  const report = useRef(onDiagnostic);
+  useLayoutEffect(() => {
+    report.current = onDiagnostic;
+  }, [onDiagnostic]);
   const onChangeRef = useRef(onChange);
   useLayoutEffect(() => {
     onChangeRef.current = onChange;
@@ -61,10 +67,23 @@ export default function FormulaEditor({
   const catalogue = useFormulaCatalogue(profile);
   const functions = catalogue.isSuccess ? catalogue.data : noFunctions;
   const [notice, setNotice] = useState<{
-    profile: FormulaProfile; value: string; message: string; severity: Diagnostic['severity'];
+    profile: FormulaProfile;
+    value: string;
+    message: string;
+    severity: Diagnostic['severity'];
   }>();
   const extensions = useMemo(
-    () => [...dslExtensions, ...buildCompletionExtension(functions), EditorView.lineWrapping, ...(validate ? [diagnosticsGutter] : [])],
+    () => [
+      ...dslExtensions,
+      ...buildCompletionExtension(functions),
+      EditorView.lineWrapping,
+      EditorView.domEventHandlers({
+        blur: (_, view) => {
+          closeCompletion(view);
+        },
+      }),
+      ...(validate ? [diagnosticsGutter] : []),
+    ],
     [functions, validate],
   );
 
@@ -93,7 +112,9 @@ export default function FormulaEditor({
       } catch {
         issue = { message: '公式校验暂不可用', severity: 'warning' };
       }
-      if (controller.signal.aborted || view.state.doc.toString() !== value || !issue) return;
+      if (controller.signal.aborted || view.state.doc.toString() !== value) return;
+      report.current?.(value, issue?.message ?? '');
+      if (!issue) return;
       view.dispatch(setDiagnostics(view.state, [{ ...diagnosticRange(value, issue.message), ...issue }]));
       setNotice({ value, profile, ...issue });
     }, 600);
@@ -118,7 +139,11 @@ export default function FormulaEditor({
         style={{ border: '1px solid #21262d', borderRadius: 6, overflow: 'hidden' }}
       />
       {validate && notice?.profile === profile && notice.value === value && (
-        <Typography.Text role="status" type={notice.severity === 'error' ? 'danger' : 'warning'} style={{ fontSize: 12 }}>
+        <Typography.Text
+          role="status"
+          type={notice.severity === 'error' ? 'danger' : 'warning'}
+          style={{ fontSize: 12 }}
+        >
           {notice.message}
         </Typography.Text>
       )}

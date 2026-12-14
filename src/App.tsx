@@ -1,5 +1,14 @@
+import { clearDrafts, draftGuard, transfer } from '@/features/research/editor/draftDb';
 import { lazy, Suspense } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from 'react-router-dom';
+import {
+  createBrowserRouter,
+  RouterProvider,
+  Routes,
+  Route,
+  Navigate,
+  Outlet,
+  useLocation,
+} from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ConfigProvider, App as AntdApp, Spin } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
@@ -95,7 +104,13 @@ function AppRoutes() {
             <Route path="/rankings" element={<Rankings />} />
             <Route path="/community" element={<Community />} />
             <Route path="/community/:id" element={<CommunityDetail />} />
-            <Route element={<Protected><Outlet /></Protected>}>
+            <Route
+              element={
+                <Protected>
+                  <Outlet />
+                </Protected>
+              }
+            >
               <Route path="/workspace" element={<Dashboard />} />
               <Route path="/strategies/new" element={<StrategyEditor />} />
               <Route path="/strategies/:id/edit" element={<StrategyEditor />} />
@@ -120,14 +135,35 @@ function AppRoutes() {
   );
 }
 
+useTokenStore.subscribe((state, previous) => {
+  if (!previous.userId || state.userId === previous.userId) return;
+  queryClient.clear();
+  transfer.clear();
+  draftGuard.dirty = false;
+  if (draftGuard.cleared !== previous.userId)
+    void clearDrafts(previous.userId).catch(() => {
+      /* pending flag checked before next read */
+    });
+  draftGuard.cleared = 0;
+});
+window.addEventListener('storage', (event) => {
+  if (event.key !== null && event.key !== 'quantlab-auth') return;
+  if (!event.newValue && useTokenStore.getState().userId) {
+    useTokenStore.getState().logout();
+    return;
+  }
+  const current = useTokenStore.getState().userId;
+  if (current && current !== JSON.parse(event.newValue || 'null')?.state?.userId) {
+    void useTokenStore.persist.rehydrate();
+  }
+});
+const router = createBrowserRouter([{ path: '*', element: <AppRoutes /> }]);
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <ConfigProvider theme={quantlabTheme} locale={zhCN}>
         <AntdApp>
-          <BrowserRouter>
-            <AppRoutes />
-          </BrowserRouter>
+          <RouterProvider router={router} />
         </AntdApp>
       </ConfigProvider>
     </QueryClientProvider>

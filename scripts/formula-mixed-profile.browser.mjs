@@ -37,7 +37,7 @@ test('mixed backend versions disable compatibility and reject a stale compatible
     await page.getByRole("heading",{name:"新建策略"}).waitFor();
     await page.getByPlaceholder('例如：价量趋势选股').fill('混合版本保存保护');
     supportsProfiles = false;
-    await page.getByRole('button', { name: '保存草稿' }).click();
+    await page.getByRole('button', { name: '保存版本' }).click();
     await page.getByText('当前服务无法确认通达信日线口径，策略未保存').waitFor();
     assert.deepEqual(mutations, []);
   } finally {
