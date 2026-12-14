@@ -20,7 +20,7 @@ async function run(browser, width, height) {
     close: 10 + Math.sin(i),
     high: 11,
     low: 9,
-    volume: 12345,
+    volume: i % 2 ? 12345 : 4321,
     partial: i === 89,
   }));
   const session = {
@@ -122,12 +122,93 @@ async function run(browser, width, height) {
   });
   const text = (t) => page.getByText(t, { exact: true }).first();
   const button = (t) => page.getByRole('button', { name: t }).first();
+  const mobilePane = height === 740 || width === 390;
+  if (mobilePane) {
+    // Inspect the real chart via the Vite fixture only.
+    await page.route('**/TrainingKLineChart.tsx*', async route => {
+      const response = await route.fetch();
+      const body = (await response.text()).replace('chartRef.current = chart;', 'chartRef.current = globalThis.testChart = chart;');
+      await route.fulfill({ response, body });
+    });
+  }
   await page.goto(origin + '/trainings');
   await text('继续上次训练').click();
   await button(/半仓买入/).waitFor();
   await page.locator('canvas').first().waitFor();
   await page.mouse.move(2, 2);
   await page.waitForTimeout(350);
+  if (mobilePane) {
+    const range = () => page.evaluate(() => globalThis.testChart.timeScale().getVisibleLogicalRange());
+    const original = await range();
+    await button('1 张副图').click();
+    await page.waitForTimeout(350);
+    const metrics = await page.locator('.tw-canvas').evaluate(el => ({
+      rows: [...el.querySelectorAll('tr')].map(r => r.clientHeight),
+      header: el.querySelector('.ql-pane').clientHeight,
+    }));
+    console.log(width, metrics);
+    await page.screenshot({path: '/tmp/mobile-pane-' + width + '.png'});
+    assert.ok(metrics.rows.at(-2) - metrics.header >= 80);
+    const verifyScale = async axis => {
+      const { net, top } = await page.evaluate(axis => {
+        const sub = globalThis.testChart.panes()[1];
+        const margins = sub.priceScale(axis).options().scaleMargins;
+        return { net: sub.getHeight() * (1 - margins.top - margins.bottom), top: sub.getHeight() * margins.top };
+      }, axis);
+      assert.ok(net >= 80 && top >= await pane.evaluate(el => el.clientHeight), JSON.stringify({ net, top }));
+    };
+    const canvas = page.locator('.tw-canvas');
+    const pane = canvas.locator('.ql-pane');
+    await verifyScale('right');
+    const count = async n => {
+      await button(n + ' 张副图').click();
+      await page.waitForTimeout(250);
+      assert.equal(await pane.count(), n);
+    };
+    await count(3);
+    await count(4);
+    assert.ok((await canvas.boundingBox()).height >= 165 + 4 * 96);
+    await count(0);
+    assert.equal(await canvas.evaluate(el => el.style.minHeight), '');
+    assert.equal(await canvas.evaluate(el => el.style.getPropertyValue('--single-pane-height')), '');
+    await count(1);
+    await button('VOL说明').click();
+    await page.locator('.ant-modal-confirm button').first().click();
+    await button('展开看板').click();
+    await button('收起看板').click();
+    for (const name of ['MACD', 'KDJ', '融资资金动向', 'VOL']) {
+      await pane.locator('button').first().click();
+      await button('替换 ' + name).click();
+      await page.waitForTimeout(450);
+      assert.ok(await pane.evaluate(el => {
+        const row = el.closest('.tw-canvas').querySelectorAll('tr')[2];
+        const box = el.getBoundingClientRect();
+        return Math.abs(row.getBoundingClientRect().top - box.top) <= 1 &&
+          row.getBoundingClientRect().bottom - box.bottom >= 90;
+      }), name);
+      await verifyScale('right');
+      if (name === '融资资金动向') await verifyScale('balance');
+      assert.deepEqual(await range(), original);
+    }
+    await pane.evaluate(el => el.style.minHeight = '76px');
+    await page.waitForTimeout(300);
+    assert.ok(await pane.evaluate(el =>
+      el.closest('.tw-canvas').querySelectorAll('tr')[2].clientHeight - el.clientHeight >= 90));
+    await verifyScale('right');
+    const positions = await pane.evaluate(async el => {
+      const ys = [];
+      for (let i = 0; i < 10; i++) {
+        await new Promise(globalThis.requestAnimationFrame);
+        ys.push(el.getBoundingClientRect().top);
+      }
+      return ys;
+    });
+    assert.equal(new Set(positions).size, 1);
+    await button('关闭 VOL').click();
+    await count(2);
+    await page.locator('.training-indicator-chart').evaluate(el => el.scrollTop = 0);
+    await page.waitForTimeout(300);
+  }
   const checks = [
     [button(/半仓买入/), button('返回训练看板'), button('自定义委托')],
     [button('成本线'), button('放大'), text('上一根已收盘')],
@@ -257,6 +338,7 @@ async function run(browser, width, height) {
   const browser = await chromium.launch();
   try {
     for (const size of [
+      [360, 740],
       [977, 665],
       [697, 665],
       [390, 844],

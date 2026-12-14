@@ -421,7 +421,7 @@ button.tw-sell {
 
 .tw .training-indicator-chart { overflow-y:auto; }
 .tw .training-indicator-chart > * { flex-shrink:0; }
-.tw .training-indicator-chart .tw-canvas { min-height: 160px; }
+.tw .training-indicator-chart .tw-canvas { min-height: var(--single-pane-height, 160px); }
 .tw .ql-controls { flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
 .tw .ql-controls button { flex-shrink:0; }
 

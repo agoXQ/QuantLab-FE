@@ -354,7 +354,7 @@ export default function TrainingWorkspace({
             {!!previous && <span className={tone(price - previous)}>{signed(100 * (price / previous - 1))}%</span>}
           </div>
           <TrainingIndicatorChart sessionId={session.session_id}
-            workspace
+            workspace narrow={narrow}
             blind={session.blind_mode}
             bars={chartBars}
             trades={session.trades}
