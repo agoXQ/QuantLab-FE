@@ -1,6 +1,5 @@
 import RouteButton from '@/components/RouteButton';
-import FormulaProfileSelect from '@/components/FormulaProfileSelect';
-import { QUANTLAB_PROFILE, formulaProfileLabel, isAvailableSavedFormula, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, formulaProfileLabel, resolveFormulaProfile } from '@/dsl/profile';
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -61,7 +60,7 @@ export default function FormulaWorkshop() {
   const [publishTarget, setPublishTarget] = useState<CommunityPublishTarget | null>(null);
   const [form] = Form.useForm<EditForm>();
   const [expr, setExpr] = useState('');
-  const [profile, setProfile] = useState<FormulaProfile>(QUANTLAB_PROFILE);
+  const profile = TDX_DAILY_PROFILE;
 
   const catalogue = useFormulaCatalogue(profile);
 
@@ -83,7 +82,7 @@ export default function FormulaWorkshop() {
     staleTime: 600_000,
   });
 
-  const formulas = (remoteFormulas.length > 0 ? remoteFormulas : localFormulas).filter(isAvailableSavedFormula);
+  const formulas = remoteFormulas.length > 0 ? remoteFormulas : localFormulas;
   const filtered = filter === 'all' ? formulas : formulas.filter((f) => f.rule_type === filter);
   const publicFiltered = filter === 'all' ? publicFormulas : publicFormulas.filter((f) => f.rule_type === filter);
   const offeredFunctions = new Set(catalogue.data?.map(fn => fn.name.toUpperCase()));
@@ -111,7 +110,7 @@ export default function FormulaWorkshop() {
     setEditing(null);
     setCreating(true);
     setExpr('');
-    setProfile(QUANTLAB_PROFILE);
+
     form.resetFields();
     form.setFieldsValue({ rule_type: 'stock_select' });
   };
@@ -120,7 +119,7 @@ export default function FormulaWorkshop() {
     setEditing(f);
     setCreating(false);
     setExpr(f.expression);
-    setProfile(resolveFormulaProfile(f.formula_profile));
+
     form.setFieldsValue({
       name: f.name,
       rule_type: f.rule_type,
@@ -132,7 +131,7 @@ export default function FormulaWorkshop() {
     setEditing(null);
     setCreating(true);
     setExpr(example.expression);
-    setProfile(QUANTLAB_PROFILE);
+
     form.resetFields();
     form.setFieldsValue({
       name: example.title,
@@ -161,7 +160,7 @@ export default function FormulaWorkshop() {
       name: v.name,
       rule_type: v.rule_type,
       expression: expr,
-      formula_profile: profile,
+      formula_profile: TDX_DAILY_PROFILE as typeof TDX_DAILY_PROFILE,
       description: v.description,
     };
     if (editing) {
@@ -353,7 +352,7 @@ export default function FormulaWorkshop() {
                         setEditing(null);
                         setCreating(true);
                         setExpr(formula.expression);
-                        setProfile(resolveFormulaProfile(formula.formula_profile));
+
                         form.resetFields();
                         form.setFieldsValue({
                           name: `${formula.name} 副本`,
@@ -472,9 +471,7 @@ export default function FormulaWorkshop() {
               </pre>
             </div>
           )}
-          <Form.Item label="公式口径">
-            <FormulaProfileSelect value={profile} onChange={setProfile} />
-          </Form.Item>
+          {editing?.validation_error && <Text type="warning">{editing.validation_error}</Text>}
           <Form.Item label="公式表达式" required>
             <FormulaEditor
               value={expr}

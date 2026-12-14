@@ -67,7 +67,15 @@ export interface StrategyVersion {
   can_execute_strategy?: boolean;
 }
 
+export interface ReplayMigration {
+  source_job_id: number;
+  target_job_id?: number;
+  status: string;
+  reason?: string;
+}
+
 export interface BacktestJob {
+  replay_migration?: ReplayMigration;
   formula_profile?: FormulaProfile | '';
   daily_snapshot_id?: string;
   account_snapshot_id?: string;

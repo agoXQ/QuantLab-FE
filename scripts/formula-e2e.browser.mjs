@@ -16,14 +16,14 @@ const legacy = 'quantlab_v1';
 const tdx = 'tdx_daily_v1';
 const code = '000001';
 const signalDate = '2025-06-05';
-const legacySignalDate = '2025-06-09';
+
 const plainExpression = 'LONGCROSS(C,O,2)';
 const expression = plainExpression + ' AND FINANCE(46)>50';
 
-async function fixture(phase) {
+async function fixture(phase, source = '') {
   await run('go', ['test', './app/formula/tests', '-run', '^TestPostgres_FormulaE2EFixture$', '-count=1'], {
     cwd: backend,
-    env: { ...process.env, FORMULA_E2E_PHASE: phase },
+    env: { ...process.env, FORMULA_E2E_PHASE: phase, FORMULA_E2E_SOURCE: String(source) },
   });
 }
 
@@ -88,15 +88,19 @@ test('real gateway, browser, PostgreSQL and replay agree on the version and snap
       accessToken: token, refreshToken: login.refresh_token, userId: login.user_id, isAuthenticated: true,
     });
 
-    const old = await request('/strategies', { title: '旧口径端到端', category: '选股' });
+    const old = await request('/strategies', { title: '默认口径端到端', category: '选股' });
     const oldVersion = await request(`/strategies/${old.strategy_id}/versions`, { formula_text: plainExpression });
-    assert.equal((await request(`/strategies/versions/${oldVersion.version_id}`)).version.formula_profile, legacy);
-    assert.deepEqual((await evaluate(plainExpression, legacy)).selection ?? [], []);
-    assert.deepEqual((await evaluate(plainExpression, legacy, legacySignalDate)).selection, [code]);
-    assert.deepEqual(selected(await screen(plainExpression, legacy, legacySignalDate)), [code]);
-
+    assert.equal((await request(`/strategies/versions/${oldVersion.version_id}`)).version.formula_profile, tdx);
+    const catalogue = await request('/formulas/functions');
+    assert.equal(catalogue.formula_profile,tdx);
+    assert.equal(catalogue.items.length,159);
+    const denied = await request('/formulas/evaluate', {formula:plainExpression,formula_profile:legacy,universe:[code],as_of_date:signalDate},400);
+    assert.equal(denied.reason,'FORMULA_PROFILE_RETIRED');
+    assert.deepEqual((await evaluate(plainExpression)).selection,[code]);
+    assert.deepEqual(selected(await screen(plainExpression)),[code]);
     await page.goto('/strategies/new');
-    await page.getByRole('radio', { name: '通达信日线兼容', exact: true }).check();
+    await page.getByRole('heading',{name:'新建策略'}).waitFor();
+    assert.equal(await page.getByRole('radio',{name:/通达信日线兼容|QuantLab 原口径/}).count(),0);
     await page.getByPlaceholder('例如：价量趋势选股').fill('兼容口径端到端');
     await page.locator('.cm-content').first().fill(expression);
     await page.getByRole('button', { name: '保存草稿' }).click();
@@ -147,10 +151,11 @@ test('real gateway, browser, PostgreSQL and replay agree on the version and snap
     const originalTrades = await trades(originalId);
     assert.equal(originalTrades[0]?.stock_code, code);
     assert.equal(fillDate(originalTrades[0]), '2025-06-06', 'the signal executes at the next trading open');
-    const legacyId = await createBacktest(old.strategy_id, oldVersion.version_id);
-    assert.equal((await waitJob(legacyId, 'COMPLETED')).formula_profile, legacy);
-    assert.equal(fillDate((await trades(legacyId))[0]), '2025-06-10');
+    const defaultId = await createBacktest(old.strategy_id, oldVersion.version_id);
+    assert.equal((await waitJob(defaultId, 'COMPLETED')).formula_profile, tdx);
+    assert.equal(fillDate((await trades(defaultId))[0]), '2025-06-06');
 
+    await fixture('retain-original',originalId);
     let retryId;
     await fixture('prices-off');
     try {
@@ -184,6 +189,27 @@ test('real gateway, browser, PostgreSQL and replay agree on the version and snap
     assert.equal(replayed.formula_profile, tdx);
     const tradeKey = ({ stock_code, trade_time, price, quantity, commission }) => ({ stock_code, trade_time, price, quantity, commission });
     assert.deepEqual((await trades(retryId)).map(tradeKey), originalTrades.map(tradeKey));
+    const dsn = process.env.FORMULA_E2E_FIXTURE_DSN;
+    const migration = () => run('go',['run','./cmd/formula-profile-migrate','-entity','backtest_job','-source-job',String(originalId),'-apply'],{
+      cwd:backend,env:{...process.env,QUANTLAB_PROFILE_MIGRATION_DSN:dsn,QUANTLAB_REPLAY_MARKET_DSN:dsn},
+    });
+    await migration();
+    const source = await job(originalId);
+    assert.equal(source.formula_profile,legacy);
+    const targetId = source.replay_migration.target_job_id;
+    assert.ok(targetId && targetId !== originalId);
+    await migration();
+    assert.equal((await job(originalId)).replay_migration.target_job_id,targetId);
+    const target = await waitJob(targetId,'COMPLETED');
+    assert.equal(target.formula_profile,tdx);
+    assert.equal(target.daily_snapshot_id,fixed);
+    assert.equal(target.replay_migration.source_job_id,originalId);
+    assert.deepEqual((await trades(targetId)).map(tradeKey), originalTrades.map(tradeKey));
+    assert.deepEqual(await trades(originalId),originalTrades);
+    await page.goto(`/backtests/${originalId}`);
+    await page.getByText('通达信重算已完成',{exact:true}).waitFor();
+    await page.getByRole('button',{name:'查看重算任务'}).click();
+    await page.waitForURL('**/backtests/'+targetId);
     const correctedId = await createBacktest(strategyId, version.id);
     assert.equal((await waitJob(correctedId, 'COMPLETED')).daily_snapshot_id, corrected.daily_snapshot_id);
     assert.deepEqual(await trades(correctedId), []);
@@ -191,7 +217,7 @@ test('real gateway, browser, PostgreSQL and replay agree on the version and snap
     await page.goto(`/backtests/${retryId}`);
     await page.getByText('通达信日线兼容', { exact: true }).waitFor();
     await page.getByText(fixed, { exact: true }).first().waitFor();
-    console.log(`Signals ${signalDate}/${legacySignalDate}; fills 2025-06-06/2025-06-10; fixed snapshot ${fixed}, corrected ${corrected.daily_snapshot_id}`);
+    console.log(`Signals ${signalDate}; fills 2025-06-06; fixed snapshot ${fixed}, corrected ${corrected.daily_snapshot_id}`);
   } catch (error) {
     await page.screenshot({ path: join(tmpdir(), 'quantlab-live-formula-e2e-failure.png'), fullPage: true }).catch(() => {});
     throw error;

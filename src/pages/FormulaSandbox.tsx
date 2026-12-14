@@ -29,8 +29,7 @@ import FormulaEditor from '@/components/FormulaEditor';
 import FormulaDataNotices from '@/components/FormulaDataNotices';
 import { formulaApi, type EvaluateResult } from '@/api/formula';
 import { strategyApi } from '@/api/strategy';
-import FormulaProfileSelect from '@/components/FormulaProfileSelect';
-import { QUANTLAB_PROFILE, isAvailableSavedFormula, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, isAvailableSavedFormula, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { marketApi, type Security } from '@/api/market';
 import { useFormulaStore } from '@/store/formula';
 import { RULE_TYPES } from '@/dsl/ruleTypes';
@@ -59,10 +58,9 @@ export default function FormulaSandbox() {
   const savedFormulas = (remoteFormulas.length > 0 ? remoteFormulas : formulaStore.formulas).filter(isAvailableSavedFormula);
   const window = maWindows.find((days) => String(days) === params.get('window')) ?? 20;
   const [expr, setExpr] = useState(() => params.get('example') === 'ma' ? maExpression(window) : '');
-  const [draftProfile, setDraftProfile] = useState<FormulaProfile>(QUANTLAB_PROFILE);
   const [loadedVersionId, setLoadedVersionId] = useState(0);
   const sourceFormula = sourceVersion.data?.can_view_formula === false ? undefined : sourceVersion.data?.formula_text;
-  const profile = sourceVersionId ? resolveFormulaProfile(sourceVersion.data?.formula_profile) : draftProfile;
+  const profile = TDX_DAILY_PROFILE;
   const sourceReady = !sourceVersionId || (loadedVersionId === sourceVersionId && !!sourceFormula?.trim());
   useEffect(() => {
     if (sourceFormula && loadedVersionId !== sourceVersionId) {
@@ -123,7 +121,7 @@ export default function FormulaSandbox() {
     const f = savedFormulas.find((x) => x.id === formulaId);
     if (f) {
       setExpr(f.expression);
-      setDraftProfile(resolveFormulaProfile(f.formula_profile));
+
       setPresetFormula(formulaId);
     }
   };
@@ -158,10 +156,6 @@ export default function FormulaSandbox() {
         <Col xs={24} md={14}>
           <Card title={<Space><ThunderboltOutlined /> 公式输入</Space>}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
-              <div>
-                <Text strong style={{ display: 'block', marginBottom: 6 }}>公式口径</Text>
-                <FormulaProfileSelect value={profile} onChange={setDraftProfile} disabled={!!sourceVersionId} />
-              </div>
               {sourceVersionId > 0 && (
                 <Text type="secondary">基于策略版本 #{sourceVersionId}</Text>
               )}

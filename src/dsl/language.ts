@@ -168,6 +168,10 @@ export const dslExtensions = [
       backgroundColor: 'rgba(22,199,132,0.15) !important',
     },
     '.cm-cursor': { borderLeftColor: '#16c784' },
+    '.cm-function-help': {
+      whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', padding: '8px 12px',
+      color: '#e6edf3', maxWidth: 'min(380px, 80vw)', lineHeight: '1.6',
+    },
     '.cm-tooltip': {
       backgroundColor: '#1c2330',
       border: '1px solid #2a313c',

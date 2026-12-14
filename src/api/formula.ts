@@ -1,6 +1,6 @@
 import { ApiError, apiClient } from './client';
 import { sortCategorizedItems } from '@/dsl/categories';
-import { QUANTLAB_PROFILE, isAvailableSavedFormula, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import type { RuleType } from '@/dsl/ruleTypes';
 
 export interface FunctionParam {
@@ -137,6 +137,7 @@ export interface ScreenResult extends FormulaDataDiagnostics {
 }
 
 export interface SavedFormula {
+  validation_error?: string;
   formula_profile?: FormulaProfile | '';
   id: string;
   owner_id?: number;
@@ -150,6 +151,7 @@ export interface SavedFormula {
 }
 
 interface SavedFormulaDTO {
+  validation_error?: string;
   formula_profile?: FormulaProfile | '';
   id: number | string;
   owner_id?: number;
@@ -171,6 +173,7 @@ function toMillis(value: string | number): number {
 function normalizeSavedFormula(f: SavedFormulaDTO): SavedFormula {
   return {
     id: String(f.id),
+    validation_error: f.validation_error,
     formula_profile: resolveFormulaProfile(f.formula_profile),
     owner_id: f.owner_id,
     name: f.name,
@@ -223,7 +226,7 @@ export const formulaApi = {
           profileConfirmed: data.formula_profile === profile,
         };
       }),
-  getFunction: (name: string, profile: FormulaProfile = QUANTLAB_PROFILE) =>
+  getFunction: (name: string, profile: FormulaProfile = TDX_DAILY_PROFILE) =>
     apiClient
       .get<{ function: FunctionDefinitionDTO; formula_profile?: FormulaProfile | '' }>(
         `/formulas/functions/${encodeURIComponent(name)}`, { params: { formula_profile: profile } },
@@ -236,18 +239,18 @@ export const formulaApi = {
     apiClient
       .get<{ items?: FormulaExample[]; examples?: FormulaExample[] }>('/formulas/examples')
       .then((r) => r.data.items ?? r.data.examples ?? []),
-  validate: (formula: string, profile: FormulaProfile = QUANTLAB_PROFILE, signal?: AbortSignal) =>
+  validate: (formula: string, profile: FormulaProfile = TDX_DAILY_PROFILE, signal?: AbortSignal) =>
     apiClient
       .post<ValidationResult>('/formulas/validate', { formula, formula_profile: profile }, { signal })
       .then((r) => r.data),
-  compile: (formula: string, profile: FormulaProfile = QUANTLAB_PROFILE) =>
+  compile: (formula: string, profile: FormulaProfile = TDX_DAILY_PROFILE) =>
     apiClient
       .post<{ ast_json: string; plan_json: string; valid: boolean; error_code?: number; error?: string }>(
         '/formulas/compile',
         { formula, formula_profile: profile },
       )
       .then((r) => r.data),
-  explain: (formula: string, profile: FormulaProfile = QUANTLAB_PROFILE) =>
+  explain: (formula: string, profile: FormulaProfile = TDX_DAILY_PROFILE) =>
     apiClient
       .post<FormulaExplainResult>('/formulas/explain', { formula, formula_profile: profile })
       .then((r) => r.data),
@@ -282,7 +285,7 @@ export const formulaApi = {
   listSaved: (params?: { rule_type?: RuleType; scope?: 'mine' | 'public'; limit?: number; offset?: number }) =>
     apiClient
       .get<{ items: SavedFormulaDTO[] }>('/formulas/library', { params })
-      .then((r) => (r.data.items ?? []).map(normalizeSavedFormula).filter(isAvailableSavedFormula)),
+      .then((r) => (r.data.items ?? []).map(normalizeSavedFormula)),
   createSaved: (data: { name: string; rule_type: RuleType; expression: string; description?: string; formula_profile?: FormulaProfile }) =>
     apiClient
       .post<{ formula: SavedFormulaDTO }>('/formulas/library', data)

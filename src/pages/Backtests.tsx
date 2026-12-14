@@ -1,3 +1,5 @@
+import { replayIsActive, replayLabel, replayReason } from '@/utils/replayMigration';
+import { QUANTLAB_PROFILE, resolveFormulaProfile } from '@/dsl/profile';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Card, Empty, Progress, Space, Table, Tag, Typography, Grid } from 'antd';
 import { LineChartOutlined } from '@ant-design/icons';
@@ -32,7 +34,7 @@ export default function Backtests() {
     staleTime: 30_000,
     refetchInterval: (q) => {
       const items = q.state.data?.items ?? [];
-      return items.some((item) => item.status === 'RUNNING' || item.status === 'QUEUED') ? 3000 : false;
+      return items.some((item) => resolveFormulaProfile(item.formula_profile) !== QUANTLAB_PROFILE && (item.status === 'RUNNING' || item.status === 'QUEUED') || replayIsActive(item.replay_migration)) ? 3000 : false;
     },
   });
 
@@ -65,7 +67,10 @@ export default function Backtests() {
       title: '状态',
       dataIndex: 'status',
       width: 100,
-      render: (s: string) => <Tag bordered={false} color={statusColor[s] ?? 'default'}>{statusLabels[s] ?? s}</Tag>,
+      render: (s: string, r) => <Space wrap>
+        <Tag bordered={false} color={statusColor[s] ?? 'default'}>{statusLabels[s] ?? s}</Tag>
+        {r.replay_migration && <Tag bordered={false}>{replayLabel(r.replay_migration)} {replayReason(r.replay_migration)}</Tag>}
+      </Space>,
     },
     {
       title: '进度',
@@ -89,8 +94,9 @@ export default function Backtests() {
       title: '操作',
       width: 150,
       render: (_: unknown, r: BacktestJob) => {
-        const running = r.status === 'RUNNING' || r.status === 'QUEUED';
-        const retryable = r.status === 'FAILED' || r.status === 'CANCELLED';
+        const historic = resolveFormulaProfile(r.formula_profile) === QUANTLAB_PROFILE;
+        const running = !historic && (r.status === 'RUNNING' || r.status === 'QUEUED');
+        const retryable = !historic && (r.status === 'FAILED' || r.status === 'CANCELLED');
         return (
           <Space onClick={(event) => event.stopPropagation()}>
             {running && (
@@ -102,6 +108,9 @@ export default function Backtests() {
               <Button type="primary" size="small" loading={retryMutation.isPending} onClick={() => retryMutation.mutate(r.id)}>
                 重试
               </Button>
+            )}
+            {r.replay_migration?.status === 'succeeded' && r.replay_migration.target_job_id && (
+              <Button size="small" onClick={() => navigate(`/backtests/${r.replay_migration?.target_job_id}`)}>重算结果</Button>
             )}
             <Button size="small" onClick={() => navigate(`/backtests/${r.id}`)}>详情</Button>
           </Space>
@@ -125,6 +134,7 @@ export default function Backtests() {
               <div className="mobile-record-heading">
                 <a className="mobile-record-title" onClick={() => navigate(`/backtests/${r.id}`)}>回测 #{r.id}</a>
                 <Tag color={statusColor[r.status]}>{statusLabels[r.status] ?? r.status}</Tag>
+                {r.replay_migration && <Tag>{replayLabel(r.replay_migration)} {replayReason(r.replay_migration)}</Tag>}
               </div>
               <a onClick={(event) => { event.stopPropagation(); navigate(`/strategies/${r.strategy_id}`); }}>策略 #{r.strategy_id}</a>
               <dl className="mobile-record-details">

@@ -1,6 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query';
 import { formulaApi } from '@/api/formula';
-import { QUANTLAB_PROFILE, type FormulaProfile } from '@/dsl/profile';
+import { type FormulaProfile } from '@/dsl/profile';
 
 function catalogueOptions(profile: FormulaProfile) {
   return queryOptions({
@@ -15,13 +15,5 @@ export function useFormulaCatalogue(profile: FormulaProfile) {
   return useQuery({
     ...catalogueOptions(profile),
     select: (catalogue) => catalogue.functions,
-  });
-}
-
-export function useFormulaProfileAvailability() {
-  return useQuery({
-    ...catalogueOptions(QUANTLAB_PROFILE),
-    select: (catalogue) => catalogue.profileConfirmed,
-    refetchOnWindowFocus: 'always',
   });
 }

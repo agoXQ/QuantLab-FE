@@ -8,7 +8,7 @@ import { dslExtensions } from '@/dsl/language';
 import { buildCompletionExtension } from '@/dsl/completion';
 import { formulaApi, type FunctionDefinition } from '@/api/formula';
 import { useFormulaCatalogue } from '@/hooks/useFormulaCatalogue';
-import { QUANTLAB_PROFILE, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 
 const noFunctions: FunctionDefinition[] = [];
 const diagnosticsGutter = lintGutter();
@@ -45,7 +45,7 @@ function diagnosticRange(text: string, message: string) {
 
 export default function FormulaEditor({
   value,
-  profile = QUANTLAB_PROFILE,
+  profile = TDX_DAILY_PROFILE,
   onChange,
   placeholder,
   height = '120px',

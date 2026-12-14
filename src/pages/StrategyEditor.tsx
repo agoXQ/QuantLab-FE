@@ -33,8 +33,7 @@ import { ApiError } from '@/api/client';
 import FormulaEditor from '@/components/FormulaEditor';
 import DslReferencePanel from '@/components/DslReferencePanel';
 import FormulaExplainPanel from '@/components/FormulaExplainPanel';
-import FormulaProfileSelect from '@/components/FormulaProfileSelect';
-import { QUANTLAB_PROFILE, isAvailableSavedFormula, formulaProfileLabel, resolveFormulaProfile, TDX_DAILY_PROFILE, type FormulaProfile } from '@/dsl/profile';
+import { formulaProfileLabel, isAvailableSavedFormula, TDX_DAILY_PROFILE, type FormulaProfile } from '@/dsl/profile';
 
 const { Title, Text } = Typography;
 
@@ -50,14 +49,13 @@ export default function StrategyEditor() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const qc = useQueryClient();
-  const { message, modal } = App.useApp();
+  const { message } = App.useApp();
   const isEdit = !!id && id !== 'new';
   const sid = isEdit ? Number(id) : 0;
   const [form] = Form.useForm<FormValues>();
   const [rules, setRules] = useState<Record<string, string>>({});
-  const [profile, setProfile] = useState<FormulaProfile>(QUANTLAB_PROFILE);
   const [initializedId, setInitializedId] = useState<number>();
-  const draftProfile = initializedId === sid ? profile : QUANTLAB_PROFILE;
+  const draftProfile = TDX_DAILY_PROFILE;
   const formulaStore = useFormulaStore();
 
   const strategyQuery = useQuery({
@@ -97,17 +95,14 @@ export default function StrategyEditor() {
       const text = latest?.[field as keyof StrategyVersion];
       return [field, typeof text === 'string' ? text : ''];
     })));
-    setProfile(resolveFormulaProfile(latest?.formula_profile));
     setInitializedId(sid);
   }, [sid, initializedId, isEdit, strategy, versions, form]);
 
   const saveMutation = useMutation({
     mutationFn: async ({ values: v, publish }: { values: FormValues; publish: boolean }) => {
-      if (draftProfile === TDX_DAILY_PROFILE) {
-        const catalogue = await formulaApi.getCatalogue(draftProfile).catch(() => undefined);
-        if (!catalogue?.profileConfirmed) {
-          throw new ApiError(503, '当前服务无法确认通达信日线口径，策略未保存', 503);
-        }
+      const catalogue = await formulaApi.getCatalogue(draftProfile).catch(() => undefined);
+      if (!catalogue?.profileConfirmed) {
+        throw new ApiError(503, '当前服务无法确认通达信日线口径，策略未保存', 503);
       }
       const strategyData = { title: v.title, description: v.description, category: v.category, tags: v.tags };
       const targetId = isEdit ? sid : await strategyApi.create(strategyData);
@@ -156,21 +151,7 @@ export default function StrategyEditor() {
   const pickFormula = (field: string, formulaId: string) => {
     const f = savedFormulas.find((x) => x.id === formulaId);
     if (!f) return;
-    const sourceProfile = resolveFormulaProfile(f.formula_profile);
-    if (sourceProfile === draftProfile) {
-      updateRule(field, f.expression);
-      return;
-    }
-    modal.confirm({
-      title: '公式库口径与当前版本不同',
-      content: `「${f.name}」使用${formulaProfileLabel(sourceProfile)}。继续将把新版本的所有规则切换到此口径，请检查其他规则。`,
-      okText: '切换口径并复用',
-      cancelText: '取消复用',
-      onOk: () => {
-        setProfile(sourceProfile);
-        updateRule(field, f.expression);
-      },
-    });
+    updateRule(field, f.expression);
   };
 
   const applyExample = (example: FormulaExample) => {
@@ -230,11 +211,6 @@ export default function StrategyEditor() {
             style={{ marginTop: 16 }}
             extra={<Text type="secondary" style={{ fontSize: 12 }}>从公式库选择或直接编辑</Text>}
           >
-            <div style={{ marginBottom: 16 }}>
-              <Text strong style={{ display: 'block', marginBottom: 6 }}>公式口径</Text>
-              <FormulaProfileSelect value={draftProfile} onChange={setProfile} disabled={submitting} />
-              <div><Text type="secondary">口径适用于本次保存的新版本及其全部规则。</Text></div>
-            </div>
             {RULE_TYPES.map((rt) => (
               <RuleSlot
                 key={rt.type}

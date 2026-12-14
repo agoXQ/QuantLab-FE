@@ -2,7 +2,7 @@ import { App, Button, Card, Space, Tag, Typography } from 'antd';
 import { BulbOutlined } from '@ant-design/icons';
 import { useMutation } from '@tanstack/react-query';
 import { formulaApi } from '@/api/formula';
-import { QUANTLAB_PROFILE, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, type FormulaProfile } from '@/dsl/profile';
 
 const { Text } = Typography;
 
@@ -13,7 +13,7 @@ interface Props {
   compact?: boolean;
 }
 
-export default function FormulaExplainPanel({ formula, profile = QUANTLAB_PROFILE, buttonText = '解释公式', compact = false }: Props) {
+export default function FormulaExplainPanel({ formula, profile = TDX_DAILY_PROFILE, buttonText = '解释公式', compact = false }: Props) {
   const { message } = App.useApp();
   const explainFormula = useMutation({
     mutationFn: (input: { expression: string; profile: FormulaProfile }) => formulaApi.explain(input.expression, input.profile),

@@ -34,10 +34,13 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     const savedLibrary = [];
     const backtests = [];
     let job;
+    let replay;
     let newStrategy;
     let initialVersion;
     const library = [
       { id: 21, name: '库中的兼容公式', rule_type: 'stock_select', expression, formula_profile: tdx, created_at: createdAt, updated_at: createdAt },
+      { id: 24, name: '待修复旧公式', rule_type: 'stock_select', expression: 'REFX(C,1)', formula_profile: tdx,
+        validation_error: '前视函数 REFX 不可用', created_at: createdAt, updated_at: createdAt },
       { id: 22, name: '库中的旧公式', rule_type: 'stock_select', expression: 'C>O', created_at: createdAt, updated_at: createdAt },
     ];
     await page.route('**/api/v1/**', async route => {
@@ -72,6 +75,12 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
           }
           break;
         case '/strategies/versions/12': data = { version: versions[0] }; break;
+        case '/formulas/library/24': {
+          const item = library.find(row => row.id === 24);
+          if (method === 'PUT') Object.assign(item, request.postDataJSON(), {id: 24, validation_error: undefined});
+          data = {formula: item};
+          break;
+        }
         case '/formulas/library':
           if (method === 'POST') {
             const entry = { ...request.postDataJSON(), id: 23, created_at: createdAt, updated_at: createdAt };
@@ -115,7 +124,7 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
           }
           break;
         case '/backtests/55': data = { job, config: { execution_mode: 'trading' } }; break;
-        case '/backtests/56': data = { job: { ...job, id: 56, version_id: 11, formula_profile: '' }, config: {} }; break;
+        case '/backtests/56': data = { job: { ...job, id: 56, version_id: 11, formula_profile: '', replay_migration: {source_job_id:56,...replay} }, config: {} }; break;
       }
       await route.fulfill({ json: { code: 0, data } });
     });
@@ -123,23 +132,14 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     const profile = label => page.getByRole('radio', { name: label, exact: true });
     await page.goto('/strategies/7/edit');
     await page.getByRole('heading', { name: '编辑策略' }).waitFor();
-    assert.equal(await profile(legacyLabel).count(), 1, 'the editor must expose a version profile selector');
-    assert.equal(await profile(legacyLabel).isChecked(), true, 'an old version defaults to QuantLab semantics');
+    assert.equal(await profile(legacyLabel).count()+await profile(tdxLabel).count(), 0);
 
     const editor = page.locator('.cm-content').first();
     assert.equal(await editor.textContent(), 'C>O');
     const picker = page.getByRole('combobox', { name: '从公式库选择选股规则' });
     await picker.click();
     await page.getByText('库中的兼容公式', { exact: false }).last().click();
-    const cancel = page.getByRole('button', { name: '取消复用' });
-    await cancel.click();
-    assert.equal(await profile(legacyLabel).isChecked(), true);
-    assert.equal(await editor.textContent(), 'C>O');
 
-    await picker.click();
-    await page.getByText('库中的兼容公式', { exact: false }).last().click();
-    await page.getByRole('button', { name: '切换口径并复用' }).click();
-    assert.equal(await profile(tdxLabel).isChecked(), true);
     assert.equal(await editor.textContent(), expression);
     await page.getByRole('button', { name: '解释规则' }).first().click();
     await page.getByText('兼容规则解释').waitFor();
@@ -153,16 +153,25 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     await page.waitForURL('**/strategies/7');
     assert.equal(versions[0].formula_profile, tdx);
     assert.equal(original.formula_profile, undefined);
+    const reopenedCatalogue = page.waitForRequest(req => req.url().includes('/formulas/functions'));
     await page.goto('/strategies/7/edit');
-    await profile(tdxLabel).waitFor({ state: 'attached' });
-    assert.equal(await profile(tdxLabel).isChecked(), true);
-    assert.equal(await page.locator('.cm-content').first().textContent(), expression);
+    await page.getByRole('heading',{name:'编辑策略'}).waitFor();
+    assert.equal(new URL((await reopenedCatalogue).url()).searchParams.get('formula_profile'),tdx);
+    const revalidate = page.waitForRequest(req => req.url().endsWith('/formulas/validate') &&
+      req.postDataJSON()?.formula_profile === tdx && req.postDataJSON()?.formula === expression+' AND C>0');
+    await page.waitForFunction(() => document.querySelector('.cm-content')?.textContent === 'LONGCROSS(C,O,2)');
+    await editor.fill(expression+' AND C>0');
+    await revalidate;
+    await editor.fill(expression);
+    assert.equal(await profile(tdxLabel).count(),0);
+    assert.equal(await profile(legacyLabel).count(),0);
+    await page.waitForFunction(() => document.querySelector('.cm-content')?.textContent === 'LONGCROSS(C,O,2)');
 
     await page.goto('/strategies/7');
     await page.getByRole('link', { name: '试算此版本' }).click();
     await page.waitForURL('**/formulas/sandbox?**');
     await page.getByText('基于策略版本 #12').waitFor();
-    assert.equal(await profile(tdxLabel).isChecked(), true);
+
     await page.getByRole('combobox', { name: '搜索股票代码或名称' }).click();
     await page.getByText('600001.SH 样本证券', { exact: true }).last().click();
     await page.getByRole('button', { name: '执行试算' }).click();
@@ -178,30 +187,46 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     await page.getByText(tdxLabel, { exact: true }).waitFor();
     assert.equal(backtests.at(-1).version_id, 12);
     await page.getByText('32', { exact: true }).waitFor();
-    await page.goto('/backtests/56');
+    for (const [status,reason,label] of [['blocked','snapshot_unverifiable','没有原回测的固定行情与交易日快照。'],['failed','execution_failed','重算失败'],['cancelled','cancelled','原回测已取消。'],['succeeded','','通达信重算已完成']]) {
+      replay = {status, reason, target_job_id:status==='succeeded'?55:undefined};
+      await page.goto('/backtests/56');
+      await page.getByText(label,{exact:true}).waitFor();
+    }
+    await page.getByRole('button',{name:'查看重算任务'}).waitFor();
     await page.getByText(legacyLabel, { exact: true }).waitFor();
 
     await page.goto('/formulas/screener?strategy_id=7&version_id=12');
-    await profile(tdxLabel).waitFor({ state: 'attached' });
+
     await page.waitForFunction(() => document.querySelector('.cm-content')?.textContent === 'LONGCROSS(C,O,2)');
     await page.getByRole('button', { name: '开始选股' }).click();
     await page.getByText('样本证券', { exact: true }).waitFor();
     assert.equal(screens.at(-1).formula_profile, versions[0].formula_profile);
 
     await page.goto('/formulas');
+    await page.getByTitle('我的公式', { exact: true }).click();
+    const repairRow = page.getByRole('row').filter({hasText:'待修复旧公式'});
+    await repairRow.locator('.anticon-edit').click();
+    const repair = page.getByRole('dialog', {name:'编辑公式'});
+    await repair.getByText('前视函数 REFX 不可用', {exact:true}).waitFor();
+    assert.equal(await repair.locator('.cm-content').innerText(), 'REFX(C,1)');
+    await repair.locator('.cm-content').fill('REF(C,1)');
+    await repair.getByRole('button', {name:/^保\s*存$/}).click();
+    await repair.waitFor({state:'hidden'});
+    const repaired = library.find(row => row.id === 24);
+    assert.equal(repaired.formula_profile,tdx);
+    assert.equal(repaired.expression,'REF(C,1)');
+    await repairRow.getByText('REF(C,1)',{exact:true}).waitFor();
     await page.getByRole('button', { name: '新建公式' }).click();
     const libraryDialog = page.getByRole('dialog', { name: '新建公式' });
     await libraryDialog.getByPlaceholder('例如：价量趋势选股').fill('兼容口径公式库保存测试');
-    await libraryDialog.getByRole('radio', { name: tdxLabel, exact: true }).check();
+
     await libraryDialog.locator('.cm-content').fill(expression);
     await libraryDialog.getByRole('button', { name: /^保\s*存$/ }).click();
     await page.getByText('兼容口径公式库保存测试', { exact: true }).waitFor();
     assert.equal(savedLibrary[0].formula_profile, tdx);
 
     await page.goto('/strategies/new');
-    await profile(legacyLabel).waitFor({ state: 'attached' });
-    assert.equal(await profile(legacyLabel).isChecked(), true);
-    await profile(tdxLabel).check();
+
     await page.getByPlaceholder('例如：价量趋势选股').fill('新的兼容策略');
     await page.locator('.cm-content').first().fill(expression);
     await page.getByRole('button', { name: '保存草稿' }).click();

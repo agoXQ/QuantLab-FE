@@ -34,10 +34,7 @@ test('DSL reference, completion and diagnostics follow the active backend catalo
     const tdxResponse = new Promise(resolve => { releaseTDX = resolve; });
     let signalTDX;
     const tdxRequested = new Promise(resolve => { signalTDX = resolve; });
-    let signalLegacyValidation;
-    const legacyValidationStarted = new Promise(resolve => { signalLegacyValidation = resolve; });
-    let releaseLegacyValidation;
-    const legacyValidationResponse = new Promise(resolve => { releaseLegacyValidation = resolve; });
+
     await page.route('**/api/v1/**', async route => {
       const url = new URL(route.request().url());
       const profile = url.searchParams.get('formula_profile');
@@ -61,17 +58,13 @@ test('DSL reference, completion and diagnostics follow the active backend catalo
           const input = route.request().postDataJSON();
           validationRequests.push(input);
           data = { valid: true, formula_profile: input.formula_profile };
-          if (input.formula === 'DAILY_PB' && input.formula_profile === legacy) {
+          if (input.formula === 'DAILY_PB' && input.formula_profile === tdx) {
             data = { ...data, valid: false, error: '变量 DAILY_PB 需要配置 DaoShare 日线数据' };
           }
           if (input.formula === 'REFX(C,1)') {
-            if (input.formula_profile === legacy) {
-              signalLegacyValidation();
-              await legacyValidationResponse;
-              data = { ...data, valid: false, error: '旧口径延迟校验' };
-            } else {
+
               data = { ...data, valid: false, error: '前视函数 REFX 不可用' };
-            }
+
           }
           break;
         }
@@ -97,34 +90,21 @@ test('DSL reference, completion and diagnostics follow the active backend catalo
     const search = page.getByRole('textbox', { name: '按函数名搜索' });
     assert.equal(await search.count(), 1, 'reference exposes function-name search for the backend directory');
     const reference = page.getByRole('region', { name: 'DSL 参考' });
-    await reference.getByText('共 13 个函数').waitFor();
-    await reference.getByRole('button', { name: '下一页' }).click();
-    await reference.getByText('第 2 / 2 页').waitFor();
-    await search.fill(' longcross ');
-    await reference.getByText('旧口径交叉说明').waitFor();
-    await reference.getByText('第 1 / 1 页').waitFor();
-    await search.fill('live_legacy');
-    await reference.getByText('后端新增旧口径函数').waitFor();
-    await reference.getByText('字段', { exact: true }).click();
-    await reference.getByRole('textbox', { name: '按字段名搜索' }).fill('daily_pb');
-    await reference.getByText('没有匹配的字段').waitFor();
-    await reference.getByText('函数', { exact: true }).click();
-    await search.fill('longcross');
+    assert.equal(await page.getByRole('radio',{name:'QuantLab 原口径'}).count(),0);
 
     const editor = page.locator('.cm-content').first();
     await editor.fill('DAILY_PB');
     await page.getByText('变量 DAILY_PB 需要配置 DaoShare 日线数据', { exact: true }).waitFor();
     await editor.fill('REFX(C,1)');
-    await legacyValidationStarted;
-    await page.getByRole('radio', { name: '通达信日线兼容' }).check();
+
     await tdxRequested;
     await reference.getByText('正在加载函数目录').waitFor();
     assert.equal(await reference.getByText('旧口径交叉说明').count(), 0);
     await page.getByText('前视函数 REFX 不可用', { exact: true }).waitFor();
-    releaseLegacyValidation();
+
     assert.ok(validationRequests.some(req => req.formula_profile === tdx && req.formula === 'REFX(C,1)'));
     await page.getByText('前视函数 REFX 不可用', { exact: true }).waitFor();
-    assert.equal(await page.getByText('旧口径延迟校验', { exact: true }).count(), 0);
+
     await editor.fill('FIND');
     await editor.press('Control+Space');
     assert.equal(await page.getByRole('option', { name: /FINDSTR/ }).count(), 0);
@@ -133,6 +113,11 @@ test('DSL reference, completion and diagnostics follow the active backend catalo
     await reference.getByText('后端函数目录的口径与当前选择不一致').waitFor();
     assert.equal(await reference.getByText('旧口径交叉说明').count(), 0);
     await reference.getByRole('button', { name: /^重\s*试$/ }).click();
+    await reference.getByText('共 15 个函数').waitFor();
+    await reference.getByRole('button', { name: '下一页' }).click();
+    await reference.getByText('第 2 / 2 页').waitFor();
+    await search.fill(' longcross ');
+    await reference.getByText('第 1 / 1 页').waitFor();
     await reference.getByText('兼容口径交叉说明').waitFor();
     await search.fill('hysyl');
     await reference.getByText('tdx_daily').waitFor();
@@ -142,18 +127,31 @@ test('DSL reference, completion and diagnostics follow the active backend catalo
     await page.getByRole('option', { name: /FINDSTR/ }).waitFor();
     await editor.press('Enter');
     assert.match(await editor.textContent(), /^FINDSTR\(/);
+    await editor.fill('hysyl(C)');
+    await editor.press('Escape');
+    const nameBox = await editor.evaluate(el => {
+      const text = el.querySelector('.cm-line').firstChild;
+      const range = document.createRange();
+      range.selectNodeContents(text);
+      const rect = range.getBoundingClientRect();
+      return {x:rect.left+10,y:rect.top+rect.height/2};
+    });
+    await page.mouse.move(nameBox.x, nameBox.y);
+    const hover = page.locator('.cm-tooltip-hover');
+    await hover.waitFor({timeout:3000});
+    assert.match(await hover.innerText(), /HYSYL\(X\)/);
+    assert.match(await hover.innerText(), /盘后行业市盈率/);
+    assert.match(await hover.innerText(), /tdx_member/);
     await reference.getByText('字段', { exact: true }).click();
     await reference.getByRole('textbox', { name: '按字段名搜索' }).fill('daily_pb');
     await reference.getByText('DAILY_PB', { exact: true }).waitFor();
     await reference.getByText('函数', { exact: true }).click();
 
     await search.fill('longcross');
-    await page.getByRole('radio', { name: 'QuantLab 原口径' }).check();
-    await reference.getByText('旧口径交叉说明').waitFor();
-    assert.deepEqual(catalogueRequests, [legacy, tdx, tdx], 'warm catalogues remain independent');
+    assert.deepEqual(catalogueRequests,[tdx,tdx]);
 
     await page.goto('/formulas/sandbox');
-    await page.getByRole('radio', { name: '通达信日线兼容' }).check();
+
     await page.locator('.cm-content').fill('HYSYL()>0');
     await page.getByRole('combobox', { name: '搜索股票代码或名称' }).click();
     await page.getByText('600001.SH 样本证券', { exact: true }).last().click();

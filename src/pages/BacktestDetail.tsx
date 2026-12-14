@@ -20,7 +20,8 @@ import {
 import { ArrowLeftOutlined, LineChartOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { backtestApi } from '@/api/backtest';
-import { formulaProfileLabel } from '@/dsl/profile';
+import { replayIsActive, replayLabel, replayReason } from '@/utils/replayMigration';
+import { QUANTLAB_PROFILE, resolveFormulaProfile, formulaProfileLabel } from '@/dsl/profile';
 import MobileSection from '@/components/MobileSection';
 import MetricCard from '@/components/MetricCard';
 import MetricValue from '@/components/MetricValue';
@@ -69,7 +70,7 @@ export default function BacktestDetail() {
     enabled: !!jobId,
     refetchInterval: (q) => {
       const st = q.state.data?.job.status;
-      return st === 'RUNNING' || st === 'QUEUED' ? 3000 : false;
+      return resolveFormulaProfile(q.state.data?.job.formula_profile) !== QUANTLAB_PROFILE && (st === 'RUNNING' || st === 'QUEUED') || replayIsActive(q.state.data?.job.replay_migration) ? 3000 : false;
     },
   });
 
@@ -123,6 +124,8 @@ export default function BacktestDetail() {
   const job = jobBundle?.job;
   if (!job) return <Empty description="回测任务不存在" />;
 
+  const replay = job.replay_migration;
+  const historic = resolveFormulaProfile(job.formula_profile) === QUANTLAB_PROFILE;
   const done = job.status === 'COMPLETED';
   const running = job.status === 'RUNNING' || job.status === 'QUEUED';
   const failed = job.status === 'FAILED' || job.status === 'CANCELLED';
@@ -241,12 +244,12 @@ export default function BacktestDetail() {
           返回列表
         </Button>
         <Space>
-          {running && (
+          {running && !historic && (
             <Button danger size="small" loading={cancelMutation.isPending} onClick={() => cancelMutation.mutate()}>
               取消任务
             </Button>
           )}
-          {failed && (
+          {failed && !historic && (
             <Button type="primary" size="small" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>
               重试任务
             </Button>
@@ -256,6 +259,16 @@ export default function BacktestDetail() {
           </Tag>
         </Space>
       </div>
+
+      {replay && (
+        <Alert showIcon type={replay.status === 'blocked' || replay.status === 'failed' ? 'warning' : 'info'}
+          message={replayLabel(replay)}
+          description={replayReason(replay)}
+          action={replay.source_job_id !== job.id
+            ? <Button onClick={() => navigate(`/backtests/${replay.source_job_id}`)}>查看原回测</Button>
+            : replay.target_job_id && <Button onClick={() => navigate(`/backtests/${replay.target_job_id}`)}>查看重算任务</Button>}
+        />
+      )}
 
       <Card>
         <Space align="center" size={12}>
@@ -279,7 +292,7 @@ export default function BacktestDetail() {
           <Descriptions.Item label="创建">{job.created_at ? dayjs.unix(job.created_at).format('YYYY-MM-DD HH:mm') : '—'}</Descriptions.Item>
         </Descriptions>
         </MobileSection>
-        {running && (
+        {running && !historic && (
           <div style={{ marginTop: 16 }}>
             <Progress percent={progress} status="active" strokeColor="#16c784" />
             <Text type="secondary" style={{ fontSize: 12 }}>

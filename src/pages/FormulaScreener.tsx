@@ -23,8 +23,7 @@ import dayjs, { type Dayjs } from 'dayjs';
 import FormulaEditor from '@/components/FormulaEditor';
 import FormulaDataNotices from '@/components/FormulaDataNotices';
 import { formulaApi, type ScreenResult } from '@/api/formula';
-import FormulaProfileSelect from '@/components/FormulaProfileSelect';
-import { QUANTLAB_PROFILE, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { marketApi, type MarketBar } from '@/api/market';
 import { strategyApi } from '@/api/strategy';
 import { researchApi } from '@/api/research';
@@ -81,7 +80,6 @@ function Screener() {
   const importedDate = searchParams.get('date');
   const parsedDate = importedDate && /^\d{4}-\d{2}-\d{2}$/.test(importedDate) ? dayjs(importedDate) : null;
   const [expr, setExpr] = useState('CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
-  const [draftProfile, setDraftProfile] = useState<FormulaProfile>(QUANTLAB_PROFILE);
   const [loadedVersionId, setLoadedVersionId] = useState(0);
   const [asOf, setAsOf] = useState<Dayjs | null>(() => parsedDate?.isValid() && parsedDate.format('YYYY-MM-DD') === importedDate ? parsedDate : dayjs());
   const [mode, setMode] = useState<UniverseMode>(() => importedStockCodes.length || pool ? 'manual' : 'filtered');
@@ -151,7 +149,7 @@ function Screener() {
     staleTime: 60_000,
   });
 
-  const profile = hasStrategySource ? resolveFormulaProfile(sourceVersion?.formula_profile) : draftProfile;
+  const profile = TDX_DAILY_PROFILE;
   const sourceReady = !hasStrategySource || loadedVersionId === sourceVersionId;
   useEffect(() => {
     if (!hasStrategySource || !sourceVersion || loadedVersionId === sourceVersionId) return;
@@ -354,7 +352,6 @@ function Screener() {
                   description={`来源：${sourceStrategy?.title || `策略 #${sourceStrategyId}`} · ${sourceVersion ? `v${sourceVersion.version_no || sourceVersion.id}` : `版本 #${sourceVersionId}`}`}
                 />
               )}
-              <FormulaProfileSelect value={profile} onChange={setDraftProfile} disabled={hasStrategySource} />
               {!hasStrategySource && <Select
                 placeholder="从公式库加载选股公式"
                 style={{ width: '100%', maxWidth: 320 }}
@@ -365,7 +362,7 @@ function Screener() {
                   const formula = savedStockSelectFormulas.find((f) => f.id === id);
                   if (!formula) return;
                   setExpr(formula.expression);
-                  setDraftProfile(resolveFormulaProfile(formula.formula_profile));
+
                 }}
               />}
               <FormulaEditor value={expr} profile={profile} onChange={setExpr} height="160px" placeholder="CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)" />

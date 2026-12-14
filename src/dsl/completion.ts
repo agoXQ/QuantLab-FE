@@ -8,12 +8,25 @@ import {
   prevSnippetField,
   snippetCompletion,
 } from '@codemirror/autocomplete';
-import { keymap } from '@codemirror/view';
+import { syntaxTree } from '@codemirror/language';
+import { hoverTooltip, keymap } from '@codemirror/view';
 import { Prec, type Extension } from '@codemirror/state';
 import { sortCategorizedItems } from '@/dsl/categories';
 import { DSL_KEYWORDS, catalogueVariables } from './language';
 import type { FunctionDefinition } from '@/api/formula';
 import { numberedOptions } from './numberedFunctions';
+
+function signature(fn: FunctionDefinition) {
+  return `${fn.name}(${fn.params.map(p => p.name).join(', ')})`;
+}
+
+function functionInfo(fn: FunctionDefinition) {
+  return [
+    fn.description,
+    ...fn.params.map(p => `${p.name} · ${p.param_type}`),
+    fn.data_dependencies.length ? `数据依赖 · ${fn.data_dependencies.join('、')}` : '',
+  ].filter(Boolean).join('\n');
+}
 
 // Shared completion source: functions (from live API), built-in variables,
 // keywords (AND/OR/NOT/TRUE/FALSE), and local assignments. The
@@ -23,7 +36,6 @@ export function buildCompletionSource(
   functions: FunctionDefinition[],
 ) {
   const fnCompletions = sortCategorizedItems(functions).map((fn) => {
-    const signature = `${fn.name}(${fn.params.map((p) => p.name).join(', ')})`;
     const choices = numberedOptions(fn.name, functions);
     const snippet = choices.length > 0
       ? fn.name + '(${1:' + choices[0].code + '})'
@@ -33,12 +45,8 @@ export function buildCompletionSource(
     return snippetCompletion(snippet, {
       label: fn.name,
       type: 'function' as const,
-      detail: `${fn.return_type} · ${signature}`,
-      info: [
-        fn.description,
-        ...fn.params.map((p) => `${p.name} · ${p.param_type}`),
-        fn.data_dependencies.length ? `数据依赖 · ${fn.data_dependencies.join('、')}` : '',
-      ].filter(Boolean).join('\n'),
+      detail: `${fn.return_type} · ${signature(fn)}`,
+      info: functionInfo(fn),
     });
   });
 
@@ -97,7 +105,23 @@ export function buildCompletionSource(
 }
 
 export function buildCompletionExtension(functions: FunctionDefinition[]): Extension[] {
+  const byName = new Map(functions.map(fn => [fn.name.toUpperCase(), fn]));
   return [
+    hoverTooltip((view, pos, side) => {
+      const node = syntaxTree(view.state).resolveInner(pos, side);
+      if (node.name !== 'typeName') return null;
+      const fn = byName.get(view.state.sliceDoc(node.from, node.to).toUpperCase());
+      if (!fn) return null;
+      return {
+        pos: node.from, end: node.to, above: true,
+        create() {
+          const dom = document.createElement('div');
+          dom.className = 'cm-function-help';
+          dom.textContent = `${signature(fn)} → ${fn.return_type}\n${functionInfo(fn)}`;
+          return { dom };
+        },
+      };
+    }),
     autocompletion({
       override: [buildCompletionSource(functions)],
       activateOnTyping: true,

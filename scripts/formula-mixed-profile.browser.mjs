@@ -28,13 +28,13 @@ test('mixed backend versions disable compatibility and reject a stale compatible
     const editor = new URL('/strategies/new', process.env.QUANTLAB_BROWSER_URL || 'http://127.0.0.1:5173');
     await page.goto(editor.href);
     const compatibility = page.getByRole('radio', { name: '通达信日线兼容' });
-    await page.getByText('当前服务尚未开放通达信日线口径').waitFor();
-    assert.equal(await compatibility.isDisabled(), true);
-    assert.equal(await page.getByRole('radio', { name: 'QuantLab 原口径' }).isEnabled(), true);
+    await page.getByText('后端函数目录的口径与当前选择不一致').waitFor();
+    assert.equal(await compatibility.count(), 0);
+    assert.equal(await page.getByRole('radio', { name: 'QuantLab 原口径' }).count(), 0);
 
     supportsProfiles = true;
     await page.reload();
-    await compatibility.check();
+    await page.getByRole("heading",{name:"新建策略"}).waitFor();
     await page.getByPlaceholder('例如：价量趋势选股').fill('混合版本保存保护');
     supportsProfiles = false;
     await page.getByRole('button', { name: '保存草稿' }).click();

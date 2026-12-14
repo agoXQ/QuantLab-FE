@@ -31,3 +31,12 @@ test('OHLCV examples and outer Boolean combinations remain usable', () => {
     'COUNT(C>O,3)>1 AND V>0', 'MA(C,20) // formerly used ROE and ATR',
   ]) assert.equal(isAvailableFormula(expression), true, expression);
 });
+
+test('formula editors expose the one supported execution profile without a selector', () => {
+  for (const page of ['FormulaWorkshop', 'StrategyEditor', 'FormulaSandbox', 'FormulaScreener']) {
+    const source = readFileSync(new URL(`../src/pages/${page}.tsx`, import.meta.url), 'utf8');
+    assert.match(source, /TDX_DAILY_PROFILE/, page);
+    assert.doesNotMatch(source, /<FormulaProfileSelect\b/, page);
+    assert.doesNotMatch(source, /QUANTLAB_PROFILE/, page);
+  }
+});

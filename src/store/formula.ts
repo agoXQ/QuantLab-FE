@@ -4,6 +4,7 @@ import { persist } from 'zustand/middleware';
 import type { RuleType } from '@/dsl/ruleTypes';
 
 export interface SavedFormula {
+  validation_error?: string;
   formula_profile?: FormulaProfile | '';
   id: string;
   name: string;
