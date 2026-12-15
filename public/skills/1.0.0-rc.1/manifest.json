@@ -1,0 +1,178 @@
+{
+  "changes": "五项研究技能，包含单候选预算检查和区间回撤取证。",
+  "contract": "1.0",
+  "packages": [
+    {
+      "file": "quantlab-backtest-analysis.zip",
+      "name": "quantlab-backtest-analysis",
+      "sha256": "e2f88e830d46b18ab69bfb37af98876669e906698f1391fada7a959dfc569f17",
+      "tools": {
+        "backtest_details": [
+          "backtest:read"
+        ],
+        "backtest_report": [
+          "backtest:read"
+        ],
+        "backtest_status": [
+          "backtest:read"
+        ],
+        "capabilities": []
+      }
+    },
+    {
+      "file": "quantlab-formula-generation.zip",
+      "name": "quantlab-formula-generation",
+      "sha256": "3aa48f6ba3db7f3bdc55c31a97e3009def69ae1f2ad039054bb3000ab61ce021",
+      "tools": {
+        "capabilities": [],
+        "formula_check": [
+          "research:guide"
+        ],
+        "formula_functions": [
+          "research:guide"
+        ],
+        "research_guide": [
+          "research:guide"
+        ]
+      }
+    },
+    {
+      "file": "quantlab-formula-optimization.zip",
+      "name": "quantlab-formula-optimization",
+      "sha256": "309383c229b1167c2f469bd892d71877beb1557c2888392045fccd5f770be3cc",
+      "tools": {
+        "capabilities": [],
+        "formula_check": [
+          "research:guide"
+        ],
+        "formula_functions": [
+          "research:guide"
+        ]
+      }
+    },
+    {
+      "file": "quantlab-strategy-generation.zip",
+      "name": "quantlab-strategy-generation",
+      "sha256": "7809cef27e535b0eed9fa286c2c0818a5510835130f009991a4ac1ce667d77bf",
+      "tools": {
+        "capabilities": [],
+        "formula_check": [
+          "research:guide"
+        ],
+        "operation_get": [],
+        "research_guide": [
+          "research:guide"
+        ],
+        "strategy_get": [
+          "strategy:read"
+        ],
+        "strategy_preview": [
+          "research:guide"
+        ],
+        "strategy_save": [
+          "research:guide",
+          "strategy:write"
+        ]
+      }
+    },
+    {
+      "file": "quantlab-strategy-optimization.zip",
+      "name": "quantlab-strategy-optimization",
+      "sha256": "2b3ffebb5c7d0cd35ebf91bd524dabc6a60c46fe49feed0569338cf71f743f5b",
+      "tools": {
+        "backtest_compare": [
+          "backtest:read"
+        ],
+        "backtest_list": [
+          "backtest:read"
+        ],
+        "backtest_preview": [
+          "strategy:read",
+          "backtest:run"
+        ],
+        "backtest_report": [
+          "backtest:read"
+        ],
+        "backtest_run": [
+          "strategy:read",
+          "backtest:run"
+        ],
+        "backtest_status": [
+          "backtest:read"
+        ],
+        "capabilities": [],
+        "formula_check": [
+          "research:guide"
+        ],
+        "operation_get": [],
+        "research_guide": [
+          "research:guide"
+        ],
+        "strategy_get": [
+          "strategy:read"
+        ],
+        "strategy_preview": [
+          "research:guide"
+        ],
+        "strategy_save": [
+          "research:guide",
+          "strategy:write"
+        ]
+      }
+    },
+    {
+      "file": "quantlab-skills.zip",
+      "name": "all",
+      "sha256": "a89ae89a2ba5dcd95b2a41483352fb99cfa0802e32273f4c79cfd18f0454838a",
+      "tools": {
+        "backtest_compare": [
+          "backtest:read"
+        ],
+        "backtest_details": [
+          "backtest:read"
+        ],
+        "backtest_list": [
+          "backtest:read"
+        ],
+        "backtest_preview": [
+          "strategy:read",
+          "backtest:run"
+        ],
+        "backtest_report": [
+          "backtest:read"
+        ],
+        "backtest_run": [
+          "strategy:read",
+          "backtest:run"
+        ],
+        "backtest_status": [
+          "backtest:read"
+        ],
+        "capabilities": [],
+        "formula_check": [
+          "research:guide"
+        ],
+        "formula_functions": [
+          "research:guide"
+        ],
+        "operation_get": [],
+        "research_guide": [
+          "research:guide"
+        ],
+        "strategy_get": [
+          "strategy:read"
+        ],
+        "strategy_preview": [
+          "research:guide"
+        ],
+        "strategy_save": [
+          "research:guide",
+          "strategy:write"
+        ]
+      }
+    }
+  ],
+  "profile": "tdx_daily_v1",
+  "tested_clients": [],
+  "version": "1.0.0-rc.1"
+}

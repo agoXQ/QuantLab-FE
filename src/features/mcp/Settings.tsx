@@ -33,6 +33,7 @@ function Account({user}:{user:number|null}) {
     <Flex vertical gap={16}>
       <Link to="/settings">返回设置</Link>
       <Typography.Title level={2} style={{margin:0}}>MCP 客户端</Typography.Title>
+      <Link to="/mcp">接入指南与 Skills 下载</Link>
       <Typography.Text type="secondary">查看授权范围与调用记录。撤销后，客户端将无法继续使用这份授权。</Typography.Text>
       <Card title="客户端授权" loading={grants.isLoading}>
         {grants.isError ? <Button onClick={()=>grants.refetch()}>重新加载</Button> :

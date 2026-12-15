@@ -22,6 +22,7 @@ export default function PublicLayout() {
           <Link className="public-brand" to="/welcome"><BrandIcon size={32} />QuantLab</Link>
           <nav aria-label="网站导航">
             <NavLink to="/learn">入门教程</NavLink>
+            <NavLink to="/mcp">MCP 接入</NavLink>
             <NavLink to="/markets">行情中心</NavLink>
             <NavLink to="/strategies">策略广场</NavLink>
             <NavLink to="/rankings">排行榜</NavLink>
