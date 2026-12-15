@@ -11,9 +11,9 @@ try {
  await p.addInitScript(owner=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:owner,isAuthenticated:true},version:0})), Number(process.argv[5] || (path.startsWith('/backtests/')?913:725)))
  await p.route('**/api/v1/**',async route=>{
    const url=new URL(route.request().url())
-   if(!/^\/api\/v1\/(mcp\/intents|strategies\/versions|backtests)\//.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
+   if(!/^\/api\/v1\/(mcp\/(intents|consents|grants|audit)(\/|$)|strategies\/versions\/|backtests\/)/.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
    const req=route.request()
-   const response=await p.request.fetch(gateway+url.pathname,{
+   const response=await p.request.fetch(gateway+url.pathname+url.search,{
      method:req.method(),data:req.postData()??undefined,
      headers:{...req.headers(),origin:'https://ql.example'}
    })
@@ -21,7 +21,22 @@ try {
    await route.fulfill({response})
  })
  await p.goto(path)
- if(path.startsWith('/mcp/confirm/')){
+ if(path.startsWith('/mcp/authorize/')){
+   const approve=process.argv[4]==='approve'
+   await p.getByText(process.argv[6],{exact:true}).waitFor()
+   if(approve){
+     for(const name of ['策略读取','策略写入','回测读取','回测执行']){
+       await p.getByRole('checkbox',{name}).check()
+     }
+     await p.getByRole('spinbutton',{name:'任务上限'}).fill(process.argv[7])
+   }
+   await p.getByRole('button',{name:approve?'同意授权':'拒绝授权'}).click()
+   await p.getByText('Local callback received',{exact:true}).waitFor()
+ }else if(path==='/settings/mcp'){
+   await p.getByRole('button',{name:'撤销 '+process.argv[6]}).click()
+   await p.getByRole('button',{name:'确认撤销'}).click()
+   await p.getByText('已撤销',{exact:true}).waitFor()
+ }else if(path.startsWith('/mcp/confirm/')){
    if(process.argv[4]) await p.getByText('新值 '+process.argv[4],{exact:false}).first().waitFor()
    await p.getByRole('button',{name:'确认保存'}).click()
    await p.getByText(/已受理/).waitFor()
