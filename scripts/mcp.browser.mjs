@@ -15,7 +15,7 @@ test('login return, mobile scopes, keyboard approval and refusal',async t=>{
  const req=r.request()
  let data={}
  if(req.url().includes('/mcp/consents/')){
- data={client_id:'example-client',account_hint:'***71',redirect_uri:'https://client.example/callback',scopes:['research:guide','backtest:run'],expires_at:new Date(Date.now()+600000).toISOString()}
+ data={client_id:'example-client',account_hint:'***71',redirect_uri:'https://client.example/callback',scopes:['research:guide','strategy:write','backtest:run'],expires_at:new Date(Date.now()+600000).toISOString()}
  if(req.method()==='POST'){
  decisions.push(req.postDataJSON())
  data={redirect_uri:'https://client.example/callback?state=ok'}
@@ -36,11 +36,15 @@ test('login return, mobile scopes, keyboard approval and refusal',async t=>{
  const run=p.getByRole('checkbox',{name:'回测执行'})
  assert.ok(!await run.isChecked())
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
- if(approve){await run.focus();await p.keyboard.press('Space');await p.getByRole('spinbutton',{name:'任务上限'}).fill('2')}
+ if(approve){
+ await p.getByRole('checkbox',{name:'策略写入'}).check()
+ assert.equal(await p.getByText(/在客户端对话框/).count(),1)
+ await run.focus();await p.keyboard.press('Space');await p.getByRole('spinbutton',{name:'任务上限'}).fill('2')}
  const button=p.getByRole('button',{name:approve?'同意授权':'拒绝授权'})
  await button.focus();await p.keyboard.press('Enter')
  await p.waitForURL('https://client.example/**')
  assert.equal(decisions.at(-1).approve,approve)
+ assert.equal(decisions.at(-1).confirmation_version,approve?1:0)
  if(approve)assert.equal(decisions.at(-1).tasks,2)
  }
 })
@@ -181,6 +185,7 @@ test('public MCP guide, verified download and version rollback',async t=>{
  await p.goto('/mcp')
  await p.getByRole('heading',{name:'接入 QuantLab MCP'}).waitFor()
  await p.getByText(/backtest_report/).first().waitFor()
+ assert.ok(await p.getByText(/不支持.*网页确认/).count())
  assert.equal(await p.getByRole('link',{name:/下载 .*ZIP/}).count(),6)
  const link=p.getByRole('link',{name:'下载 整包 ZIP'})
  await link.focus()
@@ -213,6 +218,7 @@ test('public MCP guide, verified download and version rollback',async t=>{
  await p.reload()
  await p.getByRole('alert').filter({hasText:/清单不可用/}).waitFor()
  await p.getByText(/backtest_report/).first().waitFor()
+ assert.ok(await p.getByText(/不支持.*网页确认/).count())
 })
 test('skill switch leaves the tools guide usable',async t=>{
  const server=await createServer({define:{'import.meta.env.VITE_SKILLS_RELEASE':'"false"'},server:{host:'127.0.0.1',port:0},logLevel:'error'})

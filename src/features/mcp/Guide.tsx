@@ -83,14 +83,14 @@ export default function Guide() {
       <h2>连接与授权</h2>
       <p>在支持 Streamable HTTP 和 OAuth 的客户端添加远程服务。以下是 Codex 配置示例，连接地址使用当前站点，正式环境需 HTTPS。</p>
       <pre>{'[mcp_servers.quantlab]\nurl = "'+window.location.origin+'/mcp"'}</pre>
-      <p>在浏览器确认账号、客户端和权限。先选资料与校验，按需增加策略读取、私有保存、回测执行和报告读取。执行前设置任务上限，保存时仍需逐次网页确认。不要在配置中填写账号密码或令牌。</p>
+      <p>在浏览器确认账号、客户端和权限。先选资料与校验，按需增加策略读取、私有保存、回测执行和报告读取。执行前设置任务上限，保存时优先在客户端对话框逐次确认，不支持时使用网页确认。旧授权重新连接并授权后可启用对话框。不要在配置中填写账号密码或令牌。</p>
     </section>
     <section id="tools">
       <h2>纯工具教程</h2>
       <ol>
         <li>调用 capabilities 检查账号、契约与工具。无需 Resources，用 research_guide 读取 syntax、strategy 和 execution 主题，按相同版本用 formula_functions 查函数。</li>
         <li>用 formula_check 校验完整表达式。示例输入<pre>{'{"profile":"tdx_daily_v1","purpose":"selection","text":"CLOSE > 5"}'}</pre>确认校验和编译均通过，尚未检验历史收益。</li>
-        <li>核对仓位、买卖、排序、调仓与风控，用 strategy_preview 预览新建私有策略。确认差异后用 strategy_save 提交原 draft、target、digest 和唯一 operation_id，亲自在返回的网页确认。用 operation_get 查成功回执，记录策略与版本 ID。</li>
+        <li>核对仓位、买卖、排序、调仓与风控，用 strategy_preview 预览新建私有策略。确认差异后用 strategy_save 提交原 draft、target、digest 和唯一 operation_id，在客户端表单核对并决定。仅当返回 confirm_url 时打开网页确认。拒绝、取消或超时后不要重新提交。用 operation_get 查成功回执，记录策略与版本 ID。</li>
         <li>用 backtest_preview 检查版本、日期、费用和覆盖范围。确认预算后用 backtest_run 提交 preview_id、digest 和新的 operation_id。断线先按原操作号查单，避免重复计费。</li>
         <li>按 job_id 查 backtest_status，完成且报告就绪后读取 backtest_report。需要追溯时按许可用 backtest_details 分页查询。缺失值保留为未知。</li>
       </ol>

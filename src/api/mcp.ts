@@ -8,6 +8,7 @@ export interface Consent {
   account_hint: string
 }
 export interface Decision {
+  confirmation_version: 0 | 1
   approve: boolean
   scopes: string[]
   minutes: number

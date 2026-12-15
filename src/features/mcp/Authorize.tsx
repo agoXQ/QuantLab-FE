@@ -10,7 +10,7 @@ import { scopes as permissions, date } from './accessLabels'
 const info: Record<string,string> = {
   'research:guide':'查阅公式说明，检查公式能否编译',
   'strategy:read':'查看你的策略、公式和历史版本',
-  'strategy:write':'申请保存策略，每次都需你单独确认',
+  'strategy:write':'申请保存私有策略，每次都需你确认',
   'backtest:read':'查看回测结果和获准访问的交易明细',
   'backtest:run':'提交回测任务，消耗任务额度',
 }
@@ -50,6 +50,7 @@ function ConsentForm({ id }: { id: string }) {
     setPending(true)
     try {
       const destination = await decideConsent(id, {
+        confirmation_version: approve && scopes.includes('strategy:write') ? 1 : 0,
         approve, scopes: approve ? scopes : [], minutes, tasks: approve && run ? tasks : 0,
       },request.redirect_uri)
       window.location.replace(destination)
@@ -75,6 +76,8 @@ function ConsentForm({ id }: { id: string }) {
               <span className="qa-option"><strong>{permissions[s]}</strong><span>{info[s]}</span></span>
             </Checkbox>)}
         </fieldset>
+        {scopes.includes('strategy:write') && <Alert type="info" showIcon title="请核对每一次保存"
+          description="支持的客户端会在客户端对话框中展示改动，并代表你回传保存决定。请只授权你信任的客户端。不支持此功能时，请在 QuantLab 网页确认。"/>}
         <Flex wrap gap={16} className="qa-limits">
           <Flex align="center" gap={10}>授权时长
             <Select aria-label="授权时长" style={{width:116}} value={minutes} onChange={setMinutes}
