@@ -74,7 +74,8 @@ export default function BacktestDetail() {
     },
   });
 
-  const { data: report } = useQuery({
+  const { data: report, isError: reportError, refetch: reloadReport } = useQuery({
+    retry: false,
     queryKey: ['backtest-report', jobId],
     queryFn: () => backtestApi.getReport(jobId),
     enabled: !!jobId && jobBundle?.job.status === 'COMPLETED',
@@ -264,7 +265,7 @@ export default function BacktestDetail() {
       {job.status === 'CREATED' && <Alert type="info" showIcon message="已保存，等待派发" />}
       {fromMcp && <Alert type="info" showIcon
         message="通过 MCP 受理的回测已计入任务额度，失败或取消不会再次扣减。"
-        description={done && !report ? '报告尚未就绪，请稍后刷新。' : '关闭客户端不会中断任务，可随时从网站查看。'} />}
+        description={done && !report && !reportError ? '报告尚未就绪，请稍后刷新。' : '关闭客户端不会中断任务，可随时从网站查看。'} />}
       {replay && (
         <Alert showIcon type={replay.status === 'blocked' || replay.status === 'failed' ? 'warning' : 'info'}
           message={replayLabel(replay)}
@@ -307,7 +308,10 @@ export default function BacktestDetail() {
         )}
       </Card>
 
-      {done && report ? (
+      {done && reportError && <Alert type="warning" showIcon message="报告数据不可用"
+        description="请核对任务编号和报告状态。缺失指标无法用于比较。"
+        action={<Button onClick={() => reloadReport()}>重新查询</Button>} />}
+      {done && report && !reportError ? (
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Row gutter={[12, 12]}>
             <Col xs={12} md={6}><MetricCard title="累计收益" value={report.total_return * 100} precision={2} suffix="%" valueColor={report.total_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
@@ -316,8 +320,6 @@ export default function BacktestDetail() {
             <Col xs={12} md={6}><MetricCard title="最大回撤" value={report.max_drawdown * 100} precision={2} suffix="%" valueColor="#ea3943" /></Col>
             <Col xs={12} md={6}><MetricCard title="胜率" value={report.win_rate * 100} precision={1} suffix="%" /></Col>
             <Col xs={12} md={6}><MetricCard title="波动率" value={report.volatility * 100} precision={2} suffix="%" /></Col>
-            <Col xs={12} md={6}><MetricCard title="Alpha" value={report.alpha} precision={2} valueColor={report.alpha >= 0 ? '#16c784' : '#ea3943'} /></Col>
-            <Col xs={12} md={6}><MetricCard title="Beta" value={report.beta} precision={2} /></Col>
           </Row>
           <Card title={<Text strong>净值曲线</Text>}>
             {report.equity_curve?.length ? (
@@ -336,7 +338,7 @@ export default function BacktestDetail() {
                 showIcon
                 message="回测失败"
                 description={job.error_message || '未知错误'}
-                action={<Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
+                action={!fromMcp && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
                 style={{ margin: '16px 0' }}
               />
             ) : job.status === 'CANCELLED' ? (
@@ -345,7 +347,7 @@ export default function BacktestDetail() {
                 showIcon
                 message="回测已取消"
                 description={job.error_message || (fromMcp ? '如需再次运行，请重新预检。' : '可以点击重试重新排队执行')}
-                action={<Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
+                action={!fromMcp && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
                 style={{ margin: '16px 0' }}
               />
             ) : (

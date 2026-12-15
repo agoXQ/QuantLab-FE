@@ -1,21 +1,13 @@
 import { apiClient } from './client';
 import type { BacktestJob, BacktestConfig, PerformanceReport, BacktestOrder, Trade, Position, BacktestExplanation, Page } from '@/types';
 
-const emptyReport = (jobId: number): PerformanceReport => ({
-  job_id: jobId,
-  annual_return: 0,
-  total_return: 0,
-  sharpe_ratio: 0,
-  max_drawdown: 0,
-  win_rate: 0,
-  volatility: 0,
-  beta: 0,
-  alpha: 0,
-  equity_curve: [],
-});
-
-function normalizeReport(jobId: number, report?: Partial<PerformanceReport> | null): PerformanceReport {
-  return { ...emptyReport(jobId), ...(report ?? {}) };
+function requireReport(jobId: number, data: { report?: PerformanceReport | null; has_report?: boolean }) {
+  const r = data.report;
+  if (data.has_report === false || !r || r.job_id !== jobId ||
+      ![r.total_return, r.annual_return, r.max_drawdown, r.volatility, r.win_rate, r.sharpe_ratio].every(Number.isFinite)) {
+    throw new Error('报告数据不可用');
+  }
+  return { ...r, max_drawdown: Math.abs(r.max_drawdown) };
 }
 
 export const backtestApi = {
@@ -37,7 +29,7 @@ export const backtestApi = {
   cancel: (id: number) => apiClient.delete(`/backtests/${id}`).then((r) => r.data),
   retry: (id: number) => apiClient.post<{ job: BacktestJob }>(`/backtests/${id}/retry`).then((r) => r.data.job),
   getReport: (id: number) =>
-    apiClient.get<{ report: Partial<PerformanceReport> | null }>(`/backtests/${id}/report`).then((r) => normalizeReport(id, r.data.report)),
+    apiClient.get<{ report: PerformanceReport | null; has_report?: boolean }>(`/backtests/${id}/report`).then((r) => requireReport(id, r.data)),
   getOrders: (id: number, params?: { limit?: number; cursor?: string }) =>
     apiClient.get<Page<BacktestOrder>>(`/backtests/${id}/orders`, { params }).then((r) => r.data),
   getTrades: (id: number, params?: { limit?: number; cursor?: string }) =>

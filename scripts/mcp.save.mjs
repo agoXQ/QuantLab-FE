@@ -26,7 +26,11 @@ try {
    await p.getByText(/已受理/).waitFor()
  }else if(path.startsWith('/backtests/')){
    await p.getByText(/已计入.*任务额度/).first().waitFor()
-   await p.getByText('CANCELLED',{exact:true}).first().waitFor()
+   if(process.argv[4]==='report'){
+     await p.getByText('年化收益',{exact:true}).first().waitFor()
+     await p.getByText('最大回撤',{exact:true}).first().waitFor()
+     await p.getByText(/交易记录/).first().waitFor()
+   }else await p.getByText('CANCELLED',{exact:true}).first().waitFor()
  }else{
    await p.getByText(/CLOSE > 5/).first().waitFor()
  }
