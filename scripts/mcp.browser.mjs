@@ -130,3 +130,20 @@ test('save needs an explicit decision and immutable version review preserves dra
  assert.equal(await p.locator('textarea').count(),0)
  assert.equal(await p.evaluate(async()=>{const {listDrafts}=await import('/src/features/research/editor/draftDb.ts');return (await listDrafts(71))[0].fields.title}),'unsaved')
 })
+test('MCP task link distinguishes dispatch from completion',async t=>{
+ const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error'})
+ await server.listen()
+ t.after(()=>server.close())
+ const browser=await chromium.launch()
+ t.after(()=>browser.close())
+ const p=await browser.newPage({baseURL:server.resolvedUrls.local[0]})
+ p.setDefaultTimeout(5000)
+ await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:71,isAuthenticated:true},version:0})))
+ let status='CREATED'
+ await p.route('**/api/v1/**',r=>r.fulfill({json:{code:0,data:{job:{mcp_charged:true,id:21,version_id:15,strategy_id:8,status,formula_profile:'tdx_daily_v1'},config:{}}}}))
+ await p.goto('/backtests/21?source=mcp')
+ await p.getByText(/已保存，等待派发/).first().waitFor()
+ status='FAILED'
+ await p.getByText('FAILED',{exact:true}).first().waitFor()
+ await p.getByText(/已计入.*任务额度/).first().waitFor()
+})

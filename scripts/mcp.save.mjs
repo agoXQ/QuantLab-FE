@@ -8,10 +8,10 @@ const browser=await chromium.launch()
 try {
  const p=await browser.newPage({baseURL:server.resolvedUrls.local[0]})
  p.setDefaultTimeout(10000)
- await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:725,isAuthenticated:true},version:0})))
+ await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:globalThis.location.pathname.startsWith('/backtests/')?913:725,isAuthenticated:true},version:0})))
  await p.route('**/api/v1/**',async route=>{
    const url=new URL(route.request().url())
-   if(!/^\/api\/v1\/(mcp\/intents|strategies\/versions)\//.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
+   if(!/^\/api\/v1\/(mcp\/intents|strategies\/versions|backtests)\//.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
    const req=route.request()
    const response=await p.request.fetch(gateway+url.pathname,{
      method:req.method(),data:req.postData()??undefined,
@@ -24,6 +24,9 @@ try {
  if(path.startsWith('/mcp/confirm/')){
    await p.getByRole('button',{name:'确认保存'}).click()
    await p.getByText(/已受理/).waitFor()
+ }else if(path.startsWith('/backtests/')){
+   await p.getByText(/已计入.*任务额度/).first().waitFor()
+   await p.getByText('CANCELLED',{exact:true}).first().waitFor()
  }else{
    await p.getByText(/CLOSE > 5/).first().waitFor()
  }

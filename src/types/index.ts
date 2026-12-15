@@ -91,6 +91,7 @@ export interface ReplayMigration {
 }
 
 export interface BacktestJob {
+  mcp_charged?: boolean;
   replay_migration?: ReplayMigration;
   formula_profile?: FormulaProfile | '';
   daily_snapshot_id?: string;

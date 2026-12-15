@@ -70,7 +70,7 @@ export default function BacktestDetail() {
     enabled: !!jobId,
     refetchInterval: (q) => {
       const st = q.state.data?.job.status;
-      return resolveFormulaProfile(q.state.data?.job.formula_profile) !== QUANTLAB_PROFILE && (st === 'RUNNING' || st === 'QUEUED') || replayIsActive(q.state.data?.job.replay_migration) ? 3000 : false;
+      return resolveFormulaProfile(q.state.data?.job.formula_profile) !== QUANTLAB_PROFILE && (st === 'RUNNING' || st === 'QUEUED' || st === 'CREATED') || replayIsActive(q.state.data?.job.replay_migration) ? 3000 : false;
     },
   });
 
@@ -124,6 +124,7 @@ export default function BacktestDetail() {
   const job = jobBundle?.job;
   if (!job) return <Empty description="回测任务不存在" />;
 
+  const fromMcp = job.mcp_charged === true;
   const replay = job.replay_migration;
   const historic = resolveFormulaProfile(job.formula_profile) === QUANTLAB_PROFILE;
   const done = job.status === 'COMPLETED';
@@ -249,7 +250,7 @@ export default function BacktestDetail() {
               取消任务
             </Button>
           )}
-          {failed && !historic && (
+          {failed && !historic && !fromMcp && (
             <Button type="primary" size="small" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>
               重试任务
             </Button>
@@ -260,6 +261,10 @@ export default function BacktestDetail() {
         </Space>
       </div>
 
+      {job.status === 'CREATED' && <Alert type="info" showIcon message="已保存，等待派发" />}
+      {fromMcp && <Alert type="info" showIcon
+        message="通过 MCP 受理的回测已计入任务额度，失败或取消不会再次扣减。"
+        description={done && !report ? '报告尚未就绪，请稍后刷新。' : '关闭客户端不会中断任务，可随时从网站查看。'} />}
       {replay && (
         <Alert showIcon type={replay.status === 'blocked' || replay.status === 'failed' ? 'warning' : 'info'}
           message={replayLabel(replay)}
@@ -339,7 +344,7 @@ export default function BacktestDetail() {
                 type="warning"
                 showIcon
                 message="回测已取消"
-                description={job.error_message || '可以点击重试重新排队执行'}
+                description={job.error_message || (fromMcp ? '如需再次运行，请重新预检。' : '可以点击重试重新排队执行')}
                 action={<Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
                 style={{ margin: '16px 0' }}
               />
