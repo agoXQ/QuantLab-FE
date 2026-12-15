@@ -234,3 +234,47 @@ test('skill switch leaves the tools guide usable',async t=>{
  assert.equal(await p.locator('#downloads').count(),0)
  assert.deepEqual(requests,[])
 })
+
+test('admin finds a quota by email and confirms reset on mobile',async t=>{
+ const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error'})
+ await server.listen()
+ t.after(()=>server.close())
+ const browser=await chromium.launch()
+ t.after(()=>browser.close())
+ const p=await browser.newPage({baseURL:server.resolvedUrls.local[0],viewport:{width:360,height:800}})
+ p.setDefaultTimeout(5000)
+ await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:71,isAuthenticated:true},version:0})))
+ const writes=[]
+ let admin=true
+ await p.route('**/api/v1/**',async r=>{
+ const req=r.request(),url=new URL(req.url())
+ let data={items:[]}
+ if(url.pathname.endsWith('/quota-admin')) data={enabled:admin}
+ if(url.pathname.includes('/quota-admin/')){
+ assert.equal(req.method(),'POST')
+ assert(!url.search)
+ assert.equal(req.postDataJSON().email,'test@example.com')
+ if(url.pathname.endsWith('/update')) writes.push(req.postDataJSON())
+ data={id:'9223372036854775806',limit:writes.length?20:45,used:8,remaining:writes.length?12:37,source:writes.length?'default':'custom',version:'4',hint:'t***@example.com'}
+ }
+ await r.fulfill({json:{code:0,data}})
+ })
+ await p.goto('/settings/mcp')
+ await p.getByLabel('注册邮箱').fill('Test@example.com')
+ await p.getByRole('button',{name:'查询账号'}).click()
+ await p.getByText('t***@example.com',{exact:false}).first().waitFor()
+ await p.getByLabel('调整原因').fill('恢复标准额度')
+ await p.getByRole('button',{name:'恢复默认'}).click()
+ assert.equal(writes.length,0)
+ await p.getByRole('button',{name:'确认调整'}).click()
+ await p.getByText('额度已更新').waitFor()
+ assert.equal(writes.length,1)
+ assert.equal(writes[0].id,'9223372036854775806')
+ assert.equal(writes[0].mode,'reset')
+ assert.equal(writes[0].version,'4')
+ assert(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
+ admin=false
+ await p.reload()
+ await p.getByText('MCP 客户端',{exact:true}).first().waitFor()
+ assert.equal(await p.getByLabel('注册邮箱').count(),0)
+})

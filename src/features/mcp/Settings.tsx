@@ -1,3 +1,4 @@
+import { QuotaAdmin } from './QuotaAdmin'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Flex, Input, Modal, Tag } from 'antd'
@@ -44,6 +45,7 @@ function Account({user}:{user:number|null}) {
     <Link to="/mcp">接入指南与 Skills 下载</Link>
   </>}>
     <Flex vertical gap={20}>
+      <QuotaAdmin user={user}/>
       <Card title="客户端授权" loading={grants.isLoading}>
         {grants.isError ? <Button onClick={()=>grants.refetch()}>重新加载</Button> :
           !grants.data?.length ? <span>还没有授权记录</span> :
