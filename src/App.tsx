@@ -43,6 +43,7 @@ const Settings = lazy(() => import('@/pages/Settings'));
 const FormulaWorkshop = lazy(() => import('@/pages/FormulaWorkshop'));
 const FormulaSandbox = lazy(() => import('@/pages/FormulaSandbox'));
 const FormulaScreener = lazy(() => import('@/pages/FormulaScreener'));
+const MCPSettings = lazy(() => import("@/features/mcp/Settings"));
 const Authorize = lazy(() => import("@/features/mcp/Authorize"));
 const Welcome = lazy(() => import('@/pages/Welcome'));
 const Learn = lazy(() => import('@/pages/Learn'));
@@ -83,6 +84,7 @@ function AppRoutes() {
       <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/settings/mcp" element={<Protected><MCPSettings /></Protected>} />
           <Route path="/mcp/authorize/:id" element={<Protected><Authorize /></Protected>} />
           <Route element={<PublicLayout />}>
             <Route path="/" element={<Home />} />

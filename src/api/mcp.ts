@@ -30,3 +30,27 @@ export async function decideConsent(id: string, body: Decision, registered: stri
   }
   return callback.href
 }
+
+export interface Grant {
+  grant_id:string
+  client_id:string
+  scopes:string[]
+  expires_at:string
+  revoked:boolean
+  task_limit:number
+  last_used_at:string
+}
+export interface AuditEntry {
+  request_id:string
+  client_id:string
+  action:string
+  outcome:string
+  occurred_at:string
+  usage_delta:number
+}
+export const getGrants = async () => (await apiClient.get<{items:Grant[]}>('/mcp/grants')).data.items
+export const revokeGrant = async (id:string) => apiClient.post('/mcp/grants/'+encodeURIComponent(id)+'/revoke', {},
+  {headers:{'X-QuantLab-Control':'1'}})
+export const getAudit = async (filter:string,cursor:string) => (await apiClient.get<{
+  items:AuditEntry[],has_more:boolean,next_cursor:string
+}>('/mcp/audit',{params:{filter,cursor}})).data

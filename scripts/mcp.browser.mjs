@@ -43,3 +43,41 @@ test('login return, mobile scopes, keyboard approval and refusal',async t=>{
  if(approve)assert.equal(decisions.at(-1).tasks,2)
  }
 })
+
+test('settings isolates clients and supports recovery and audit lookup',async t=>{
+ const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error'})
+ await server.listen()
+ t.after(()=>server.close())
+ const browser=await chromium.launch()
+ t.after(()=>browser.close())
+ const p=await browser.newPage({baseURL:server.resolvedUrls.local[0],viewport:{width:360,height:800}})
+ p.setDefaultTimeout(5000)
+ await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:71,isAuthenticated:true},version:0})))
+ let revoked=false,fail=true
+ await p.route('**/api/v1/**',async r=>{
+ const url=new URL(r.request().url())
+ let data={}
+ if(url.pathname.endsWith('/mcp/grants')){
+ if(fail){fail=false;return r.fulfill({status:503})}
+ data={items:['alice','bob'].map(id=>({client_id:id,grant_id:id,revoked:revoked&&id==='alice',task_limit:3,expires_at:'2035-01-01T00:00:00Z',scopes:['research:guide']}))}
+ }
+ if(url.pathname.endsWith('/mcp/grants/alice/revoke')){
+ assert.equal(r.request().method(),'POST')
+ revoked=true;data={revoked:true}
+ }
+ if(url.pathname.endsWith('/mcp/audit')) data={items:url.searchParams.get('filter')==='abc'?[{request_id:'abc',client_id:'bob',action:'formula_check',outcome:'ok',usage_delta:0,occurred_at:'2026-12-15T00:00:00Z'}]:[]}
+ await r.fulfill({json:{code:0,data}})
+ })
+ await p.goto('/settings/mcp')
+ await p.getByRole('button',{name:'重新加载'}).click()
+ await p.getByRole('button',{name:'撤销 alice'}).click()
+ await p.getByText(/已提交的回测/).waitFor()
+ await p.getByRole('button',{name:'确认撤销'}).click()
+ await p.getByText('已撤销').waitFor()
+ assert.equal(revoked,true)
+ assert.ok(await p.getByRole('button',{name:'撤销 bob'}).isEnabled())
+ await p.getByPlaceholder('请求号或工具名').fill('abc')
+ await p.keyboard.press('Enter')
+ await p.getByText('formula_check').waitFor()
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+})

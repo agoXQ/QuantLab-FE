@@ -123,6 +123,7 @@ export default function Settings() {
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
         <Title level={4} style={{ margin: 0 }}>设置</Title>
+        <Link to="/settings/mcp">管理 MCP 客户端</Link>
         <Link to={`/u/${user.id}`}>查看个人主页</Link>
       </Space>
 
