@@ -44,6 +44,14 @@ export interface TradingCalendarDay {
 
 // Market Data Service, mounted under /api/v1/markets by the gateway.
 export const marketApi = {
+  securitiesPage: async (params: { page: number; page_size: number; keyword?: string }, signal: AbortSignal) => {
+    const { data } = await apiClient.get<{ items: Security[]; total: number; page: number; page_size: number }>(
+      '/markets/securities', { params, signal },
+    );
+    if (data.page !== params.page || data.page_size !== params.page_size || !Number.isSafeInteger(data.total) ||
+        data.total < 0 || !Array.isArray(data.items)) throw new Error('股票分页服务不可用');
+    return data;
+  },
   listSecurities: (params?: { limit?: number; cursor?: string; keyword?: string; exchange?: string; market?: string; asset_type?: string }) =>
     apiClient.get<Page<Security>>('/markets/securities', { params }).then((response) => ({
       ...response.data, cursor: (response as typeof response & { meta?: Page<Security>['cursor'] }).meta ?? response.data.cursor,

@@ -1,5 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
+import StockPager from './StockPager';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useQueryClient, useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, Drawer, Empty, Input, Segmented, Skeleton, Space, Typography } from 'antd';
 import { MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
@@ -14,6 +15,8 @@ import {
   stockListOrigin,
   uniqueSecurities,
   stockRowCapacity,
+  resizePage,
+  stockSlice,
 } from '@/utils/stocks';
 import './stockBoard.css';
 
@@ -34,7 +37,7 @@ export default function StockBoard() {
   );
 }
 
-function useStockList({ view: initialView, search: initialSearch }: ReturnType<typeof stockListOrigin>) {
+function useStockFilters({ view: initialView, search: initialSearch }: ReturnType<typeof stockListOrigin>) {
   const watchlist = useWatchlist();
   const [view, setView] = useState<'market' | 'watchlist'>(initialView);
   const [search, setSearch] = useState(initialSearch);
@@ -44,6 +47,23 @@ function useStockList({ view: initialView, search: initialSearch }: ReturnType<t
     return () => clearTimeout(timer);
   }, [search]);
 
+  function changeView(next: typeof view) {
+    setView(next);
+    setSearch('');
+    setKeyword('');
+  }
+  const filtered =
+    view === 'watchlist'
+      ? watchlist.items.filter((item) =>
+          `${item.stock_code} ${item.stock_name}`.toUpperCase().includes(search.trim().toUpperCase()),
+        )
+      : [];
+  return { keyword, view, search, setSearch, changeView, watchlist, filtered };
+}
+
+function useStockList(origin: ReturnType<typeof stockListOrigin>) {
+  const filters = useStockFilters(origin);
+  const { view, keyword, search, watchlist } = filters;
   const securities = useInfiniteQuery({
     queryKey: ['market-securities-board', keyword],
     initialPageParam: undefined as string | undefined,
@@ -54,19 +74,8 @@ function useStockList({ view: initialView, search: initialSearch }: ReturnType<t
     staleTime: 300_000,
   });
   const searching = view === 'market' ? securities.isLoading || search.trim() !== keyword : watchlist.loading;
-  const items =
-    view === 'watchlist'
-      ? watchlist.items.filter((item) =>
-          `${item.stock_code} ${item.stock_name}`.toUpperCase().includes(search.trim().toUpperCase()),
-        )
-      : uniqueSecurities(securities.data?.pages ?? []);
-
-  function changeView(next: typeof view) {
-    setView(next);
-    setSearch('');
-    setKeyword('');
-  }
-  return { view, search, setSearch, changeView, watchlist, securities, searching, items };
+  const items = view === 'watchlist' ? filters.filtered : uniqueSecurities(securities.data?.pages ?? []);
+  return { ...filters, securities, searching, items };
 }
 
 function StockDirectory() {
@@ -138,35 +147,120 @@ function StockDirectory() {
   );
 }
 
+function useSidebar(origin: ReturnType<typeof stockListOrigin>) {
+  const cache = useQueryClient();
+  const list = useStockFilters(origin);
+  const { view, keyword, search, watchlist } = list;
+  const [position, setPosition] = useState({ page: 1, size: 0 });
+  const { page, size } = position;
+  const measure = useCallback((next: number) => {
+    setPosition((prev) =>
+      prev.size === next ? prev : { page: resizePage(prev.page, prev.size, next), size: next },
+    );
+  }, []);
+  const go = (next: number) => setPosition((prev) => ({ ...prev, page: next }));
+  const ready = view === 'market' && size > 0 && keyword === search.trim();
+  const query = useQuery({
+    queryKey: ['stock-sidebar', keyword, page, size],
+    queryFn: ({ signal }) =>
+      marketApi.securitiesPage({ page, page_size: size, keyword: keyword || undefined }, signal),
+    enabled: ready,
+    retry: false,
+    staleTime: 300_000,
+  });
+  // Keep the last successful page visible during navigation and on a failed request.
+  const [previous, setPrevious] = useState<typeof query.data>();
+  const local = stockSlice(list.filtered, page, size || 1);
+  const current =
+    view === 'watchlist'
+      ? local
+      : ready
+        ? (query.data ?? (previous?.page_size === size ? previous : undefined))
+        : undefined;
+  const pages = size && current ? Math.ceil(current.total / size) : 0;
+  useLayoutEffect(() => {
+    if (view === 'watchlist') {
+      if (size && !watchlist.loading && !watchlist.error && page !== local.page) go(local.page);
+    } else if (ready && query.data) {
+      // A changed total makes cached pages for this search inconsistent.
+      if ((previous && previous.total !== query.data.total) || page > pages) {
+        cache.removeQueries({ queryKey: ['stock-sidebar', keyword], type: 'inactive' });
+      }
+      if (pages > 0 && page > pages) go(pages);
+      else setPrevious(query.data);
+    }
+  }, [
+    view,
+    page,
+    size,
+    pages,
+    local.page,
+    ready,
+    query.data,
+    previous,
+    keyword,
+    cache,
+    watchlist.loading,
+    watchlist.error,
+  ]);
+  function reset() {
+    go(1);
+    setPrevious(undefined);
+  }
+  const failed = ready && query.isError;
+  return {
+    ...list,
+    changeView: (next: typeof view) => {
+      reset();
+      list.changeView(next);
+    },
+    setSearch: (value: string) => {
+      reset();
+      list.setSearch(value);
+    },
+    items: current?.items ?? [],
+    securities: query,
+    searching: !size || (view === 'watchlist' ? watchlist.loading : !current && !failed),
+    measure,
+    pager: {
+      page: current?.page ?? 1,
+      pages,
+      go,
+      busy: query.isFetching && ready,
+      retry: failed && current ? () => void query.refetch() : undefined,
+    },
+  };
+}
+
 function StockList({
   list,
   renderRow,
-  fitRows = false,
 }: {
-  fitRows?: boolean;
-  list: ReturnType<typeof useStockList>;
+  list: ReturnType<typeof useStockList> | ReturnType<typeof useSidebar>;
   renderRow: (stock: WatchStock) => React.ReactNode;
 }) {
   const { view, search, changeView, setSearch, watchlist, securities, searching, items } = list;
   const scroll = useRef<HTMLDivElement>(null);
+  const measure = 'measure' in list ? list.measure : undefined;
   useLayoutEffect(() => {
     const area = scroll.current;
-    if (!fitRows || !area) return;
+    if (!measure || !area) return;
+    let timer: number | undefined;
     const fit = () => {
+      window.clearTimeout(timer);
       const height = area.getBoundingClientRect().height;
       if (!height) return;
-      // Grid tracks already reflect the resized scrollport before this callback.
-      const current = area.querySelector('li')?.getBoundingClientRect().height;
-      const first = current ? Math.round(area.scrollTop / current) : 0;
       const count = stockRowCapacity(height);
       area.style.setProperty('--visible-rows', String(count));
-      area.scrollTop = first * (height / count);
+      timer = window.setTimeout(() => measure(count), 80);
     };
-    fit();
     const observer = new ResizeObserver(fit);
     observer.observe(area);
-    return () => observer.disconnect();
-  }, [fitRows, view, search]);
+    return () => {
+      window.clearTimeout(timer);
+      observer.disconnect();
+    };
+  }, [measure]);
   return (
     <>
       <div className="stock-list-controls">
@@ -189,7 +283,7 @@ function StockList({
           allowClear
         />
       </div>
-      <div className="stock-sidebar-scroll" ref={scroll} key={view + ':' + search}>
+      <div className="stock-sidebar-scroll" ref={scroll}>
         {view === 'watchlist' && watchlist.error ? (
           <Alert
             type="error"
@@ -227,14 +321,20 @@ function StockList({
           />
         )}
       </div>
-      {!searching && view === 'market' && securities.hasNextPage && (
-        <Button
-          block
-          loading={securities.isFetchingNextPage}
-          onClick={() => securities.fetchNextPage({ cancelRefetch: false })}
-        >
-          {securities.isFetchNextPageError ? '重试加载更多' : '加载更多'}
-        </Button>
+      {'pager' in list ? (
+        <StockPager key={view + ':' + search + ':' + list.pager.page + ':' + list.pager.pages} {...list.pager} />
+      ) : (
+        !searching &&
+        view === 'market' &&
+        list.securities.hasNextPage && (
+          <Button
+            block
+            loading={list.securities.isFetchingNextPage}
+            onClick={() => list.securities.fetchNextPage({ cancelRefetch: false })}
+          >
+            {list.securities.isFetchNextPageError ? '重试加载更多' : '加载更多'}
+          </Button>
+        )
       )}
     </>
   );
@@ -252,7 +352,7 @@ function returnLabel(source: string) {
 }
 
 function StockDetail({ code, date, source }: { code: string; date?: string; source: string }) {
-  const list = useStockList(stockListOrigin(source));
+  const list = useSidebar(stockListOrigin(source));
   const container = useRef<HTMLElement>(null);
   const panels = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -294,7 +394,6 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
         </div>
       )}
       <StockList
-        fitRows={!compact}
         list={list}
         renderRow={(stock) => {
           const current = stock.stock_code === code;

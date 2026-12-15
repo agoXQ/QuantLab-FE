@@ -15,10 +15,14 @@ const stocks = Array.from({ length: 30 }, (_, i) => ({
   exchange: 'SSE',
 }));
 const date = '2026-12-14';
-async function setup(t, mobile = false, path = '/markets/600000?date=' + date) {
+async function setup(t, mobile = false, path = '/markets/600000?date=' + date, live = false) {
   const p = await browser.newPage({
     baseURL: server.resolvedUrls.local[0],
-    viewport: mobile ? { width: 390, height: 844 } : { width: 1366, height: 768 },
+    viewport: live
+      ? { width: 1366, height: 814 }
+      : mobile
+        ? { width: 390, height: 844 }
+        : { width: 1366, height: 768 },
     hasTouch: mobile,
   });
   t.after(() => p.close());
@@ -32,9 +36,26 @@ async function setup(t, mobile = false, path = '/markets/600000?date=' + date) {
     if (pathname.endsWith('/securities')) {
       const key = q.get('keyword') ?? '';
       state.searches.push(key);
-      const next = q.has('cursor');
+      if (live) {
+        const response = await r.fetch({ url: process.env.SIDEBAR_LIVE + pathname + '?' + q });
+        return r.fulfill({ response });
+      }
+      const page = Number(q.get('page')),
+        size = Number(q.get('page_size'));
+      const next = q.has('cursor') || page > 1;
       if (state.failList || (next && state.failNext)) return fail();
-      const all = stocks.filter((s) => (s.stock_name + s.stock_code).includes(key));
+      const all = stocks
+        .slice(0, state.limit ?? stocks.length)
+        .filter((s) => (s.stock_name + s.stock_code).includes(key));
+      if (page) {
+        if (page === 2 && state.delayPage) await state.delayPage;
+        return send({
+          items: all.slice((page - 1) * size, page * size),
+          page,
+          page_size: size,
+          total: all.length,
+        });
+      }
       return send({
         items: next ? all.slice(14) : all.slice(0, 15),
         cursor: { has_more: !next && all.length > 15, next_cursor: '15' },
@@ -102,7 +123,7 @@ test('1.1 directory pagination, search, guest and account isolation', async (t) 
   await p.getByText('自选 1', { exact: true }).click();
   await p.locator('.stock-links').getByText('浦发银行').waitFor();
   await p.locator('.stock-links a').first().click();
-  await p.locator('.stock-sidebar [aria-current=page]').waitFor();
+  await p.locator('.stock-sidebar a[aria-current=page]').waitFor();
   assert.equal(await p.locator('.stock-sidebar li').count(), 1);
   await p.locator('.stock-board-back').click();
   await p.locator('.stock-links').getByText('浦发银行').waitFor();
@@ -140,39 +161,42 @@ test('1.2 selected row, filters, folding and chart resize', async (t) => {
   await p.waitForFunction((w) => document.querySelector('canvas').clientWidth > w, before);
   await button('展开股票列表').click();
   await p.waitForFunction((w) => document.querySelector('canvas').clientWidth === w, before);
-  await side.getByRole('textbox').fill('测试');
+  await side.getByLabel('搜索股票').fill('测试');
   await side.getByText('测试银行').waitFor();
   await side.getByText('浦发银行').waitFor({ state: 'hidden' });
-  assert.equal(await side.locator('[aria-current]').count(), 0);
+  assert.equal(await side.locator('a[aria-current]').count(), 0);
   assert.ok(await p.locator('h1').getByText('浦发银行').isVisible());
 });
-test('1.3 keep source, date, scroll and cache across switches', async (t) => {
+test('1.3 keep source, date, page and cache across switches', async (t) => {
   const { p, side, row, button, state } = await setup(t, false, '/markets/stocks?q=6000&date=' + date);
   await p.locator('.stock-links a').first().click();
   await p.locator('h1').waitFor();
-  assert.equal(await side.getByRole('textbox').count(), 1, 'directory search missing');
-  assert.equal(await side.getByRole('textbox').inputValue(), '6000');
-  await button('加载更多').click();
-  await row(600029).scrollIntoViewIfNeeded();
-  const offset = () => side.locator('.stock-sidebar-scroll').evaluate((el) => el.scrollTop);
-  const top = await offset();
-  assert.ok(top > 0);
+  assert.equal(await side.getByLabel('搜索股票').count(), 1, 'directory search missing');
+  assert.equal(await side.getByLabel('搜索股票').inputValue(), '6000');
+  await button('下一页').click();
+  await side.locator('button[aria-current=page]').getByText('2', { exact: true }).waitFor();
+  const first = Number(await side.locator('li small').first().innerText()) - 600000;
+  assert.ok(first > 0);
   const n = state.searches.length;
-  for (const i of [28, 29, 29]) {
+  for (const i of [first, first + 1, first + 1]) {
     await row(600000 + i).click();
     await p
       .locator('h1')
       .getByText('证券' + i)
       .waitFor();
-    assert.equal(await offset(), top);
+    assert.equal(await side.locator('button[aria-current=page]').innerText(), '2');
     assert.ok(p.url().endsWith('/markets/' + (600000 + i) + '?date=' + date));
   }
   assert.equal(state.searches.length, n);
-  assert.deepEqual(state.codes, ['600000', '600028', '600029']);
+  assert.deepEqual(state.codes, ['600000', String(600000 + first), String(600001 + first)]);
   await p.goBack();
-  await row(600028).and(side.locator('[aria-current=page]')).waitFor();
+  await row(600000 + first)
+    .and(side.locator('[aria-current=page]'))
+    .waitFor();
   await p.goForward();
-  await row(600029).and(side.locator('[aria-current=page]')).waitFor();
+  await row(600001 + first)
+    .and(side.locator('[aria-current=page]'))
+    .waitFor();
   await p.locator('.stock-board-back').click();
   assert.ok(p.url().endsWith('/markets/stocks?q=6000&date=' + date));
 });
@@ -181,11 +205,14 @@ test('1.4 independent retries and late results', async (t) => {
   await p.locator('canvas').first().waitFor();
   assert.ok(await row(600001).count(), 'second stock unavailable');
   state.failNext = true;
-  await button('加载更多').click();
-  await button('重试加载更多').waitFor();
+  await button('下一页').click();
+  await button('重试翻页').waitFor();
+  assert.ok(await row(600001).isVisible());
   state.failNext = false;
-  await button('重试加载更多').click();
-  await row(600029).waitFor();
+  await button('重试翻页').click();
+  await side.locator('button[aria-current=page]').getByText('2', { exact: true }).waitFor();
+  await button('上一页').click();
+  await row(600001).waitFor();
   state.delayCode = '600001';
   let release;
   state.delay = new Promise((resolve) => {
@@ -217,7 +244,7 @@ test('1.4 independent retries and late results', async (t) => {
   await side.getByText(/自选暂为空/).waitFor();
   await side.getByText('全部股票', { exact: true }).click();
   state.failList = true;
-  await side.getByRole('textbox').fill('不存在');
+  await side.getByLabel('搜索股票').fill('不存在');
   await side.getByText('股票列表加载失败').waitFor();
   state.failList = false;
   await side.getByRole('button', { name: '重试' }).click();
@@ -283,6 +310,11 @@ test('2.1 equal desktop panels and accessible chart panes', async (t) => {
     await p.setViewportSize({ width, height });
     await button(panes + ' 张副图').click();
     await p.waitForFunction((n) => document.querySelectorAll('.ql-pane').length === n, panes);
+    await p.waitForFunction(
+      () =>
+        document.querySelectorAll('.stock-sidebar li').length ===
+        Math.floor(document.querySelector('.stock-sidebar-scroll').getBoundingClientRect().height / 46),
+    );
     const m = await panelMetrics(p);
     assert.ok(m.error <= 1, JSON.stringify(m));
     assert.ok(Math.abs(m.gap - 16) <= 1 && !m.clipped);
@@ -309,15 +341,19 @@ test('2.1 equal desktop panels and accessible chart panes', async (t) => {
     });
   }
 });
-test('2.2 complete rows through resizing and scrolling', async (t) => {
+test('2.2 complete rows through resizing and paging', async (t) => {
   const { p, button, side, state, row } = await setup(t);
   await p.locator('canvas').first().waitFor();
-  await button('加载更多').click();
-  await row(600029).waitFor();
+  await row(600000).waitFor();
   const counts = [];
-  const requests = state.searches.length;
+
   for (const height of [768, 900, 1080, 768]) {
     await p.setViewportSize({ width: 1366, height });
+    await p.waitForFunction(
+      () =>
+        document.querySelectorAll('.stock-sidebar li').length ===
+        Math.floor(document.querySelector('.stock-sidebar-scroll').getBoundingClientRect().height / 46),
+    );
     const m = await panelMetrics(p);
     assert.equal(m.partial, 0, JSON.stringify(m));
     assert.equal(m.count, m.capacity);
@@ -325,21 +361,19 @@ test('2.2 complete rows through resizing and scrolling', async (t) => {
   }
   console.log('full rows', counts);
   assert.ok(counts[0] < counts[1] && counts[1] < counts[2] && counts[0] === counts[3]);
-  const scroll = side.locator('.stock-sidebar-scroll');
-  await scroll.evaluate((el) => {
-    el.scrollTop = 257;
-  });
-  const mid = await panelMetrics(p);
-  assert.ok(mid.first > 0 && mid.partial === 0);
+  await button('下一页').click();
+  const anchor = 600000 + counts[0];
+  await row(anchor).waitFor();
   await p.setViewportSize({ width: 1366, height: 900 });
-  assert.equal((await panelMetrics(p)).first, mid.first);
-  await scroll.evaluate((el) => {
-    el.scrollTop = el.scrollHeight;
-  });
-  const end = await panelMetrics(p);
-  assert.equal(end.last, 29);
-  assert.equal(end.partial, 0);
-  assert.equal(state.searches.length, requests);
+  await side
+    .locator('li')
+    .nth(counts[1] - 1)
+    .waitFor();
+  await row(anchor).waitFor();
+  await side.locator('.stock-pages button').nth(-2).click();
+  await row(600029).waitFor();
+  assert.ok(await button('下一页').isDisabled());
+  assert.equal((await panelMetrics(p)).partial, 0);
   assert.deepEqual(state.codes, ['600000']);
 });
 test('2.3 signed-in short list, errors, folding and compact fallback', async (t) => {
@@ -359,7 +393,7 @@ test('2.3 signed-in short list, errors, folding and compact fallback', async (t)
   await p.locator('h1').getByText('样例银行').waitFor();
   await side.getByText('全部股票', { exact: true }).click();
   state.failList = true;
-  await side.getByRole('textbox').fill('无结果');
+  await side.getByLabel('搜索股票').fill('无结果');
   await side.getByText('股票列表加载失败').waitFor();
   assert.ok((await panelMetrics(p)).error <= 1);
   state.failList = false;
@@ -367,10 +401,134 @@ test('2.3 signed-in short list, errors, folding and compact fallback', async (t)
   await side.getByText('没有找到匹配的股票').waitFor();
   await button('收起股票列表').click();
   await button('展开股票列表').click();
-  assert.equal(await side.getByRole('textbox').inputValue(), '无结果');
+  assert.equal(await side.getByLabel('搜索股票').inputValue(), '无结果');
   await p.setViewportSize({ width: 390, height: 844 });
   await button('股票列表').click();
-  await side.getByRole('textbox').fill('600002');
+  await side.getByLabel('搜索股票').fill('600002');
   await row(600002).click();
   await p.locator('h1').getByText('测试银行').waitFor();
+});
+
+test('numeric pages jump directly, validate input, and ignore stale responses', async (t) => {
+  const { p, side, row, button, state } = await setup(t);
+  await row(600000).waitFor();
+  assert.equal(await button('加载更多').count(), 0);
+  assert.ok(await button('上一页').isDisabled());
+  const jump = side.getByLabel('跳至页码');
+  const before = state.searches.length;
+  for (const raw of ['', '-1', '2.5', '0', '99999']) {
+    await jump.fill(raw);
+    await jump.press('Enter');
+    await side.getByRole('alert').waitFor();
+  }
+  assert.equal(state.searches.length, before);
+  await jump.fill('3');
+  await jump.press('Enter');
+  await side.locator('button[aria-current=page]').getByText('3', { exact: true }).waitFor();
+  assert.equal(state.searches.length, before + 1);
+  assert.deepEqual(state.codes, ['600000']);
+  let release;
+  state.delayPage = new Promise((resolve) => {
+    release = resolve;
+  });
+  const pending = p.waitForRequest((r) => new URL(r.url()).searchParams.get('page') === '2');
+  await button('上一页').click();
+  await pending;
+  assert.ok(await button('上一页').isDisabled());
+  await side.getByLabel('搜索股票').fill('测试');
+  await row(600002).waitFor();
+  release();
+  await p.waitForTimeout(100);
+  assert.equal(await side.locator('li').count(), 1);
+  await row(600002).waitFor();
+});
+
+test('mobile pager stays in the drawer and keeps page after selection', async (t) => {
+  const { p, side, button, row } = await setup(t, true);
+  await button('股票列表').tap();
+  await row(600000).waitFor();
+  assert.equal(await button('下一页').count(), 1);
+  await button('下一页').tap();
+  await side.locator('button[aria-current=page]').getByText('2', { exact: true }).waitFor();
+  const link = side.locator('li a').first();
+  const code = await link.locator('small').innerText();
+  await link.tap();
+  await p.waitForURL('**/markets/' + code + '?date=*');
+  await button('股票列表').tap();
+  await row(code).waitFor();
+  assert.ok(await side.locator('nav').evaluate((el) => el.scrollWidth <= el.clientWidth));
+});
+
+if (process.env.SIDEBAR_LIVE)
+  test('live securities through gateway, market and postgres', async (t) => {
+    const { p, side, row, button, state } = await setup(t, false, undefined, true);
+    await row(600008).waitFor();
+    assert.equal(await side.locator('li').count(), 9);
+    await side.getByText('共 586 页').waitFor();
+    const before = state.searches.length;
+    await side.getByLabel('跳至页码').fill('317');
+    await button('跳转').click();
+    await row(602844).waitFor();
+    assert.deepEqual(
+      await side.locator('li small').allTextContents(),
+      Array.from({ length: 9 }, (_, i) => String(602844 + i)),
+    );
+    assert.equal(state.searches.length, before + 1);
+    assert.deepEqual(state.codes, ['600000']);
+    assert.ok(await side.locator('nav').evaluate((el) => el.scrollWidth <= el.clientWidth));
+    if (process.env.SHOTS)
+      await p.screenshot({ path: process.env.SHOTS + '/page317.png', animations: 'disabled' });
+    assert.ok(await side.locator('button').getByText('318', { exact: true }).isVisible(), 'neighbor page missing');
+    await button('586').click();
+    await row(605265).waitFor();
+    assert.equal(await side.locator('li').count(), 1);
+    assert.ok(await button('下一页').isDisabled());
+    await side.getByLabel('搜索股票').fill('银行');
+    await side.getByText('共 3 页').waitFor();
+    for (const n of [1, 2, 3]) {
+      if (n > 1) await button('下一页').click();
+      await row(600000 + (n - 1) * 9).waitFor();
+      assert.equal(await side.locator('li').count(), n === 3 ? 2 : 9);
+    }
+    await row(600019).click();
+    await p.waitForURL('**/markets/600019?date=*');
+    const old = await p.request.get(process.env.SIDEBAR_LIVE + '/api/v1/markets/securities?limit=15');
+    const { data, meta } = await old.json();
+    assert.equal(data.items.length, 15);
+    assert.ok(meta.has_more && meta.next_cursor);
+  });
+
+test('watchlist pages are local and shrink to the last available page', async (t) => {
+  const { p, side, button, state, row } = await setup(t);
+  await row(600000).waitFor();
+  const requests = state.searches.length;
+  await p.evaluate(
+    async (stocks) => (await import('/src/store/watchlist.ts')).useWatchlistStore.getState().addGuest(stocks),
+    stocks.slice(0, 20),
+  );
+  await side.getByText('自选 20').click();
+  await button('3').click();
+  await row(600019).waitFor();
+  await p.evaluate(async () => {
+    const store = (await import('/src/store/watchlist.ts')).useWatchlistStore.getState();
+    for (let n = 600016; n < 600020; n++) store.removeGuest(String(n));
+  });
+  await row(600015).waitFor();
+  assert.equal(await side.locator('button[aria-current]').innerText(), '2');
+  await side.getByLabel('搜索股票').fill('银行');
+  await row(600001).waitFor();
+  assert.equal(await side.locator('li').count(), 3);
+  assert.equal(state.searches.length, requests);
+});
+
+test('a smaller market refreshes a cached last page', async (t) => {
+  const { side, button, state, row } = await setup(t);
+  await row(600000).waitFor();
+  await button('下一页').click();
+  await row(600008).waitFor();
+  state.limit = 10;
+  await button('下一页').click();
+  await side.getByText('共 2 页').waitFor();
+  assert.equal(await side.locator('li').count(), 2);
+  await row(600009).waitFor();
 });
