@@ -1,15 +1,18 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Checkbox, Flex, InputNumber, Select, Spin, Typography } from 'antd'
+import { Alert, Button, Card, Checkbox, Flex, InputNumber, Select, Spin } from 'antd'
 import { useParams } from 'react-router-dom'
 import { useTokenStore } from '@/store/auth'
 import { decideConsent, getConsent, type Consent } from '@/api/mcp'
 
-const permissions: Record<string, string> = {
-  'research:guide': '资料与校验',
-  'strategy:read': '策略读取',
-  'strategy:write': '策略写入',
-  'backtest:read': '回测读取',
-  'backtest:run': '回测执行',
+import { AccessPage } from './AccessPage'
+import { scopes as permissions, date } from './accessLabels'
+
+const info: Record<string,string> = {
+  'research:guide':'查阅公式说明，检查公式能否编译',
+  'strategy:read':'查看你的策略、公式和历史版本',
+  'strategy:write':'申请保存策略，每次都需你单独确认',
+  'backtest:read':'查看回测结果和获准访问的交易明细',
+  'backtest:run':'提交回测任务，消耗任务额度',
 }
 
 export default function Authorize() {
@@ -54,45 +57,41 @@ function ConsentForm({ id }: { id: string }) {
       setError('无法确认操作结果。请核对账号授权记录，避免重复提交。')
     }
   }
-  return (
-    <main style={{maxWidth:540,margin:'5vh auto',padding:12,overflowWrap:'anywhere'}}>
-      <Card>
-        <Flex vertical gap={16}>
-          <Typography.Text type="secondary">QuantLab · MCP</Typography.Text>
-          <Typography.Title level={2} style={{margin:0}}>连接外部客户端</Typography.Title>
-          {error ? <Alert type="error" showIcon message={error}/> : !request ? <Spin/> : <>
-            <div>登录账号 {request.account_hint} · 客户端标识
-              <div><strong>{request.client_id}</strong></div>
-              <Typography.Text type="secondary">完成后返回 {request.redirect_uri}</Typography.Text>
-            </div>
-            <Alert type="warning" showIcon message="仅授权你信任的客户端"
-              description="客户端可能将公式、策略和交易明细发送给外部模型。撤销授权无法收回已发送的数据。"/>
-            <fieldset style={{border:0,margin:0,padding:0}}>
-              <legend>允许访问</legend>
-              <Flex vertical gap={10}>
-                {request.scopes.filter(s => Object.hasOwn(permissions,s)).map(s =>
-                  <Checkbox key={s} checked={scopes.includes(s)} disabled={pending}
-                    onChange={e => setScopes(e.target.checked ? [...scopes,s] : scopes.filter(x => x!==s))}>
-                    {permissions[s]}
-                  </Checkbox>)}
-              </Flex>
-            </fieldset>
-            {scopes.includes('strategy:write') && <small>每次保存仍须在 QuantLab 单独确认。</small>}
-            {run && <label>任务上限 <InputNumber aria-label="任务上限" min={1} max={2147483647}
-              precision={0} value={tasks} onChange={n=>setTasks(n??0)}/> 次</label>}
-            <Flex align="center" gap={12}>授权时长
-              <Select aria-label="授权时长" style={{width:130}} value={minutes} onChange={setMinutes}
-                options={[{value:60,label:'1 小时'},{value:1440,label:'1 天'},{value:10080,label:'7 天'}]}/>
-            </Flex>
-            <small>本次请求有效至 {new Date(request.expires_at).toLocaleString()}</small>
-            <Flex gap={12} wrap>
-              <Button disabled={pending} onClick={()=>submit(false)}>拒绝授权</Button>
-              <Button type="primary" loading={pending} disabled={!scopes.length || (run && tasks<1)}
-                onClick={()=>submit(true)}>同意授权</Button>
-            </Flex>
-          </>}
+  return <AccessPage compact title="连接外部客户端">
+    <Card>
+      {error ? <Alert type="error" showIcon title={error}/> : !request ? <Spin/> : <>
+        <div className="qa-meta">
+          <span>登录账号</span><strong>{request.account_hint}</strong>
+          <span>客户端标识</span><code>{request.client_id}</code>
+          <span>返回地址</span><code>{request.redirect_uri}</code>
+        </div>
+        <Alert type="warning" showIcon title="仅授权你信任的客户端"
+          description="公式、策略和交易明细可能被发送给外部模型。撤销授权无法收回已发送的数据。"/>
+        <fieldset>
+          <legend>允许访问 <small>已选 {scopes.length} 项</small></legend>
+          {request.scopes.filter(s => Object.hasOwn(permissions,s)).map(s =>
+            <Checkbox key={s} checked={scopes.includes(s)} disabled={pending}
+              onChange={e => setScopes(e.target.checked ? [...scopes,s] : scopes.filter(x => x!==s))}>
+              <span className="qa-option"><strong>{permissions[s]}</strong><span>{info[s]}</span></span>
+            </Checkbox>)}
+        </fieldset>
+        <Flex wrap gap={16} className="qa-limits">
+          <Flex align="center" gap={10}>授权时长
+            <Select aria-label="授权时长" style={{width:116}} value={minutes} onChange={setMinutes}
+              options={[{value:60,label:'1 小时'},{value:1440,label:'1 天'},{value:10080,label:'7 天'}]}/>
+          </Flex>
+          {run && <label>任务上限 <InputNumber aria-label="任务上限" min={1} max={2147483647}
+            precision={0} value={tasks} onChange={n=>setTasks(n??0)}/> 次</label>}
         </Flex>
-      </Card>
-    </main>
-  )
+        <footer>
+          <small>请求有效至 {date(request.expires_at)}</small>
+          <Flex gap={10}>
+            <Button disabled={pending} onClick={()=>submit(false)}>拒绝授权</Button>
+            <Button type="primary" loading={pending} disabled={!scopes.length || (run && tasks<1)}
+              onClick={()=>submit(true)}>同意授权</Button>
+          </Flex>
+        </footer>
+      </>}
+    </Card>
+  </AccessPage>
 }

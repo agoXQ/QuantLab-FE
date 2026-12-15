@@ -1,3 +1,5 @@
+import { AccessPage } from './AccessPage'
+import { date } from './accessLabels'
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, Flex, Spin, Tag } from 'antd'
 import { Link, useParams } from 'react-router-dom'
@@ -19,11 +21,11 @@ const show = (value:unknown) => typeof value === 'string' ? value || '空' : JSO
 export default function Confirm() {
   const {id=''} = useParams()
   const user = useTokenStore(s=>s.userId)
-  return <main style={{maxWidth:760,margin:'24px auto',padding:12,overflowWrap:'anywhere'}}>
-    <Card title="确认私有策略保存">
+  return <AccessPage title="确认私有策略保存">
+    <Card>
       <Form key={id+'/'+user} id={id} />
     </Card>
-  </main>
+  </AccessPage>
 }
 
 function Form({id}:{id:string}) {
@@ -65,22 +67,34 @@ function Form({id}:{id:string}) {
   if(!preview)return <p>缺少预览，无法保存。</p>
   const t=preview.target
   return <>
-    <p>账号 {user} · 客户端 {intent.client_id}</p>
-    <h2>{show(preview.draft.title)}</h2>
-    <Tag color="blue">仅本人可见</Tag>
-    <p>{t.mode==='append'?'追加版本并切换原策略的当前版本':t.mode==='copy'?'创建私有副本，保留原策略当前版本':'创建新的私有策略'}</p>
-    {t.mode!=='new'&&<p>来源策略 {t.source_strategy_id} · 来源版本 {t.source_version_id} · 预期当前版本 {t.expected_current_id}</p>}
-    <h3>七项规则来源</h3>
-    <Flex wrap gap={8}>{Object.entries(labels).map(([key,label])=><Tag key={key}>{label} · {source[preview.sources[key]] ?? '未知'}</Tag>)}</Flex>
-    <h3>变更明细</h3>
-    {!preview.diff.length&&<p>规则内容无变化</p>}
-    {preview.diff.map(d=><section key={d.field}><strong>{fields[d.field] ?? d.field}</strong>
-      <pre style={{whiteSpace:'pre-wrap'}}>原值 {show(d.before)}{'\n'}新值 {show(d.after)}</pre></section>)}
-    <details><summary>完整草稿及摘要</summary><pre style={{whiteSpace:'pre-wrap'}}>{show(preview.draft)}</pre>{intent.digest}</details>
-    <p>有效至 {new Date(intent.expires_at).toLocaleString()}</p>
-    <Flex gap={12} wrap>
-      <Button disabled={busy} onClick={()=>decide(false)}>拒绝保存</Button>
-      <Button type="primary" disabled={busy} onClick={()=>decide(true)}>确认保存</Button>
+    <Flex align="center" wrap gap={12}>
+      <h2>{show(preview.draft.title)}</h2>
+      <Tag color="green">仅本人可见</Tag>
     </Flex>
+    <p className="qa-note">账号 {user} · 客户端 <code>{intent.client_id}</code></p>
+    <div className="qa-impact">
+      <strong>{t.mode==='append'?'追加版本并切换原策略的当前版本':t.mode==='copy'?'创建私有副本，保留原策略当前版本':'创建新的私有策略'}</strong>
+      {t.mode!=='new'&&<div>来源策略 {t.source_strategy_id} · 来源版本 {t.source_version_id} · 预期当前版本 {t.expected_current_id}</div>}
+    </div>
+    <h3>七项规则来源</h3>
+    <div className="qa-rules">{Object.entries(labels).map(([key,label])=>
+      <div key={key}>{label}<small>{source[preview.sources[key]] ?? '未知'}</small></div>)}</div>
+    <h3>变更明细 <small>{preview.diff.length} 项变更</small></h3>
+    {!preview.diff.length&&<p>规则内容无变化</p>}
+    {preview.diff.map(d=><section className="qa-diff" key={d.field}>
+      <strong>{Object.hasOwn(fields,d.field) ? fields[d.field] : d.field}</strong>
+      <div>
+        <pre><span>原值</span> {show(d.before)}</pre>
+        <pre><span>新值</span> {show(d.after)}</pre>
+      </div>
+    </section>)}
+    <details><summary>完整草稿及摘要</summary><pre>{show(preview.draft)}</pre>{intent.digest}</details>
+    <footer>
+      <small>有效至 {date(intent.expires_at)}</small>
+      <Flex gap={10}>
+        <Button disabled={busy} onClick={()=>decide(false)}>拒绝保存</Button>
+        <Button type="primary" disabled={busy} onClick={()=>decide(true)}>确认保存</Button>
+      </Flex>
+    </footer>
   </>
 }

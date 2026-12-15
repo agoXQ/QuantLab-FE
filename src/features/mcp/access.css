@@ -1,0 +1,74 @@
+.ql-access {
+  --line: #2a3846;
+  --muted: #acbdcd;
+  --mint: #68e4b6;
+  min-height: 100vh;
+  background: #0b1119;
+  color: #e6edf5;
+  padding: 24px 16px 64px;
+  box-sizing: border-box;
+  font: 14px/1.6 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+.ql-access .qa-wrap { max-width: 864px; margin: auto; }
+.ql-access .qa-compact { max-width: 680px; }
+.ql-access :is(header,footer,nav,.qa-brand,.qa-event-head) { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+.ql-access header, .ql-access footer { justify-content: space-between; }
+.ql-access header { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
+.ql-access .qa-brand { font-size: 17px; font-weight: 700; gap: 9px; }
+.ql-access .qa-brand span { font-size: 14px; color: var(--muted); font-weight: 500; }
+.ql-access :is(a,summary) { color: var(--mint); cursor: pointer; }
+.ql-access :is(a,summary):hover { text-decoration: underline; }
+.ql-access :focus-visible { outline: 2px solid var(--mint); outline-offset: 3px; }
+.ql-access :is(h1,h2,h3,legend,strong) { color: #f1f6fb; font-weight: 600; }
+.ql-access h1 { font-size: clamp(23px,4vw,28px); margin: 20px 0; }
+.ql-access h2 { margin: 0; font-size: 22px; }
+.ql-access h3, .ql-access legend { margin: 20px 0 10px; font-size: 16px; }
+.ql-access h3 small, .ql-access legend small { margin-left: 8px; font-weight: 400; }
+.ql-access .ant-card { background: #141e29; color: #dce7f1; border: 1px solid var(--line); border-radius: 14px; }
+.ql-access .ant-card-head { border-color: var(--line); }
+.ql-access .ant-card-head-title { color: #f1f6fb; font-size: 17px; }
+.ql-access :is(.qa-note,small,.qa-meta > span,.qa-option > span) { color: var(--muted); font-size: 13px; }
+.ql-access .qa-note { margin: 6px 0 12px; }
+.ql-access code, .ql-access pre { font: 13px/1.65 ui-monospace,monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ql-access .qa-meta { display: grid; grid-template-columns: auto 1fr; gap: 7px 18px; margin-bottom: 16px; }
+.ql-access fieldset { min-width: 0; padding: 0; border: none; margin: 18px 0 0; }
+.ql-access legend { padding: 0; }
+.ql-access fieldset .ant-checkbox-wrapper { display: flex; margin: 0; padding: 11px 4px; border-top: 1px solid var(--line); }
+.ql-access .qa-option { display: grid; grid-template-columns: 100px 1fr; align-items: center; }
+.ql-access .qa-limits { border-top: 1px solid var(--line); padding-top: 16px; }
+.ql-access footer { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 18px; }
+.ql-access .ant-btn-primary:not(:disabled) { background: var(--mint); color: #062f23; font-weight: 600; }
+.ql-access .ant-btn-primary:not(:disabled):hover { background: #96f4d0; color: #062f23; }
+.ql-access footer button { min-height: 38px; }
+.ql-access .qa-impact { background: #12332e; border-left: 3px solid var(--mint); padding: 12px 16px; border-radius: 4px; }
+.ql-access .qa-impact strong { color: var(--mint); }
+.ql-access .qa-rules, .ql-access .qa-stats { display: grid; grid-template-columns: repeat(7,1fr); gap: 8px; }
+.ql-access .qa-rules div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 2px; text-align: center; }
+.ql-access .qa-rules small, .ql-access .qa-stats small { display: block; margin-top: 2px; }
+.ql-access .qa-diff { margin: 12px 0; }
+.ql-access .qa-diff > div { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 6px; }
+.ql-access .qa-diff pre { padding: 12px; border-radius: 6px; margin: 0; background: #0c151f; }
+.ql-access .qa-diff pre:last-child { background: #10312c; }
+.ql-access .qa-diff pre span { color: var(--muted); }
+.ql-access .qa-diff pre:last-child span, .ql-access .qa-charge { color: var(--mint); }
+.ql-access details { font-size: 13px; margin-top: 8px; }
+.ql-access summary { width: fit-content; }
+.ql-access .qa-tags { margin: 12px 0; }
+.ql-access .qa-tags .ant-tag { margin: 0; padding: 2px 9px; color: #cce2f9; background: #203245; border: none; }
+.ql-access .qa-stats { grid-template-columns: 1fr 1fr .75fr; font-variant-numeric: tabular-nums; }
+.ql-access .qa-client + .qa-client, .ql-access .qa-event { border-top: 1px solid var(--line); padding-top: 16px; margin-top: 16px; }
+.ql-access .qa-client strong { font-size: 16px; }
+.ql-access .qa-event-head { gap: 8px; }
+.ql-access .qa-charge { margin-left: auto; font-weight: 600; }
+.ql-access .qa-event .qa-note { margin: 4px 0; }
+.ql-access .qa-event details { margin: 4px 0 0; }
+@media (max-width: 620px) {
+  .ql-access { padding: 16px 10px 36px; }
+  .ql-access .ant-card-body { padding: 16px; }
+  .ql-access .ant-card-head { padding: 0 16px; }
+  .ql-access .qa-option, .ql-access .qa-diff > div, .ql-access .qa-stats { grid-template-columns: 1fr; }
+  .ql-access .qa-rules { grid-template-columns: repeat(4,1fr); gap: 4px; }
+  .ql-access .qa-rules small { font-size: 12px; }
+  .ql-access footer > div { margin-left: auto; }
+}
