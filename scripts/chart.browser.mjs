@@ -141,7 +141,7 @@ try {
         requests++;
         data = {
           version: '123',
-          rows: history.map((b, i) => ({
+          rows: history.map((b) => ({
             trade_date: b.trade_date,
             bar_close: b.close,
             values: {
