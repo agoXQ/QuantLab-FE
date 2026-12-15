@@ -6,7 +6,7 @@ import { getAudit, getGrants, revokeGrant, type Grant } from '@/api/mcp'
 import { useTokenStore } from '@/store/auth'
 
 const date = (iso:string) => new Date(iso).toLocaleString()
-const stateLabel: Record<string,string> = { ok:'成功', pending:'处理中', failed:'失败', invalid_request:'请求无效', RATE_LIMITED:'已限流' }
+const stateLabel: Record<string,string> = { ok:'成功', accepted:'已受理', awaiting_confirmation:'待确认', dispatching:'派发中', reconciling:'对账中', succeeded:'操作成功', charged:'已扣额', rejected:'已拒绝', pending:'处理中', failed:'失败', invalid_request:'请求无效', RATE_LIMITED:'已限流' }
 
 export default function Settings() {
   const user = useTokenStore(s=>s.userId)
@@ -53,7 +53,7 @@ function Account({user}:{user:number|null}) {
       </Card>
       <Card title="调用记录">
         <Flex vertical gap={12}>
-          <Input.Search placeholder="请求号或工具名" allowClear onSearch={s=>{setFilter(s.trim());setPages([''])}}/>
+          <Input.Search placeholder="操作号、请求号或工具名" allowClear onSearch={s=>{setFilter(s.trim());setPages([''])}}/>
           {audit.isError ? <Button onClick={()=>audit.refetch()}>重试查询</Button> :
             audit.isLoading ? '正在加载…' : !audit.data?.items.length ? '没有匹配的记录' :
               audit.data.items.map(r=><section key={r.request_id}>

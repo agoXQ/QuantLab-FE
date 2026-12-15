@@ -32,6 +32,16 @@ try {
    }
    await p.getByRole('button',{name:approve?'同意授权':'拒绝授权'}).click()
    await p.getByText('Local callback received',{exact:true}).waitFor()
+ }else if(path==='/settings/mcp' && process.argv[4]==='audit'){
+   const op=process.argv[6]
+   const input=p.getByPlaceholder('操作号、请求号或工具名')
+   await input.fill(op)
+   const query=p.waitForResponse(r=>new URL(r.url()).searchParams.get('filter')===op && r.ok())
+   await input.press('Enter')
+   await query
+   await p.getByText('已扣额',{exact:true}).waitFor()
+   await p.getByText('操作成功',{exact:true}).waitFor()
+   await p.getByText(/额度变化 1$/).waitFor()
  }else if(path==='/settings/mcp'){
    await p.getByRole('button',{name:'撤销 '+process.argv[6]}).click()
    await p.getByRole('button',{name:'确认撤销'}).click()
