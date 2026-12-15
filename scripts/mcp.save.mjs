@@ -1,4 +1,4 @@
-// Called from TestSaveRecovery with its isolated local Gateway.
+// Browser checks use only the local Gateway and a synthetic session.
 import {createServer} from 'vite'
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright')
 const [gateway,path]=process.argv.slice(2)
@@ -8,7 +8,7 @@ const browser=await chromium.launch()
 try {
  const p=await browser.newPage({baseURL:server.resolvedUrls.local[0]})
  p.setDefaultTimeout(10000)
- await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:globalThis.location.pathname.startsWith('/backtests/')?913:725,isAuthenticated:true},version:0})))
+ await p.addInitScript(owner=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:owner,isAuthenticated:true},version:0})), Number(process.argv[5] || (path.startsWith('/backtests/')?913:725)))
  await p.route('**/api/v1/**',async route=>{
    const url=new URL(route.request().url())
    if(!/^\/api\/v1\/(mcp\/intents|strategies\/versions|backtests)\//.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
@@ -22,6 +22,7 @@ try {
  })
  await p.goto(path)
  if(path.startsWith('/mcp/confirm/')){
+   if(process.argv[4]) await p.getByText('新值 '+process.argv[4],{exact:false}).first().waitFor()
    await p.getByRole('button',{name:'确认保存'}).click()
    await p.getByText(/已受理/).waitFor()
  }else if(path.startsWith('/backtests/')){
