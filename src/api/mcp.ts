@@ -54,3 +54,19 @@ export const revokeGrant = async (id:string) => apiClient.post('/mcp/grants/'+en
 export const getAudit = async (filter:string,cursor:string) => (await apiClient.get<{
   items:AuditEntry[],has_more:boolean,next_cursor:string
 }>('/mcp/audit',{params:{filter,cursor}})).data
+
+export interface Intent {
+  client_id: string
+  state: string
+  digest: string
+  expires_at: string
+  preview_json: string
+  reason: string
+  strategy_id: string
+  version_id: string
+}
+const intentPath = (id:string) => '/mcp/intents/' + encodeURIComponent(id)
+export const getIntent = async (id:string) => (await apiClient.get<Intent>(intentPath(id))).data
+export const decideIntent = async (id:string, approve:boolean, digest:string) =>
+  (await apiClient.post<Intent>(intentPath(id)+'/decision',{approve,digest},
+    {headers:{'X-QuantLab-Control':'1'}})).data

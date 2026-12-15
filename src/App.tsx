@@ -44,6 +44,12 @@ const FormulaWorkshop = lazy(() => import('@/pages/FormulaWorkshop'));
 const FormulaSandbox = lazy(() => import('@/pages/FormulaSandbox'));
 const FormulaScreener = lazy(() => import('@/pages/FormulaScreener'));
 const MCPSettings = lazy(() => import("@/features/mcp/Settings"));
+const Confirm = lazy(() => import("@/features/mcp/Confirm"));
+const VersionReview = lazy(() => import("@/features/mcp/VersionReview"));
+function StrategyRoute() {
+  const params = new URLSearchParams(useLocation().search);
+  return params.has("version_id") ? <VersionReview version={params.get("version_id") ?? ""} /> : <StrategyEditor />;
+}
 const Authorize = lazy(() => import("@/features/mcp/Authorize"));
 const Welcome = lazy(() => import('@/pages/Welcome'));
 const Learn = lazy(() => import('@/pages/Learn'));
@@ -85,6 +91,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/settings/mcp" element={<Protected><MCPSettings /></Protected>} />
+          <Route path="/mcp/confirm/:id" element={<Protected><Confirm /></Protected>} />
           <Route path="/mcp/authorize/:id" element={<Protected><Authorize /></Protected>} />
           <Route element={<PublicLayout />}>
             <Route path="/" element={<Home />} />
@@ -117,7 +124,7 @@ function AppRoutes() {
             >
               <Route path="/workspace" element={<Dashboard />} />
               <Route path="/strategies/new" element={<StrategyEditor />} />
-              <Route path="/strategies/:id/edit" element={<StrategyEditor />} />
+              <Route path="/strategies/:id/edit" element={<StrategyRoute />} />
               <Route path="/strategies/:id/backtest" element={<BacktestCreate />} />
               <Route path="/backtests" element={<Navigate replace to={legacy("backtests",location.search)}/>} />
               <Route path="/backtests/:id" element={<BacktestDetail />} />

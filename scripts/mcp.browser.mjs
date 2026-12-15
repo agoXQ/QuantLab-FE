@@ -81,3 +81,52 @@ test('settings isolates clients and supports recovery and audit lookup',async t=
  await p.getByText('formula_check').waitFor()
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
 })
+
+test('save needs an explicit decision and immutable version review preserves drafts',async t=>{
+ const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error'})
+ await server.listen()
+ t.after(()=>server.close())
+ const browser=await chromium.launch()
+ t.after(()=>browser.close())
+ const p=await browser.newPage({baseURL:server.resolvedUrls.local[0],viewport:{width:360,height:800}})
+ p.setDefaultTimeout(5000)
+ const posts=[]
+ const preview={draft:{title:'示范',formula_text:'CLOSE > 5'},target:{mode:'copy',source_strategy_id:'8',source_version_id:'9',expected_current_id:'10'},sources:{selection:'user',ranking:'default',buy:'user',sell:'user',position:'user',rebalance:'disabled',risk:'disabled'},diff:[{field:'formula_text',before:'CLOSE > 4',after:'CLOSE > 5'}]}
+ await p.route('**/api/v1/**',async r=>{
+ const req=r.request(),path=new URL(req.url()).pathname
+ let data={}
+ if(path.includes('/mcp/intents/')){
+ data={client_id:'test-writer',digest:'summary',state:'awaiting_confirmation',expires_at:new Date(Date.now()+60000).toISOString(),preview_json:JSON.stringify(preview)}
+ if(req.method()==='POST'){
+ posts.push(req.postDataJSON())
+ data.state='rejected'
+ data.reason=posts.at(-1).approve?'BASE_CHANGED':'DECLINED'
+ }
+ }
+ if(path.endsWith('/strategies/versions/91'))data={version:{id:91,strategy_id:81,can_view_formula:true,formula_text:'CLOSE > 5'}}
+ await r.fulfill({json:{code:0,data}})
+ })
+ await p.goto('/mcp/confirm/test')
+ await p.waitForURL(/\/login\?next=/)
+ assert.equal(new URL(p.url()).searchParams.get('next'),'/mcp/confirm/test')
+ await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:71,isAuthenticated:true},version:0})))
+ for(const approve of [false,true]){
+ await p.goto('/mcp/confirm/test')
+ await p.getByText(/test-writer/).waitFor()
+ await p.getByText(/CLOSE > 4/).first().waitFor()
+ assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ const button=p.getByRole('button',{name:approve?'确认保存':'拒绝保存'})
+ await button.evaluate(el=>{el.click();el.click()})
+ await p.getByText(approve?/版本已变化/:/已拒绝/).waitFor()
+ assert.deepEqual(posts.at(-1),{approve,digest:'summary'})
+ }
+ assert.equal(posts.length,2)
+ await p.evaluate(async()=>{
+ const {putDraft}=await import('/src/features/research/editor/draftDb.ts')
+ await putDraft({userId:71,draftId:'draft-81',strategyId:81,revision:0,epoch:0,fields:{title:'unsaved'}})
+ })
+ await p.goto('/strategies/81/edit?version_id=91')
+ await p.getByText(/CLOSE > 5/).first().waitFor()
+ assert.equal(await p.locator('textarea').count(),0)
+ assert.equal(await p.evaluate(async()=>{const {listDrafts}=await import('/src/features/research/editor/draftDb.ts');return (await listDrafts(71))[0].fields.title}),'unsaved')
+})
