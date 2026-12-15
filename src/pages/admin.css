@@ -1,0 +1,7 @@
+.admin-shell {min-height:100vh; background:#0b0e11; color:#e6edf5}
+.admin-inner {width:min(840px,100%); margin:0 auto; padding:24px clamp(14px,4vw,36px); box-sizing:border-box; overflow-wrap:anywhere}
+.admin-shell header {display:flex; flex-wrap:wrap; justify-content:space-between; gap:16px; padding-bottom:18px; border-bottom:1px solid #334155}
+.admin-shell header a:first-child {font-weight:650}
+.admin-shell .ant-typography {margin-top:0}
+.admin-shell h2.ant-typography {margin:28px 0 20px}
+@media(max-width:520px){.admin-shell .ant-card-body {padding:16px}}

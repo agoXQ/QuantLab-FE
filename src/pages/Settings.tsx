@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import DailyQuotaCard from '@/features/mcp/DailyQuotaCard';
+import MCPSettings from '@/features/mcp/Settings';
+import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -63,6 +65,8 @@ interface PasswordForm {
 }
 
 export default function Settings() {
+  const [params, setParams] = useSearchParams();
+  const tab = params.get('tab') ?? 'profile';
   const userId = useTokenStore((s) => s.userId);
   const qc = useQueryClient();
   const { message } = App.useApp();
@@ -123,13 +127,14 @@ export default function Settings() {
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
       <Space wrap style={{ width: '100%', justifyContent: 'space-between' }}>
         <Title level={4} style={{ margin: 0 }}>设置</Title>
-        <Link to="/settings/mcp">管理 MCP 客户端</Link>
         <Link to={`/u/${user.id}`}>查看个人主页</Link>
       </Space>
 
-      <Card>
+      <DailyQuotaCard />
+      <Card className="settings-sections">
         <Tabs
-          defaultActiveKey="profile"
+          activeKey={['profile','mcp','security','account'].includes(tab)?tab:'profile'}
+          onChange={key=>setParams(key==='profile'?{}:{tab:key})}
           items={[
             {
               key: 'profile',
@@ -146,6 +151,11 @@ export default function Settings() {
                   avatar={user.avatar}
                 />
               ),
+            },
+            {
+              key: 'mcp',
+              label: 'MCP',
+              children: <MCPSettings />,
             },
             {
               key: 'security',

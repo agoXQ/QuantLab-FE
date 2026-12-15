@@ -58,10 +58,15 @@ test('settings isolates clients and supports recovery and audit lookup',async t=
  const p=await browser.newPage({baseURL:server.resolvedUrls.local[0],viewport:{width:360,height:800}})
  p.setDefaultTimeout(5000)
  await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:71,isAuthenticated:true},version:0})))
- let revoked=false,fail=true
+ let revoked=false,fail=true,usage=5
  await p.route('**/api/v1/**',async r=>{
  const url=new URL(r.request().url())
  let data={}
+ if(url.pathname.endsWith('/users/71')) data={user:{id:71,username:'Test',status:1}}
+ if(url.pathname.endsWith('/mcp/quota')) {
+   if(usage<0)return r.fulfill({status:503})
+   data={limit:20,used:usage,remaining:20-usage,source:'default'}
+ }
  if(url.pathname.endsWith('/mcp/grants')){
  if(fail){fail=false;return r.fulfill({status:503})}
  data={items:['alice','bob'].map(id=>({client_id:id,grant_id:id,revoked:revoked&&id==='alice',task_limit:3,expires_at:'2035-01-01T00:00:00Z',scopes:['research:guide']}))}
@@ -74,6 +79,23 @@ test('settings isolates clients and supports recovery and audit lookup',async t=
  await r.fulfill({json:{code:0,data}})
  })
  await p.goto('/settings/mcp')
+ await p.waitForURL('**/settings?tab=mcp')
+ await p.getByRole('tab',{name:/MCP/}).waitFor()
+ await p.getByRole('tab',{name:/个人资料/}).waitFor()
+ const meter=p.getByRole('region',{name:'今日 MCP 回测额度'})
+ await meter.waitFor()
+ for(const n of ['20','5','15']) assert.equal(await meter.getByText(n,{exact:true}).count(),1)
+ assert.equal(await p.getByLabel('注册邮箱').count(),0)
+ usage=19
+ await meter.getByLabel('刷新额度').click()
+ await meter.getByText(/剩余额度不足/).waitFor()
+ usage=20
+ await meter.getByLabel('刷新额度').click()
+ await meter.getByText(/今日额度已用尽/).waitFor()
+ usage=-1
+ await meter.getByLabel('刷新额度').click()
+ await meter.getByText(/额度暂不可用/).waitFor()
+ assert.equal(await meter.getByText('0',{exact:true}).count(),0)
  await p.getByRole('button',{name:'重新加载'}).click()
  await p.getByRole('button',{name:'撤销 alice'}).waitFor()
  assert.equal(await p.getByText('资料与校验',{exact:true}).count(),2)
@@ -259,7 +281,9 @@ test('admin finds a quota by email and confirms reset on mobile',async t=>{
  }
  await r.fulfill({json:{code:0,data}})
  })
- await p.goto('/settings/mcp')
+ await p.goto('/admin')
+ await p.getByRole('link',{name:/管理回测额度/}).click()
+ await p.waitForURL('**/admin/mcp')
  await p.getByLabel('注册邮箱').fill('Test@example.com')
  await p.getByRole('button',{name:'查询账号'}).click()
  await p.getByText('t***@example.com',{exact:false}).first().waitFor()
@@ -275,6 +299,8 @@ test('admin finds a quota by email and confirms reset on mobile',async t=>{
  assert(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth))
  admin=false
  await p.reload()
- await p.getByText('MCP 客户端',{exact:true}).first().waitFor()
+ await p.getByText('无权访问管理后台').waitFor()
+ await p.goto('/admin')
+ await p.getByText('无权访问管理后台').waitFor()
  assert.equal(await p.getByLabel('注册邮箱').count(),0)
 })

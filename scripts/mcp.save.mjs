@@ -11,6 +11,7 @@ try {
  await p.addInitScript(owner=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:owner,isAuthenticated:true},version:0})), Number(process.argv[5] || (path.startsWith('/backtests/')?913:725)))
  await p.route('**/api/v1/**',async route=>{
    const url=new URL(route.request().url())
+   if (url.pathname.startsWith('/api/v1/users/')) return route.fulfill({json:{code:0,data:{user:{id:Number(url.pathname.split('/').pop()),username:'Fixture',status:1}}}})
    if(!/^\/api\/v1\/(mcp\/(intents|consents|grants|audit)(\/|$)|strategies\/versions\/|backtests\/)/.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
    const req=route.request()
    const response=await p.request.fetch(gateway+url.pathname+url.search,{

@@ -44,7 +44,7 @@ const FormulaWorkshop = lazy(() => import('@/pages/FormulaWorkshop'));
 const FormulaSandbox = lazy(() => import('@/pages/FormulaSandbox'));
 const FormulaScreener = lazy(() => import('@/pages/FormulaScreener'));
 const MCPGuide = lazy(() => import("@/features/mcp/Guide"));
-const MCPSettings = lazy(() => import("@/features/mcp/Settings"));
+const Admin = lazy(() => import("@/pages/Admin"));
 const Confirm = lazy(() => import("@/features/mcp/Confirm"));
 const VersionReview = lazy(() => import("@/features/mcp/VersionReview"));
 function StrategyRoute() {
@@ -91,7 +91,9 @@ function AppRoutes() {
       <Suspense fallback={<PageFallback />}>
         <Routes>
           <Route path="/login" element={<Login />} />
-          <Route path="/settings/mcp" element={<Protected><MCPSettings /></Protected>} />
+          <Route path="/settings/mcp" element={<Navigate replace to="/settings?tab=mcp" />} />
+          <Route path="/admin" element={<Protected><Admin /></Protected>} />
+          <Route path="/admin/mcp" element={<Protected><Admin /></Protected>} />
           <Route path="/mcp/confirm/:id" element={<Protected><Confirm /></Protected>} />
           <Route path="/mcp/authorize/:id" element={<Protected><Authorize /></Protected>} />
           <Route element={<PublicLayout />}>

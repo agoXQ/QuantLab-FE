@@ -1,5 +1,4 @@
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Flex, Input, InputNumber, Modal, Tag } from 'antd'
 import { apiClient } from '@/api/client'
 
@@ -17,16 +16,7 @@ const route = '/mcp/quota-admin'
 const headers = { 'X-QuantLab-Control':'1' }
 const source = {custom:'单独配置', expired:'配置已过期', default:'默认额度'}
 
-export function QuotaAdmin({user}:{user:number|null}) {
-  const access = useQuery({
-    queryKey:['quota-admin',user], enabled: !!user, retry:false, gcTime:0,
-    queryFn:async () => (await apiClient.get<{enabled:boolean}>(route)).data.enabled
-  })
-  if (!access.data || access.isError) return null
-  return <QuotaEditor />
-}
-
-function QuotaEditor() {
+export default function QuotaEditor() {
   const [email,setEmail] = useState('')
   const [quota,setQuota] = useState<AccountQuota>()
   const [limit,setLimit] = useState<number|null>(null)

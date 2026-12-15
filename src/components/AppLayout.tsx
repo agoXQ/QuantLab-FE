@@ -1,3 +1,4 @@
+import { useAdminAccess } from '@/features/mcp/useAdminAccess';
 import { Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { clearDrafts, draftGuard, listDrafts } from '@/features/research/editor/draftDb';
 import { App, Avatar, Button, Dropdown, Layout, Menu, Skeleton } from 'antd';
@@ -5,6 +6,7 @@ import {
   DashboardOutlined,
   ExperimentOutlined,
   FunctionOutlined,
+  LockOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
@@ -174,6 +176,7 @@ export default function AppLayout() {
     queryFn: () => userApi.getUser(userId!),
     enabled: !!userId,
   });
+  const admin = useAdminAccess();
   const profilePath = `/u/${userId}`;
   const research = ['/strategies', '/formulas', '/portfolios', '/backtests'].some((path) =>
     matches(pathname, path),
@@ -239,6 +242,12 @@ export default function AppLayout() {
                   label: '设置',
                   onClick: () => navigate('/settings'),
                 },
+                ...(admin.data && !admin.isError ? [{
+                  key: 'admin',
+                  icon: <LockOutlined />,
+                  label: '管理后台',
+                  onClick: () => navigate('/admin'),
+                }] : []),
                 { type: 'divider' as const },
                 { key: 'logout', icon: <LogoutOutlined />, label: '退出登录', onClick: signOut },
               ],

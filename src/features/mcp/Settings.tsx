@@ -1,4 +1,4 @@
-import { QuotaAdmin } from './QuotaAdmin'
+import './access.css'
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { Alert, Button, Card, Flex, Input, Modal, Tag } from 'antd'
@@ -6,7 +6,7 @@ import { Link } from 'react-router-dom'
 import { getAudit, getGrants, revokeGrant, type Grant } from '@/api/mcp'
 import { useTokenStore } from '@/store/auth'
 
-import { AccessPage } from './AccessPage'
+import './settings.css'
 import { clientLabel, date, scopes } from './accessLabels'
 
 const actions: Record<string,string> = {
@@ -40,12 +40,9 @@ function Account({user}:{user:number|null}) {
     }
   })
 
-  return <AccessPage title="MCP 客户端" links={<>
-    <Link to="/settings">返回设置</Link>
-    <Link to="/mcp">接入指南与 Skills 下载</Link>
-  </>}>
-    <Flex vertical gap={20}>
-      <QuotaAdmin user={user}/>
+  return <div className="ql-access mcp-personal">
+    <Flex vertical gap={16}>
+      <Link to="/mcp">接入指南与 Skills 下载</Link>
       <Card title="客户端授权" loading={grants.isLoading}>
         {grants.isError ? <Button onClick={()=>grants.refetch()}>重新加载</Button> :
           !grants.data?.length ? <span>还没有授权记录</span> :
@@ -101,5 +98,5 @@ function Account({user}:{user:number|null}) {
       <p>已提交的回测仍归你的账号所有，可在网站查看。已返回给客户端的数据不会被收回。</p>
       {revoke.isError&&<Alert type="error" message="撤销未确认，请刷新记录后重试"/>}
     </Modal>
-  </AccessPage>
+  </div>
 }

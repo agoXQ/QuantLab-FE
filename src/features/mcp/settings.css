@@ -1,0 +1,13 @@
+.mcp-meter {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; font-variant-numeric:tabular-nums; overflow-wrap:anywhere}
+.mcp-meter strong {font-size:clamp(21px,3vw,28px); font-weight:600}
+.mcp-meter>div:last-child strong {color:#38ba91}
+.ql-access.mcp-personal {min-height:0; background:transparent; padding:0}
+.settings-sections .ant-tabs-tabpane {min-width:0}
+@media(max-width:640px){
+ .settings-sections>.ant-card-body {padding:12px}
+ .settings-sections .ant-tabs-tab+.ant-tabs-tab {margin-left:16px}
+ .mcp-personal .ant-card-body {padding:12px}
+}
+main.app-content:has(.settings-sections) {background-color:var(--ant-color-bg-layout,#0b0e11)}
+
+.mcp-meter .ant-typography-secondary {color:#a6b5c5}
