@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stockListOrigin, stockQuotePath, uniqueSecurities } from '../src/utils/stocks.ts';
+import { stockRowCapacity, stockListOrigin, stockQuotePath, uniqueSecurities } from '../src/utils/stocks.ts';
 
 test('only stock directory supplies a search, watchlist monitor supplies scope', () => {
   assert.deepEqual(stockListOrigin('/markets/stocks?view=watchlist&q=%E9%93%B6%E8%A1%8C'), {
@@ -17,4 +17,7 @@ test('preserve date and unique order across overlapping pages', () => {
   const a = { stock_code: '000001' },
     b = { stock_code: '600000' };
   assert.deepEqual(uniqueSecurities([{ items: [a, b] }, { items: [a] }]), [a, b]);
+});
+test('complete row capacity respects exact boundaries', () => {
+  assert.deepEqual([0, 45, 46, 91.9, 92, 459, 460, 461].map(stockRowCapacity), [1, 1, 1, 1, 2, 9, 10, 10]);
 });

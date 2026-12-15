@@ -225,13 +225,20 @@ export default function StockQuotePanel({ code, asOfDate }: { code: string; asOf
             {(lowHistory(mainSeries)) && <p className="stock-quote-note stock-quote-chart-note">
               可用日线不足，部分指标需要更多历史数据。
             </p>}
-            <ChartWorkspace key={code} code={isDaoShare?code:undefined} version={bars.data?.pages[0]?.version} reloadHistory={()=>void bars.refetch()} bars={displayed} selected={viewed.bar_index} quote={detailQuote}>{layout=>
-            <TrainingKLineChart layout={layout} key={`${code}-${range}-${chartReset}`} bars={displayed}
-              initialVisibleBars={range} onVisibleDateRangeChange={reportRange} onCrosshairDateChange={setCrosshairDate} onBarClick={setIntradayDate}
-              mainIndicators={mainSeries}
-              hasMoreHistory={bars.hasNextPage && !bars.isFetchNextPageError}
-              loadingHistory={bars.isFetchingNextPage} onLoadEarlier={loadEarlier}
-              height={mobile ? 300 : 445} compactDates redUp />}</ChartWorkspace>
+            <ChartWorkspace key={code} code={isDaoShare ? code : undefined} version={bars.data?.pages[0]?.version}
+              reloadHistory={() => void bars.refetch()} bars={displayed} selected={viewed.bar_index} quote={detailQuote}>
+              {layout => (
+                <div className="stock-chart-plot" style={{ minHeight: 206 + (layout?.panes.length ?? 1) * 112 }}>
+                  <TrainingKLineChart layout={layout} key={`${code}-${range}-${chartReset}`} bars={displayed}
+                    initialVisibleBars={range} onVisibleDateRangeChange={reportRange}
+                    onCrosshairDateChange={setCrosshairDate} onBarClick={setIntradayDate}
+                    mainIndicators={mainSeries}
+                    hasMoreHistory={bars.hasNextPage && !bars.isFetchNextPageError}
+                    loadingHistory={bars.isFetchingNextPage} onLoadEarlier={loadEarlier}
+                    height={mobile ? 300 : 445} compactDates redUp />
+                </div>
+              )}
+            </ChartWorkspace>
             <div className="stock-quote-toolbar stock-quote-footer">
               <span>{visibleDates ? `${visibleDates.from} 至 ${visibleDates.to}` : '点击日 K 锁定读数'}</span>
               {bars.isFetchingNextPage && <span role="status">正在加载更早行情…</span>}

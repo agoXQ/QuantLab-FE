@@ -24,3 +24,7 @@ export function uniqueSecurities<T extends { stock_code: string }>(pages: { item
   }
   return [...byCode.values()];
 }
+
+export function stockRowCapacity(height: number) {
+  return Math.max(1, Math.floor(height / 46));
+}

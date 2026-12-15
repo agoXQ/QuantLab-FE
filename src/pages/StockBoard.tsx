@@ -8,7 +8,13 @@ import RouteButton from '@/components/RouteButton';
 import StockQuotePanel from '@/components/StockQuotePanel';
 import { useTokenStore } from '@/store/auth';
 import { useWatchlist, type WatchStock } from '@/store/watchlist';
-import { exchangeNames, stockQuotePath, stockListOrigin, uniqueSecurities } from '@/utils/stocks';
+import {
+  exchangeNames,
+  stockQuotePath,
+  stockListOrigin,
+  uniqueSecurities,
+  stockRowCapacity,
+} from '@/utils/stocks';
 import './stockBoard.css';
 
 const { Title, Text } = Typography;
@@ -135,11 +141,32 @@ function StockDirectory() {
 function StockList({
   list,
   renderRow,
+  fitRows = false,
 }: {
+  fitRows?: boolean;
   list: ReturnType<typeof useStockList>;
   renderRow: (stock: WatchStock) => React.ReactNode;
 }) {
   const { view, search, changeView, setSearch, watchlist, securities, searching, items } = list;
+  const scroll = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const area = scroll.current;
+    if (!fitRows || !area) return;
+    const fit = () => {
+      const height = area.getBoundingClientRect().height;
+      if (!height) return;
+      // Grid tracks already reflect the resized scrollport before this callback.
+      const current = area.querySelector('li')?.getBoundingClientRect().height;
+      const first = current ? Math.round(area.scrollTop / current) : 0;
+      const count = stockRowCapacity(height);
+      area.style.setProperty('--visible-rows', String(count));
+      area.scrollTop = first * (height / count);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(area);
+    return () => observer.disconnect();
+  }, [fitRows, view, search]);
   return (
     <>
       <div className="stock-list-controls">
@@ -162,7 +189,7 @@ function StockList({
           allowClear
         />
       </div>
-      <div className="stock-sidebar-scroll" key={view + ':' + search}>
+      <div className="stock-sidebar-scroll" ref={scroll} key={view + ':' + search}>
         {view === 'watchlist' && watchlist.error ? (
           <Alert
             type="error"
@@ -199,16 +226,16 @@ function StockList({
             }
           />
         )}
-        {!searching && view === 'market' && securities.hasNextPage && (
-          <Button
-            block
-            loading={securities.isFetchingNextPage}
-            onClick={() => securities.fetchNextPage({ cancelRefetch: false })}
-          >
-            {securities.isFetchNextPageError ? '重试加载更多' : '加载更多'}
-          </Button>
-        )}
       </div>
+      {!searching && view === 'market' && securities.hasNextPage && (
+        <Button
+          block
+          loading={securities.isFetchingNextPage}
+          onClick={() => securities.fetchNextPage({ cancelRefetch: false })}
+        >
+          {securities.isFetchNextPageError ? '重试加载更多' : '加载更多'}
+        </Button>
+      )}
     </>
   );
 }
@@ -227,13 +254,19 @@ function returnLabel(source: string) {
 function StockDetail({ code, date, source }: { code: string; date?: string; source: string }) {
   const list = useStockList(stockListOrigin(source));
   const container = useRef<HTMLElement>(null);
+  const panels = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     const node = container.current!;
+    const grid = panels.current!;
+    const content = node.closest('.app-content');
     const resize = () => {
+      // Measure the normal-flow offset even when the outer page has been scrolled.
+      const top = grid.getBoundingClientRect().top + window.scrollY + (content?.scrollTop ?? 0);
+      grid.style.setProperty('--board-offset', top + 'px');
       const narrow = node.clientWidth < 960;
       setCompact(narrow);
       if (!narrow) setOpen(false);
@@ -241,6 +274,9 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
     resize();
     const observer = new ResizeObserver(resize);
     observer.observe(node);
+    observer.observe(node.querySelector('.stock-board-nav')!);
+    const header = document.querySelector('.public-header, .app-header');
+    if (header) observer.observe(header);
     return () => observer.disconnect();
   }, []);
 
@@ -258,6 +294,7 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
         </div>
       )}
       <StockList
+        fitRows={!compact}
         list={list}
         renderRow={(stock) => {
           const current = stock.stock_code === code;
@@ -272,7 +309,7 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
                 setOpen(false);
               }}
             >
-              <span>{stock.stock_name || stock.stock_code}</span>
+              <span title={stock.stock_name}>{stock.stock_name || stock.stock_code}</span>
               <small>{stock.stock_code}</small>
             </Link>
           );
@@ -297,7 +334,7 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
           </Button>
         )}
       </div>
-      <div className="stock-board-content" data-split={!compact && !collapsed}>
+      <div ref={panels} className="stock-board-content" data-split={!compact && !collapsed}>
         {compact ? (
           <Drawer
             title="股票列表"

@@ -249,3 +249,128 @@ test('1.5 mobile touch, escape, keyboard and width', async (t) => {
   await p.locator('canvas').first().waitFor();
   assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
+
+async function panelMetrics(p) {
+  return p.evaluate(async () => {
+    for (let i = 0; i < 4; i++) await new Promise(requestAnimationFrame);
+    const box = (selector) => document.querySelector(selector).getBoundingClientRect();
+    const left = box('.stock-sidebar'),
+      right = box('.stock-quote-chart');
+    const area = box('.stock-sidebar-scroll');
+    const rows = Array.from(document.querySelectorAll('.stock-sidebar li'), (el) => el.getBoundingClientRect());
+    const visible = rows.filter((r) => r.bottom > area.top + 1 && r.top < area.bottom - 1);
+    return {
+      error: Math.max(Math.abs(left.top - right.top), Math.abs(left.bottom - right.bottom)),
+      gap: innerHeight - left.bottom,
+      count: visible.length,
+      partial: visible.filter((r) => r.top < area.top - 1 || r.bottom > area.bottom + 1).length,
+      first: rows.indexOf(visible[0]),
+      last: rows.indexOf(visible.at(-1)),
+      capacity: Math.floor(area.height / 46),
+      clipped: document.documentElement.scrollWidth > innerWidth,
+    };
+  });
+}
+test('2.1 equal desktop panels and accessible chart panes', async (t) => {
+  const { p, button } = await setup(t);
+  await p.locator('canvas').first().waitFor();
+  for (const [width, height, panes] of [
+    [1366, 768, 1],
+    [1440, 900, 0],
+    [1920, 1080, 1],
+    [1366, 768, 4],
+  ]) {
+    await p.setViewportSize({ width, height });
+    await button(panes + ' 张副图').click();
+    await p.waitForFunction((n) => document.querySelectorAll('.ql-pane').length === n, panes);
+    const m = await panelMetrics(p);
+    assert.ok(m.error <= 1, JSON.stringify(m));
+    assert.ok(Math.abs(m.gap - 16) <= 1 && !m.clipped);
+    const chart = p.locator('.stock-quote-chart');
+    console.log(width, height, panes, m.error, m.count, m.partial);
+    assert.equal(m.partial, 0);
+    if (panes === 1) {
+      assert.ok(await chart.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'default chart should fit');
+      if (process.env.SHOTS)
+        await p.screenshot({ path: process.env.SHOTS + '/board-' + width + '.png', animations: 'disabled' });
+    }
+    await chart.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    assert.ok(
+      await chart.evaluate(
+        (el) =>
+          el.querySelector('.stock-quote-footer').getBoundingClientRect().bottom <=
+          el.getBoundingClientRect().bottom + 1,
+      ),
+    );
+    await chart.evaluate((el) => {
+      el.scrollTop = 0;
+    });
+  }
+});
+test('2.2 complete rows through resizing and scrolling', async (t) => {
+  const { p, button, side, state, row } = await setup(t);
+  await p.locator('canvas').first().waitFor();
+  await button('加载更多').click();
+  await row(600029).waitFor();
+  const counts = [];
+  const requests = state.searches.length;
+  for (const height of [768, 900, 1080, 768]) {
+    await p.setViewportSize({ width: 1366, height });
+    const m = await panelMetrics(p);
+    assert.equal(m.partial, 0, JSON.stringify(m));
+    assert.equal(m.count, m.capacity);
+    counts.push(m.count);
+  }
+  console.log('full rows', counts);
+  assert.ok(counts[0] < counts[1] && counts[1] < counts[2] && counts[0] === counts[3]);
+  const scroll = side.locator('.stock-sidebar-scroll');
+  await scroll.evaluate((el) => {
+    el.scrollTop = 257;
+  });
+  const mid = await panelMetrics(p);
+  assert.ok(mid.first > 0 && mid.partial === 0);
+  await p.setViewportSize({ width: 1366, height: 900 });
+  assert.equal((await panelMetrics(p)).first, mid.first);
+  await scroll.evaluate((el) => {
+    el.scrollTop = el.scrollHeight;
+  });
+  const end = await panelMetrics(p);
+  assert.equal(end.last, 29);
+  assert.equal(end.partial, 0);
+  assert.equal(state.searches.length, requests);
+  assert.deepEqual(state.codes, ['600000']);
+});
+test('2.3 signed-in short list, errors, folding and compact fallback', async (t) => {
+  const { p, side, button, state, row } = await setup(t);
+  await p.evaluate(async () =>
+    (await import('/src/store/auth.ts')).useTokenStore
+      .getState()
+      .login({ user_id: 17, access_token: 'fixture', refresh_token: 'fixture' }),
+  );
+  await side.getByText('自选 1', { exact: true }).click();
+  await row(600001).waitFor();
+  assert.equal(await side.locator('li').count(), 1);
+  const m = await panelMetrics(p);
+  assert.ok(m.error <= 1 && Math.abs(m.gap - 16) <= 1, JSON.stringify(m));
+  assert.ok((await row(600001).boundingBox()).height < 65);
+  await row(600001).click();
+  await p.locator('h1').getByText('样例银行').waitFor();
+  await side.getByText('全部股票', { exact: true }).click();
+  state.failList = true;
+  await side.getByRole('textbox').fill('无结果');
+  await side.getByText('股票列表加载失败').waitFor();
+  assert.ok((await panelMetrics(p)).error <= 1);
+  state.failList = false;
+  await side.getByRole('button', { name: '重试' }).click();
+  await side.getByText('没有找到匹配的股票').waitFor();
+  await button('收起股票列表').click();
+  await button('展开股票列表').click();
+  assert.equal(await side.getByRole('textbox').inputValue(), '无结果');
+  await p.setViewportSize({ width: 390, height: 844 });
+  await button('股票列表').click();
+  await side.getByRole('textbox').fill('600002');
+  await row(600002).click();
+  await p.locator('h1').getByText('测试银行').waitFor();
+});
