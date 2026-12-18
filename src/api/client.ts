@@ -5,6 +5,7 @@ import { useTokenStore } from '@/store/auth';
 // code === 0 means success. The interceptor unwraps data so callers
 // receive the payload directly, and surfaces a typed ApiError otherwise.
 export interface ApiEnvelope<T> {
+  reason?: string;
   code: number;
   message: string;
   data: T;
@@ -13,6 +14,7 @@ export interface ApiEnvelope<T> {
 }
 
 export class ApiError extends Error {
+  reason?: string;
   code: number;
   requestId?: string;
   status: number;
@@ -159,7 +161,7 @@ async function refreshAccessToken() {
 function toApiError(err: AxiosError<ApiEnvelope<unknown>>) {
   const env = err.response?.data;
   if (env && typeof env.code === 'number') {
-    return new ApiError(env.code, env.message, err.response?.status ?? 0, env.request_id);
+    return Object.assign(new ApiError(env.code, env.message, err.response?.status ?? 0, env.request_id), { reason: env.reason });
   }
   if (env && typeof env === 'object') {
     const obj = env as unknown as Record<string, unknown>;

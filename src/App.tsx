@@ -93,6 +93,8 @@ function AppRoutes() {
           <Route path="/login" element={<Login />} />
           <Route path="/settings/mcp" element={<Navigate replace to="/settings?tab=mcp" />} />
           <Route path="/admin" element={<Protected><Admin /></Protected>} />
+          <Route path="/admin/monitor" element={<Protected><Admin /></Protected>} />
+          <Route path="/admin/logs" element={<Protected><Admin /></Protected>} />
           <Route path="/admin/mcp" element={<Protected><Admin /></Protected>} />
           <Route path="/mcp/confirm/:id" element={<Protected><Confirm /></Protected>} />
           <Route path="/mcp/authorize/:id" element={<Protected><Authorize /></Protected>} />

@@ -1,3 +1,4 @@
+import { useOpsAccess } from '@/features/ops/api';
 import { useAdminAccess } from '@/features/mcp/useAdminAccess';
 import { Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { clearDrafts, draftGuard, listDrafts } from '@/features/research/editor/draftDb';
@@ -177,6 +178,7 @@ export default function AppLayout() {
     enabled: !!userId,
   });
   const admin = useAdminAccess();
+  const ops = useOpsAccess();
   const profilePath = `/u/${userId}`;
   const research = ['/strategies', '/formulas', '/portfolios', '/backtests'].some((path) =>
     matches(pathname, path),
@@ -242,7 +244,7 @@ export default function AppLayout() {
                   label: '设置',
                   onClick: () => navigate('/settings'),
                 },
-                ...(admin.data && !admin.isError ? [{
+                ...((admin.data && !admin.isError) || (ops.data && !ops.isError) ? [{
                   key: 'admin',
                   icon: <LockOutlined />,
                   label: '管理后台',

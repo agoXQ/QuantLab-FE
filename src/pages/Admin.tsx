@@ -1,34 +1,144 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState, useCallback } from 'react'
 import { Link, useLocation } from 'react-router-dom'
-import { Card, Flex, Result, Skeleton, Typography } from 'antd'
-import { RightOutlined } from '@ant-design/icons'
+import { Skeleton, Result } from 'antd'
+import {
+  DashboardOutlined,
+  SearchOutlined,
+  HomeOutlined,
+  CreditCardOutlined,
+} from '@ant-design/icons'
 import { useTokenStore } from '@/store/auth'
 import { useAdminAccess } from '@/features/mcp/useAdminAccess'
+import { useOpsAccess } from '@/features/ops/api'
 import './admin.css'
-
-const QuotaEditor = lazy(()=>import('@/features/mcp/QuotaAdmin'))
-
+const QuotaEditor = lazy(() => import('@/features/mcp/QuotaAdmin'))
+const Monitor = lazy(() => import('@/features/ops/Monitor'))
+const Logs = lazy(() => import('@/features/ops/Logs'))
 export default function Admin() {
-  return <main className="admin-shell"><div className="admin-inner"><AdminContent/></div></main>
+  const user = useTokenStore((s) => s.userId)
+  return (
+    <main className="admin-shell">
+      <Content key={user} />
+    </main>
+  )
 }
-
-function AdminContent() {
-  const user = useTokenStore(s=>s.userId)
-  const access = useAdminAccess()
-  const home = useLocation().pathname.replace(/\/$/,'')==='/admin'
-  if (access.isPending) return <Skeleton active/>
-  if (!access.data || access.isError) return <Result status="403"
-    title={access.isError?'暂时无法核实管理权限':'无权访问管理后台'}
-    extra={<Link to="/settings">返回个人设置</Link>}/>
-  return <>
-    <header><Link to="/admin">QuantLab · 管理后台</Link><Link to="/settings">返回个人设置</Link></header>
-    <Typography.Title level={2}>{home?'管理后台':'MCP 回测额度'}</Typography.Title>
-    {home ? <Link to="/admin/mcp" aria-label="管理回测额度">
-      <Card hoverable><Flex align="center" justify="space-between" gap={16}>
-        <div><Typography.Title level={4}>管理回测额度</Typography.Title>
-          <Typography.Text type="secondary">按注册邮箱查询账号，调整每日上限、暂停新增或恢复默认额度。</Typography.Text></div>
-        <RightOutlined/>
-      </Flex></Card>
-    </Link> : <Suspense fallback={<Skeleton active/>}><QuotaEditor key={user}/></Suspense>}
-  </>
+function Content() {
+  const quota = useAdminAccess(),
+    ops = useOpsAccess()
+  const { pathname, state, key } = useLocation()
+  const [revoked, setRevoked] = useState(false)
+  const deny = useCallback(() => setRevoked(true), [])
+  const path = pathname.replace(/\/$/, '')
+  const home = path === '/admin',
+    mcp = path === '/admin/mcp'
+  const view = ops.data && !ops.isError && !revoked,
+    edit = quota.data && !quota.isError
+  if (
+    !revoked &&
+    (home
+      ? ops.isPending || quota.isPending
+      : mcp
+        ? quota.isPending
+        : ops.isPending)
+  )
+    return <Skeleton active />
+  if (!(home ? view || edit : mcp ? edit : view))
+    return (
+      <Result
+        status="403"
+        title="无权访问管理后台"
+        extra={<Link to="/settings">返回个人设置</Link>}
+      />
+    )
+  const links = [
+    { url: '/admin', name: '管理首页', icon: <HomeOutlined />, info: '' },
+    ...(view
+      ? [
+          {
+            url: '/admin/monitor',
+            name: '监控看板',
+            icon: <DashboardOutlined />,
+            info: '查看服务状态、请求趋势、主机资源和同步进度。',
+          },
+          {
+            url: '/admin/logs',
+            name: '日志搜索',
+            icon: <SearchOutlined />,
+            info: '按关键字、来源或时间定位异常，展开查看日志。',
+          },
+        ]
+      : []),
+    ...(edit
+      ? [
+          {
+            url: '/admin/mcp',
+            name: 'MCP 回测额度',
+            icon: <CreditCardOutlined />,
+            info: '按注册邮箱查询账号，管理每日回测额度。',
+          },
+        ]
+      : []),
+  ]
+  const props = { deny, initial: state ?? {} }
+  return (
+    <>
+      <header>
+        <Link to="/admin">
+          <svg width="33" height="30" viewBox="0 0 36 36" aria-hidden="true">
+            <path d="M3 26V15h6v11zm10 0V8h6v18zm10 0V3h6v23z" fill="#24d99a" />
+            <path
+              d="M3 31h29l-6-6"
+              fill="none"
+              stroke="#24d99a"
+              strokeWidth="3"
+            />
+          </svg>{' '}
+          <strong>QuantLab</strong> / 管理后台
+        </Link>
+        <Link to="/settings">返回个人设置 ↗</Link>
+      </header>
+      <nav>
+        {links.map((l) => (
+          <Link
+            key={l.url}
+            aria-current={path === l.url ? 'page' : undefined}
+            to={l.url}
+          >
+            {l.icon} {l.name}
+          </Link>
+        ))}
+      </nav>
+      <div className="admin-inner">
+        <Suspense fallback={<Skeleton active />}>
+          {mcp ? (
+            <>
+              <h2>MCP 回测额度</h2>
+              <QuotaEditor />
+            </>
+          ) : path === '/admin/logs' ? (
+            <Logs key={key} {...props} />
+          ) : (
+            <>
+              {view ? (
+                <Monitor key={key} {...props} home={home} />
+              ) : (
+                <h1>管理首页</h1>
+              )}
+              {home && (
+                <div className="ops-grid ops-home">
+                  {links.slice(1).map((l) => (
+                    <Link key={l.url} to={l.url} className="ops-panel">
+                      {l.icon}
+                      <h2>{l.name}</h2>
+                      <p>{l.info}</p>进入{l.name} →
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </Suspense>
+      </div>
+    </>
+  )
 }
