@@ -3,18 +3,22 @@ import { apiClient, ApiError } from '@/api/client'
 import { useTokenStore } from '@/store/auth'
 import { useEffect, useState } from 'react'
 const base = '/admin/observability'
-export function useOpsAccess() {
+export function useOpsAccess(native = false, allowed = true) {
   const id = useTokenStore((s) => s.userId)
   return useQuery({
-    queryKey: ['ops-access', id],
-    enabled: !!id,
+    queryKey: ['ops-access', id, native],
+    enabled: !!id && allowed,
     retry: false,
     gcTime: 0,
     refetchOnWindowFocus: 'always',
     refetchOnMount: 'always',
     queryFn: async ({ signal }) =>
-      (await apiClient.get<{ enabled: boolean }>(base + '/access', { signal }))
-        .data.enabled === true,
+      (
+        await apiClient.get<{ enabled: boolean }>(
+          (native ? '/admin/grafana' : base) + '/access',
+          { signal },
+        )
+      ).data.enabled === true,
   })
 }
 export type Range = {

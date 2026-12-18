@@ -13,6 +13,7 @@ import { useOpsAccess } from '@/features/ops/api'
 import './admin.css'
 const QuotaEditor = lazy(() => import('@/features/mcp/QuotaAdmin'))
 const Monitor = lazy(() => import('@/features/ops/Monitor'))
+const Grafana = lazy(() => import('@/features/ops/Grafana'))
 const Logs = lazy(() => import('@/features/ops/Logs'))
 export default function Admin() {
   const user = useTokenStore((s) => s.userId)
@@ -33,6 +34,10 @@ function Content() {
     mcp = path === '/admin/mcp'
   const view = ops.data && !ops.isError && !revoked,
     edit = quota.data && !quota.isError
+  const native = useOpsAccess(true, !!view)
+  const grafana = path.startsWith('/admin/grafana')
+  const canOpen = view && native.data && !native.isError
+  if (grafana && view && native.isPending) return <Skeleton active />
   if (
     !revoked &&
     (home
@@ -42,7 +47,7 @@ function Content() {
         : ops.isPending)
   )
     return <Skeleton active />
-  if (!(home ? view || edit : mcp ? edit : view))
+  if (!(home ? view || edit : mcp ? edit : grafana ? canOpen : view))
     return (
       <Result
         status="403"
@@ -65,6 +70,16 @@ function Content() {
             name: '日志搜索',
             icon: <SearchOutlined />,
             info: '按关键字、来源或时间定位异常，展开查看日志。',
+          },
+        ]
+      : []),
+    ...(canOpen
+      ? [
+          {
+            url: '/admin/grafana',
+            name: 'Grafana',
+            icon: <DashboardOutlined />,
+            info: '编辑共享看板，直接查询原始指标和日志。',
           },
         ]
       : []),
@@ -110,7 +125,9 @@ function Content() {
       </nav>
       <div className="admin-inner">
         <Suspense fallback={<Skeleton active />}>
-          {mcp ? (
+          {grafana ? (
+            <Grafana key={key} standalone={path.endsWith('/open')} />
+          ) : mcp ? (
             <>
               <h2>MCP 回测额度</h2>
               <QuotaEditor />

@@ -95,6 +95,8 @@ function AppRoutes() {
           <Route path="/admin" element={<Protected><Admin /></Protected>} />
           <Route path="/admin/monitor" element={<Protected><Admin /></Protected>} />
           <Route path="/admin/logs" element={<Protected><Admin /></Protected>} />
+          <Route path="/admin/grafana" element={<Protected><Admin /></Protected>} />
+          <Route path="/admin/grafana/open" element={<Protected><Admin /></Protected>} />
           <Route path="/admin/mcp" element={<Protected><Admin /></Protected>} />
           <Route path="/mcp/confirm/:id" element={<Protected><Confirm /></Protected>} />
           <Route path="/mcp/authorize/:id" element={<Protected><Authorize /></Protected>} />
@@ -156,6 +158,10 @@ function AppRoutes() {
 
 useTokenStore.subscribe((state, previous) => {
   if (!previous.userId || state.userId === previous.userId) return;
+  void fetch('/api/v1/admin/grafana/sessions/revoke', {
+    method: 'POST', referrerPolicy: 'strict-origin', keepalive: true, body: '{}',
+    headers: { 'Content-Type': 'application/json', 'X-QuantLab-Control': '1' },
+  }).catch(() => undefined);
   queryClient.clear();
   transfer.clear();
   draftGuard.dirty = false;

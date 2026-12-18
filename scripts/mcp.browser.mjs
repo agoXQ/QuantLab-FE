@@ -282,7 +282,7 @@ test('admin finds a quota by email and confirms reset on mobile',async t=>{
  await r.fulfill({json:{code:0,data}})
  })
  await p.goto('/admin')
- await p.getByRole('link',{name:/管理回测额度/}).click()
+ await p.locator('nav').getByRole('link',{name:/MCP 回测额度/}).click()
  await p.waitForURL('**/admin/mcp')
  await p.getByLabel('注册邮箱').fill('Test@example.com')
  await p.getByRole('button',{name:'查询账号'}).click()

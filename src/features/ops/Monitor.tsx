@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useOverview } from './useOverview'
 import { Skeleton } from 'antd'
-import { clock, windows, useRead, type Props } from './api'
+import { clock, windows, type Props } from './api'
 type Points = [string, number | null][]
 type Row = {
   type: string
@@ -130,19 +131,16 @@ export default function Monitor({
   initial,
   home,
 }: Props & { home: boolean }) {
-  const [body, set] = useState<{ window: string; end?: string }>({
-    window: initial.window ?? '15m',
-    end: initial.end,
-  })
-  const { data, error } = useRead<Board>('/dashboard', body, deny)
+  const { body, set, refresh, interval, setIntervalSeconds, data, error } =
+    useOverview<Board>({ deny, initial, home })
   const [metric, pick] = useState('qps')
   const { traffic, host, api, tasks } = data?.sections ?? {}
   const range = { window: body.window, start: data?.start, end: data?.end }
-  const refresh = () => set({ window: body.window })
+
   return (
     <>
       <div className="ops-row ops-title">
-        <h1>{home ? '管理首页' : '监控看板'}</h1>
+        <h1>{home ? '管理首页' : '监控概览'}</h1>
         <div className="ops-tools">
           <small>北京时间 {clock(data?.updatedAt)} 更新</small>
           {Object.entries(windows).map(([k, v]) => (
@@ -154,10 +152,40 @@ export default function Monitor({
               {v}
             </button>
           ))}
+          {!home &&
+            (body.end ? (
+              <small>已固定时间</small>
+            ) : (
+              <label>
+                自动刷新{' '}
+                <select
+                  aria-label="自动刷新"
+                  value={interval}
+                  onChange={(e) => setIntervalSeconds(Number(e.target.value))}
+                >
+                  {[0, 5, 10, 30, 60, 300].map((n) => (
+                    <option key={n} value={n}>
+                      {n === 0 ? '关闭' : n < 60 ? n + ' 秒' : n / 60 + ' 分钟'}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ))}
+          {body.end && (
+            <button onClick={() => set({ window: body.window })}>
+              恢复实时
+            </button>
+          )}
           <button onClick={refresh}>刷新</button>
         </div>
       </div>
-      {error ? (
+      {data && error && (
+        <p role="status">
+          数据已过期，上次更新 {clock(data.updatedAt)}{' '}
+          <button onClick={refresh}>重试</button>
+        </p>
+      )}
+      {error && !data ? (
         <p>
           {error} <button onClick={refresh}>重试</button>
         </p>
