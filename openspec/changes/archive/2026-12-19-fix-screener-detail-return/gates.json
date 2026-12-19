@@ -1,0 +1,85 @@
+{
+  "version": 1,
+  "change": "fix-screener-detail-return",
+  "approvals": [
+    {
+      "action": "td",
+      "date": "2026-12-19",
+      "status": "approved",
+      "reference": "确认，按以上范围修复。",
+      "scope": "7f1a6a7c38c2cf2f9f22c1b59191fb41e6c93f1923a4feb8bc6201297c3340bb"
+    },
+    {
+      "action": "coding",
+      "date": "2026-12-19",
+      "status": "approved",
+      "reference": "确认技术方案，直接编码并执行回归测试。",
+      "scope": "be1f0d1b9a3f4fc6db69c4bbf55e4fbeb27ac32ccdd4d39fd9edf047b99b21e1"
+    },
+    {
+      "action": "prepare-release",
+      "repo": "QuantLab-FE",
+      "status": "approved",
+      "date": "2026-12-19",
+      "reference": "用户回复“可以”，对应 QuantLab-FE e743721 本地测试结果，未授权生产。",
+      "scope": "2a8fec60bd209fadfbbffcd44be6f807d864f8d0a64e47236bb8d3aa6580efbb"
+    },
+    {
+      "action": "production",
+      "date": "2026-12-19",
+      "reference": "确认，发布到 quantlab.wang，验证通过后合入 dev。",
+      "repo": "QuantLab-FE",
+      "status": "approved",
+      "scope": "851143d7ac868608d9b79373709162ba38a47a71535858d67e7d764201ccecd1"
+    }
+  ],
+  "tasks": {
+    "1.1": {
+      "red": "assertion",
+      "green": "pass",
+      "regression": "pass",
+      "evidence": "coding.md 1.1"
+    },
+    "1.2": {
+      "red": "assertion",
+      "green": "pass",
+      "regression": "pass",
+      "evidence": "coding.md 1.2"
+    },
+    "1.3": {
+      "red": "assertion",
+      "green": "pass",
+      "regression": "pass",
+      "evidence": "coding.md 1.3"
+    }
+  },
+  "checks": {
+    "AC-01": "pass",
+    "AC-02": "pass",
+    "AC-03": "pass",
+    "unit": "pass",
+    "browser": "pass",
+    "build": "pass",
+    "lint": "pass"
+  },
+  "deliveries": {
+    "QuantLab-FE": {
+      "commit": "e74372120a09647cd9f9060c058be6b9e9865869",
+      "environment": "https://quantlab.wang",
+      "testRun": 1,
+      "buildRun": 2,
+      "testCommand": "node --test scripts/*.test.mjs + browser suites per test-report.md",
+      "buildCommand": "npm run build && tar -czf app.tar.gz dist",
+      "dependencyLock": "173bcd11e021d50047453bcd367aaa139318c7e7010df8119b99bb2a1066f1f6",
+      "result": "pass",
+      "file": "app.tar.gz",
+      "artifact": "d3580e3b171cd07c3b592be70ede2e9a3d5cf466a8040b23346c6fc0611f4af1",
+      "base": "3f122881cb8f8ba7be491e2f6ef3e5cee32e840c",
+      "attempt": "screener-e743721-01",
+      "guard": "mutex",
+      "status": "success",
+      "smoke": "pass",
+      "receipt": "release.md 2026-12-19T20:46:18+08:00 DEPLOYED QuantLab-FE screener-e743721-01"
+    }
+  }
+}

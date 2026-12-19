@@ -1,0 +1,58 @@
+{
+  "version": 1,
+  "change": "fix-screener-detail-return",
+  "repos": {
+    "QuantLab-FE": {
+      "history": [
+        {
+          "repo": "QuantLab-FE",
+          "change": "fix-screener-detail-return",
+          "generation": 1,
+          "base": "3f122881cb8f8ba7be491e2f6ef3e5cee32e840c",
+          "path": "/Users/agoxq/.codex/worktrees/ql-screener-return-1219/QuantLab-FE",
+          "branch": "codex/fix-screener-detail-return-1",
+          "common": "/Users/agoxq/Documents/Project/QuantLab-FE/.git",
+          "changeRoot": "/Users/agoxq/Documents/Project/QuantLab-FE/openspec/changes/fix-screener-detail-return"
+        }
+      ],
+      "exports": [
+        {
+          "commit": "e74372120a09647cd9f9060c058be6b9e9865869",
+          "tree": "93f899a291f29bc3e0021b771cc55d11920a601c",
+          "digest": "cf6dd672f7be4176e8f0faa5fc08b00899eb191301d3ceb530714f8364455e56",
+          "generation": 1,
+          "path": "/private/tmp/QuantLab-FE-screener-e743721-test1",
+          "run": 1
+        },
+        {
+          "commit": "e74372120a09647cd9f9060c058be6b9e9865869",
+          "tree": "93f899a291f29bc3e0021b771cc55d11920a601c",
+          "digest": "cf6dd672f7be4176e8f0faa5fc08b00899eb191301d3ceb530714f8364455e56",
+          "generation": 1,
+          "path": "/private/tmp/QuantLab-FE-screener-e743721-build2",
+          "run": 2
+        }
+      ],
+      "attempts": [
+        {
+          "commit": "e74372120a09647cd9f9060c058be6b9e9865869",
+          "environment": "https://quantlab.wang",
+          "testRun": 1,
+          "buildRun": 2,
+          "testCommand": "node --test scripts/*.test.mjs + browser suites per test-report.md",
+          "buildCommand": "npm run build && tar -czf app.tar.gz dist",
+          "dependencyLock": "173bcd11e021d50047453bcd367aaa139318c7e7010df8119b99bb2a1066f1f6",
+          "result": "pass",
+          "file": "app.tar.gz",
+          "artifact": "d3580e3b171cd07c3b592be70ede2e9a3d5cf466a8040b23346c6fc0611f4af1",
+          "base": "3f122881cb8f8ba7be491e2f6ef3e5cee32e840c",
+          "attempt": "screener-e743721-01",
+          "guard": "mutex",
+          "status": "success",
+          "smoke": "pass",
+          "receipt": "release.md 2026-12-19T20:46:18+08:00 DEPLOYED QuantLab-FE screener-e743721-01"
+        }
+      ]
+    }
+  }
+}
