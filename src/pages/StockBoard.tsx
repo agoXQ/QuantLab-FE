@@ -1,8 +1,15 @@
+import { recall } from '@/features/research/screening/navigation';
 import StockPager from './StockPager';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient, useQuery, useInfiniteQuery } from '@tanstack/react-query';
 import { Alert, Button, Card, Drawer, Empty, Input, Segmented, Skeleton, Space, Typography } from 'antd';
-import { MenuFoldOutlined, MenuUnfoldOutlined, SearchOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
+import {
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  SearchOutlined,
+  StarFilled,
+  StarOutlined,
+} from '@ant-design/icons';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { marketApi } from '@/api/market';
 import RouteButton from '@/components/RouteButton';
@@ -147,7 +154,7 @@ function StockDirectory() {
   );
 }
 
-function useSidebar(origin: ReturnType<typeof stockListOrigin>) {
+function useSidebar(origin: ReturnType<typeof stockListOrigin>, batch?: WatchStock[], code?: string) {
   const cache = useQueryClient();
   const list = useStockFilters(origin);
   const { view, keyword, search, watchlist } = list;
@@ -159,7 +166,11 @@ function useSidebar(origin: ReturnType<typeof stockListOrigin>) {
     );
   }, []);
   const go = (next: number) => setPosition((prev) => ({ ...prev, page: next }));
-  const ready = view === 'market' && size > 0 && keyword === search.trim();
+  const index = batch?.findIndex((stock) => stock.stock_code === code) ?? -1;
+  useLayoutEffect(() => {
+    if (size && index >= 0) go(Math.floor(index / size) + 1);
+  }, [index, size]);
+  const ready = !batch && view === 'market' && size > 0 && keyword === search.trim();
   const query = useQuery({
     queryKey: ['stock-sidebar', keyword, page, size],
     queryFn: ({ signal }) =>
@@ -170,15 +181,16 @@ function useSidebar(origin: ReturnType<typeof stockListOrigin>) {
   });
   // Keep the last successful page visible during navigation and on a failed request.
   const [previous, setPrevious] = useState<typeof query.data>();
-  const local = stockSlice(list.filtered, page, size || 1);
+  const local = stockSlice(batch ?? list.filtered, page, size || 1);
   const current =
-    view === 'watchlist'
+    batch || view === 'watchlist'
       ? local
       : ready
         ? (query.data ?? (previous?.page_size === size ? previous : undefined))
         : undefined;
   const pages = size && current ? Math.ceil(current.total / size) : 0;
   useLayoutEffect(() => {
+    if (batch) return;
     if (view === 'watchlist') {
       if (size && !watchlist.loading && !watchlist.error && page !== local.page) go(local.page);
     } else if (ready && query.data) {
@@ -194,6 +206,7 @@ function useSidebar(origin: ReturnType<typeof stockListOrigin>) {
     page,
     size,
     pages,
+    batch,
     local.page,
     ready,
     query.data,
@@ -218,6 +231,7 @@ function useSidebar(origin: ReturnType<typeof stockListOrigin>) {
       reset();
       list.setSearch(value);
     },
+    batch,
     items: current?.items ?? [],
     securities: query,
     searching: !size || (view === 'watchlist' ? watchlist.loading : !current && !failed),
@@ -241,6 +255,7 @@ function StockList({
 }) {
   const { view, search, changeView, setSearch, watchlist, securities, searching, items } = list;
   const scroll = useRef<HTMLDivElement>(null);
+  const batch = 'batch' in list ? list.batch : undefined;
   const measure = 'measure' in list ? list.measure : undefined;
   useLayoutEffect(() => {
     const area = scroll.current;
@@ -264,27 +279,35 @@ function StockList({
   return (
     <>
       <div className="stock-list-controls">
-        <Segmented<'market' | 'watchlist'>
-          block
-          aria-label="股票列表范围"
-          value={view}
-          options={[
-            { label: '全部股票', value: 'market' },
-            { label: `自选 ${watchlist.items.length}`, value: 'watchlist' },
-          ]}
-          onChange={changeView}
-        />
-        <Input
-          aria-label="搜索股票"
-          placeholder="输入股票代码或名称"
-          prefix={<SearchOutlined />}
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          allowClear
-        />
+        {batch ? (
+          <strong>选股结果 · {batch.length} 只</strong>
+        ) : (
+          <>
+            <Segmented<'market' | 'watchlist'>
+              block
+              aria-label="股票列表范围"
+              value={view}
+              options={[
+                { label: '全部股票', value: 'market' },
+                { label: `自选 ${watchlist.items.length}`, value: 'watchlist' },
+              ]}
+              onChange={changeView}
+            />
+            <Input
+              aria-label="搜索股票"
+              placeholder="输入股票代码或名称"
+              prefix={<SearchOutlined />}
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              allowClear
+            />
+          </>
+        )}
       </div>
       <div className="stock-sidebar-scroll" ref={scroll}>
-        {view === 'watchlist' && watchlist.error ? (
+        {batch && !batch.length ? (
+          <Empty description="选股结果已失效，请返回公式选股重新执行。" />
+        ) : view === 'watchlist' && watchlist.error ? (
           <Alert
             type="error"
             title="自选加载失败"
@@ -316,13 +339,18 @@ function StockList({
         ) : (
           <Empty
             description={
-              view === 'watchlist' && !search.trim() ? '自选暂为空。可从全部股票加入自选。' : '没有找到匹配的股票'
+              view === 'watchlist' && !search.trim()
+                ? '自选暂为空。可从全部股票加入自选。'
+                : '没有找到匹配的股票'
             }
           />
         )}
       </div>
       {'pager' in list ? (
-        <StockPager key={view + ':' + search + ':' + list.pager.page + ':' + list.pager.pages} {...list.pager} />
+        <StockPager
+          key={view + ':' + search + ':' + list.pager.page + ':' + list.pager.pages}
+          {...list.pager}
+        />
       ) : (
         !searching &&
         view === 'market' &&
@@ -352,7 +380,17 @@ function returnLabel(source: string) {
 }
 
 function StockDetail({ code, date, source }: { code: string; date?: string; source: string }) {
-  const list = useSidebar(stockListOrigin(source));
+  const { state } = useLocation();
+  const userId = useTokenStore((s) => s.userId);
+  const screenerRunId = state?.screenerRunId;
+  const visit = recall(userId, source, screenerRunId);
+  const items = visit?.last.data.items;
+  const batch = source.startsWith('/formulas/screener')
+    ? items?.some((item) => item.stock_code === code)
+      ? items
+      : []
+    : undefined;
+  const list = useSidebar(stockListOrigin(source), batch, code);
   const container = useRef<HTMLElement>(null);
   const panels = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
@@ -400,7 +438,7 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
           return (
             <Link
               to={stockQuotePath(stock.stock_code, date)}
-              state={{ stockQuoteReturn: source }}
+              state={{ stockQuoteReturn: source, screenerRunId }}
               aria-current={current ? 'page' : undefined}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -419,7 +457,7 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
   return (
     <section className="stock-board" ref={container}>
       <div className="stock-board-nav">
-        <Link className="stock-board-back" to={source}>
+        <Link className="stock-board-back" to={source} state={{ screenerRunId }}>
           ← 返回{returnLabel(source)}
         </Link>
         {(compact || collapsed) && (

@@ -1,3 +1,4 @@
+import { recall, remember } from '@/features/research/screening/navigation';
 import { uniqueKey } from '@/features/research/hub';
 import { snapshot } from '@/features/research/screening/session';
 import { useScreen } from '@/features/research/screening/useScreen';
@@ -81,9 +82,13 @@ export default function FormulaScreener() {
 }
 
 function Screener() {
-  const { pathname, search } = useLocation();
+  const { pathname, search, state, key } = useLocation();
   const { message, modal } = App.useApp();
   const userId = useTokenStore((state) => state.userId);
+  const source = pathname + search;
+  const [restored] = useState(() => recall(userId, source, state?.screenerRunId, key));
+  const draft = restored?.draft;
+  const [page, setPage] = useState(restored?.page ?? 1);
   const qc = useQueryClient();
   const [searchParams] = useSearchParams();
   const sourceStrategyId = Number(searchParams.get('strategy_id') || 0);
@@ -99,28 +104,30 @@ function Screener() {
         ? watchlist.items.map((item) => item.stock_code)
         : parseStockCodes(searchParams.get('stocks') ?? '');
   const importedDate = searchParams.get('date');
-  const trading = useScreenDate(importedDate);
+  const trading = useScreenDate(draft?.date ?? importedDate);
   const { value: asOf, change: setAsOf, calendar } = trading;
-  const [expr, setExpr] = useState('CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
-  const [loadedVersionId, setLoadedVersionId] = useState(0);
+  const [expr, setExpr] = useState(draft?.formula ?? 'CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
+  const [loadedVersionId, setLoadedVersionId] = useState(draft?.version ?? 0);
   const [mode, setMode] = useState<UniverseMode>(() =>
-    importedStockCodes.length || pool ? 'manual' : 'filtered',
+    draft?.mode ?? (importedStockCodes.length || pool ? 'manual' : 'filtered'),
   );
-  const [exchange, setExchange] = useState<string | undefined>();
-  const [industry, setIndustry] = useState<string | undefined>();
-  const [manualCodes, setManualCodes] = useState(() => importedStockCodes.join(' '));
+  const [exchange, setExchange] = useState(draft?.exchange);
+  const [industry, setIndustry] = useState(draft?.industry);
+  const [manualCodes, setManualCodes] = useState(() => draft?.manual ?? importedStockCodes.join(' '));
   const [manualSearch, setManualSearch] = useState('');
   const [manualKeyword, setManualKeyword] = useState('');
-  const [maxUniverse, setMaxUniverse] = useState(() => Math.min(1000, Math.max(500, importedStockCodes.length)));
+  const [maxUniverse, setMaxUniverse] = useState(
+    () => draft?.limit ?? Math.min(1000, Math.max(500, importedStockCodes.length)),
+  );
   const [saveOpen, setSaveOpen] = useState(false);
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
-  const [savedBatch, setSavedBatch] = useState<number>();
+  const [savedBatch, setSavedBatch] = useState(restored?.savedBatch);
   const [selectedStock, setSelectedStock] = useState<ScreenerRow | null>(null);
   const [form] = Form.useForm<SaveFormulaForm>();
   const hasStrategySource = searchParams.has('strategy_id') || searchParams.has('version_id');
   const validSource = sourceStrategyId > 0 && sourceVersionId > 0;
   const manualEdited = useRef(false);
-  const accountPoolLoaded = useRef(false);
+  const accountPoolLoaded = useRef(!!draft);
   useEffect(() => {
     if (pool === 'watchlist' && !watchlist.loading && !watchlist.error && !accountPoolLoaded.current) {
       accountPoolLoaded.current = true;
@@ -221,7 +228,16 @@ function Screener() {
     [expr, profile, asOf, mode, maxUniverse, manualCodes, exchange, industry, sourceStrategyId, sourceVersionId],
   );
   const universe = input.codes;
-  const session = useScreen(input);
+  const session = useScreen(input, restored);
+  const last = session.last;
+  useLayoutEffect(() => {
+    if (!last) return;
+    remember({
+      userId, source, key, last, page, savedBatch, error: session.error,
+      draft: { ...input, formula: expr, manual: manualCodes, exchange, industry },
+    });
+  }, [userId, source, key, last, page, savedBatch, session.error, input, expr, manualCodes, exchange, industry]);
+  const quoteState = { stockQuoteReturn: source, screenerRunId: last?.runId };
   const runScreen = () => {
     if (!sourceReady) {
       message.error('该策略版本的公式尚不可用');
@@ -242,6 +258,7 @@ function Screener() {
     }
     setSelectedCodes([]);
     setSavedBatch(undefined);
+    setPage(1);
     void session.run(trading.reject);
   };
   const compact = !Grid.useBreakpoint().md;
@@ -785,7 +802,7 @@ function Screener() {
                           {exchangeNames[row.exchange] ?? row.exchange} · {row.industry}
                           <Link
                             to={stockQuotePath(row.stock_code, selectedDate)}
-                            state={{ stockQuoteReturn: pathname + search }}
+                            state={quoteState}
                           >
                             查看行情
                           </Link>
@@ -833,7 +850,7 @@ function Screener() {
                     render: (_, row) => (
                       <Link
                         to={stockQuotePath(row.stock_code, selectedDate)}
-                        state={{ stockQuoteReturn: pathname + search }}
+                        state={quoteState}
                         onClick={(event) => event.stopPropagation()}
                       >
                         查看行情
@@ -861,7 +878,7 @@ function Screener() {
                   },
                 ]
           }
-          pagination={{ pageSize: 20, showSizeChanger: false }}
+          pagination={{ current: page, onChange: setPage, pageSize: 20, showSizeChanger: false }}
           locale={{ emptyText: <Empty description={phase} style={{ padding: 32 }} /> }}
         />
       </Card>

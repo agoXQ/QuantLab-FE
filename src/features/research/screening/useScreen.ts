@@ -1,7 +1,8 @@
+import { uniqueKey } from '../hub';
 import { useRef, useReducer } from 'react';
 import { formulaApi, type ScreenResult } from '@/api/formula';
 import { changes, type Snapshot } from './session';
-type Completed = { id: number; input: Snapshot; data: ScreenResult };
+export type Completed = { runId: string; id: number; input: Snapshot; data: ScreenResult };
 type Session = { last?: Completed; error: string; pending: boolean };
 type Event = { type: 'run' } | { type: 'complete'; result: Completed } | { type: 'fail'; error: string };
 function reduce(state: Session, event: Event): Session {
@@ -14,10 +15,14 @@ function reduce(state: Session, event: Event): Session {
       return { ...state, pending: false, error: event.error };
   }
 }
-export function useScreen(current: Snapshot) {
-  const [{ last, error, pending }, dispatch] = useReducer(reduce, { pending: false, error: '' });
+export function useScreen(current: Snapshot, restored?: Pick<Session, 'last' | 'error'>) {
+  const [{ last, error, pending }, dispatch] = useReducer(reduce, {
+    pending: false,
+    error: restored?.error ?? '',
+    last: restored?.last,
+  });
   const lock = useRef(false);
-  const seq = useRef(0);
+  const seq = useRef(restored?.last?.id ?? 0);
   const diff = last ? changes(last.input, current) : [];
   const active = !!last && !error && !pending && !diff.length;
   async function run(rejectDate: (date: string) => void) {
@@ -35,7 +40,10 @@ export function useScreen(current: Snapshot) {
         universe_filter: mode === 'manual' ? { stock_codes: codes } : { exchange, industry },
       });
       if (data.formula_profile !== profile) throw Error('选股返回的口径与所选口径不一致');
-      dispatch({ type: 'complete', result: { id, input: current, data } });
+      dispatch({
+        type: 'complete',
+        result: { id, runId: uniqueKey(), input: current, data },
+      });
     } catch (e) {
       if (e instanceof Error && 'reason' in e && e.reason === 'INVALID_SCREEN_DATE') rejectDate(current.date);
       dispatch({ type: 'fail', error: e instanceof Error ? e.message : '请稍后重试' });

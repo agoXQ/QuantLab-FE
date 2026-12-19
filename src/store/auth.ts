@@ -1,3 +1,4 @@
+import { clearScreen } from '@/features/research/screening/navigation';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 
@@ -32,3 +33,7 @@ export const useTokenStore = create<AuthState>()(
     { name: 'quantlab-auth' },
   ),
 );
+
+useTokenStore.subscribe((next, previous) => {
+  if (next.userId !== previous.userId || next.isAuthenticated !== previous.isAuthenticated) clearScreen();
+});
