@@ -26,7 +26,6 @@ export type Account = {
   equity: string;
   max_drawdown: string;
   positions: Position[];
-  estimated?: boolean;
   last_outcome?: string;
   stale: boolean;
   as_of?: string;
@@ -40,7 +39,7 @@ export type Order = {
   side: string;
   planned_at: string;
   reason: string;
-  fills: { price: string; qty: number; fee: string; filled_at: string }[];
+  fills: { price: string; qty: number; fee: string; filled_at: string; booked_at?: string }[];
 };
 export type Day = {
   date: string;

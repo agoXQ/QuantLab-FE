@@ -341,13 +341,13 @@ function Create() {
           <div className="fw-note">
             <LockOutlined /> 确认后锁定版本，后续修改不影响本次运行。
             <br />
-            收盘决策，下一交易日开盘模拟成交。{!contest && '仅自己可见。'}
+            每日盘后补数完成后结算并生成计划。下一交易日盘后按当日开盘价模拟成交。{!contest && '仅自己可见。'}
           </div>
           {preview && (
             <div>
-              版本 {preview.version_no} · 首次决策 {cnTime(preview.first_close)}
+              版本 {preview.version_no} · 首次收盘 {cnTime(preview.first_close)}
               <br />
-              最早成交 {cnTime(preview.earliest_open)}
+              最早模拟成交 {cnTime(preview.earliest_open)}
               <div>{preview.rules}</div>
             </div>
           )}
@@ -481,8 +481,8 @@ function Detail({ id }: { id: string }) {
             <Tag color={running ? 'green' : 'default'}>{status[a.status]}</Tag>
           </Space>
           <div className="fw-muted">
-            {contest ? '公开参赛' : '仅自己可见'} · 首次决策 {cnTime(a.first_close)} ·{' '}
-            {a.estimated ? '盘中估值' : '账户估值'} {cnTime(a.as_of)}
+            {contest ? '公开参赛' : '仅自己可见'} · 首次收盘 {cnTime(a.first_close)} ·{' '}
+            最近结算 {cnTime(a.as_of)}
           </div>
         </div>
         {running && <Button onClick={() => set(true)}>{contest ? '退出比赛' : '停止跟踪'}</Button>}
@@ -490,7 +490,7 @@ function Detail({ id }: { id: string }) {
       <Issue error={account.error || history.error || orders.error} />
       {a.last_outcome === 'skipped' && <Alert type="warning" title="错过开盘执行时间，本轮已跳过，未补单" />}
       {(a.stale || a.blocked_reason) && (
-        <Alert type="warning" title={a.blocked_reason || '行情延迟，保留最近有效估值'} />
+        <Alert type="warning" title={a.blocked_reason || '等待补数，保留最近结算结果'} />
       )}
       <div className="fw-stats">
         {stats.map(([k, v]) => (
@@ -516,7 +516,7 @@ function Detail({ id }: { id: string }) {
             <Spin />
           ) : plans.length ? (
             <>
-              <div className="fw-muted">{cnTime(plans[0].planned_at)} 开盘模拟执行</div>
+              <div className="fw-muted">{cnTime(plans[0].planned_at)} 按开盘价模拟，盘后补数完成后入账</div>
               {plans.map((o) => (
                 <div className="fw-order" key={o.code}>
                   <div className="fw-line">
@@ -546,11 +546,11 @@ function Detail({ id }: { id: string }) {
                     ? '等待数据恢复'
                     : a.checked_at
                       ? '本次无待执行计划'
-                      : '等待首次决策'
+                      : '等待首次盘后结算'
               }
             />
           )}
-          {a.checked_at && <div className="fw-muted">上次检查 {cnTime(a.checked_at)}</div>}
+          {a.checked_at && <div className="fw-muted">上次处理 {cnTime(a.checked_at)}</div>}
         </Card>
       </div>
       <Card>
@@ -584,9 +584,10 @@ function Detail({ id }: { id: string }) {
               children: (
                 <>
                   <Grid
-                    heads={['时间', '标的', '方向', '状态', '数量', '成交价', '费用', '原因']}
+                    heads={['模拟成交时间', '入账时间', '标的', '方向', '状态', '数量', '成交价', '费用', '原因']}
                     rows={past.map((o) => [
-                      cnTime(o.fills[0]?.filled_at || o.planned_at),
+                      cnTime(o.fills[0]?.filled_at),
+                      cnTime(o.fills[0]?.booked_at),
                       o.code,
                       o.side === 'BUY' ? '买入' : '卖出',
                       status[o.status],

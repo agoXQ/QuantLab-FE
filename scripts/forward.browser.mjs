@@ -41,7 +41,7 @@ for (const [name, path] of [
       capital: '100000',
       mode: 'private',
       first_close: '2026-12-18T15:00:00+08:00',
-      as_of: '2026-12-21T10:00:00+08:00',
+      as_of: '2026-12-21T15:00:00+08:00',
       cash: '90000',
       equity: '101000',
       daily_pnl: '1000',
@@ -80,6 +80,15 @@ for (const [name, path] of [
                 reason: '突破均线',
                 planned_at: '2026-12-22T09:30:00+08:00',
                 fills: [],
+              },
+              {
+                code: '600001',
+                status: 'FILLED',
+                qty: 100,
+                side: 'BUY',
+                reason: '突破',
+                planned_at: '2026-12-18T09:30:00+08:00',
+                fills: [{ qty: 100, price: '10', fee: '5', filled_at: '2026-12-18T09:30:00+08:00', booked_at: '2026-12-18T21:10:00+08:00' }],
               },
             ];
       if (k === '/forward/accounts/1/daily')
@@ -152,9 +161,12 @@ for (const [name, path] of [
       } else if (name === '账户明细') {
         await see('突破均线');
         await see('600001');
-        await see(/行情延迟/);
+        assert.match(await page.locator('body').innerText(), /等待补数/);
+        await see(/最近结算/);
         await page.getByRole('tab', { name: '成交记录' }).click();
-        await see('暂无记录');
+        await see('模拟成交时间');
+        await see('入账时间');
+        await see(/21:10/);
         await page.getByRole('tab', { name: /当前持仓/ }).click();
         await page.setViewportSize({ width: 375, height: 800 });
         await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth + 1);
