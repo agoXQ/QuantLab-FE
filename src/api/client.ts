@@ -170,7 +170,9 @@ function toApiError(err: AxiosError<ApiEnvelope<unknown>>) {
       : typeof obj.message === 'string'
         ? obj.message
         : err.message;
-    return new ApiError(err.response?.status ?? 0, message, err.response?.status ?? 0);
+    return Object.assign(new ApiError(err.response?.status ?? 0, message, err.response?.status ?? 0), {
+      reason: typeof obj.reason === 'string' ? obj.reason : undefined,
+    });
   }
   return new ApiError(err.response?.status ?? 0, err.message, err.response?.status ?? 0);
 }

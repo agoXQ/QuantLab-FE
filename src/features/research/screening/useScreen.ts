@@ -20,7 +20,7 @@ export function useScreen(current: Snapshot) {
   const seq = useRef(0);
   const diff = last ? changes(last.input, current) : [];
   const active = !!last && !error && !pending && !diff.length;
-  async function run() {
+  async function run(rejectDate: (date: string) => void) {
     if (lock.current) return;
     lock.current = true;
     const id = ++seq.current;
@@ -37,6 +37,7 @@ export function useScreen(current: Snapshot) {
       if (data.formula_profile !== profile) throw Error('选股返回的口径与所选口径不一致');
       dispatch({ type: 'complete', result: { id, input: current, data } });
     } catch (e) {
+      if (e instanceof Error && 'reason' in e && e.reason === 'INVALID_SCREEN_DATE') rejectDate(current.date);
       dispatch({ type: 'fail', error: e instanceof Error ? e.message : '请稍后重试' });
     } finally {
       lock.current = false;

@@ -106,6 +106,9 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
           trials.push(request.postDataJSON());
           data = { plan_type: 'FILTER', formula_hash: 'fixture', formula_profile: trials.at(-1).formula_profile, selection: ['600001.SH'] };
           break;
+        case '/markets/calendar':
+          data = { items: [{ trade_date: '2025-01-03', is_open: true }] };
+          break;
         case '/formulas/screen':
           screens.push(request.postDataJSON());
           data = { plan_type: 'FILTER', formula_hash: 'screen-fixture', formula_profile: screens.at(-1).formula_profile,

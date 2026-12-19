@@ -40,6 +40,7 @@ export function check(id, fn, touch = false) {
       const body = req.postDataJSON();
       calls.push({ path, method, body });
       let data = { items: [] };
+      if (path === '/markets/calendar') data = { items: [{ trade_date: '2026-12-10', is_open: true }] };
       if (path === '/strategies/plan-support') data = { version: 2 };
       if (path === '/strategies' && method === 'POST') {
         state.strategy = { ...body };

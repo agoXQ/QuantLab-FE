@@ -34,7 +34,8 @@ import {
   StockOutlined,
 } from '@ant-design/icons';
 import { KLineChart, mergeMarketBars, KLINE_QUERY_LIMIT } from '@/features/research/screening/KLineChart';
-import dayjs, { type Dayjs } from 'dayjs';
+import dayjs from 'dayjs';
+import { useScreenDate } from '@/features/research/screening/useScreenDate';
 import FormulaEditor from '@/components/FormulaEditor';
 import FormulaDataNotices from '@/components/FormulaDataNotices';
 import { formulaApi, type ScreenResult } from '@/api/formula';
@@ -98,12 +99,10 @@ function Screener() {
         ? watchlist.items.map((item) => item.stock_code)
         : parseStockCodes(searchParams.get('stocks') ?? '');
   const importedDate = searchParams.get('date');
-  const parsedDate = importedDate && /^\d{4}-\d{2}-\d{2}$/.test(importedDate) ? dayjs(importedDate) : null;
+  const trading = useScreenDate(importedDate);
+  const { value: asOf, change: setAsOf, calendar } = trading;
   const [expr, setExpr] = useState('CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
   const [loadedVersionId, setLoadedVersionId] = useState(0);
-  const [asOf, setAsOf] = useState<Dayjs | null>(() =>
-    parsedDate?.isValid() && parsedDate.format('YYYY-MM-DD') === importedDate ? parsedDate : dayjs(),
-  );
   const [mode, setMode] = useState<UniverseMode>(() =>
     importedStockCodes.length || pool ? 'manual' : 'filtered',
   );
@@ -233,7 +232,7 @@ function Screener() {
       message.error('请输入选股公式');
       return;
     }
-    if (!asOf) {
+    if (!trading.valid) {
       message.error('请选择选股交易日');
       return;
     }
@@ -243,7 +242,7 @@ function Screener() {
     }
     setSelectedCodes([]);
     setSavedBatch(undefined);
-    void session.run();
+    void session.run(trading.reject);
   };
   const compact = !Grid.useBreakpoint().md;
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -645,7 +644,18 @@ function Screener() {
                   </Text>
                 </>
               )}
-              <DatePicker aria-label="选股交易日" value={asOf} onChange={setAsOf} style={{ width: '100%' }} />
+              <div onInputCapture={event => {
+                if (event.target instanceof HTMLInputElement) trading.edit(event.target.value);
+              }}>
+                <DatePicker aria-label="选股交易日" value={asOf} onChange={setAsOf}
+                  disabledDate={trading.disabledDate} disabled={calendar.isPending || calendar.isError}
+                  preserveInvalidOnBlur style={{ width: '100%' }} />
+                {calendar.isPending ? <Text>正在加载交易日历</Text> : calendar.isError ? (
+                  <div role="alert">无法确认交易日
+                    <Button type="link" onClick={() => void calendar.refetch()}>重试日历</Button>
+                  </div>
+                ) : !trading.valid && <Text type="danger">请选择有效交易日</Text>}
+              </div>
               <InputNumber
                 min={1}
                 max={1000}
@@ -911,7 +921,7 @@ function Screener() {
         <span role="status">{phase}</span>
         {!!session.diff.length && <Button onClick={restore}>恢复上次条件</Button>}{' '}
         <Button
-          disabled={!sourceReady}
+          disabled={!sourceReady || !trading.valid}
           aria-label="开始选股"
           type="primary"
           icon={<PlayCircleOutlined />}
