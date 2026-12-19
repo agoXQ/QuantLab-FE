@@ -262,6 +262,7 @@ export default function StrategyDetail() {
             <Button icon={<ForkOutlined />} loading={forkMutation.isPending} onClick={() => meId ? forkMutation.mutate() : navigate(login)}>
               {meId ? '复制到我的策略' : '登录后复制策略'}
             </Button>
+            {import.meta.env.VITE_FORWARD_ENABLED === "true" && isOwner && activeVersion && <Button disabled={activeVersion.can_execute_strategy === false} onClick={() => navigate(`/forward/new?strategy=${sid}&version=${activeVersion.id}`)}>开启模拟盘</Button>}
             {isOwner && (
               <Button icon={<EditOutlined />} onClick={() => navigate(`/strategies/${sid}/edit`)}>
                 编辑

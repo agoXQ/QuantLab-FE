@@ -120,6 +120,7 @@ export default function Rankings() {
         <Space>
           <TrophyOutlined style={{ color: '#f0b90b', fontSize: 20 }} />
           <Title level={4} style={{ margin: 0 }}>排行榜</Title>
+          {import.meta.env.VITE_FORWARD_ENABLED === "true" && <Link to="/forward/arena">策略竞技场</Link>}
         </Space>
         <Space wrap>
           <Segmented value={scope} onChange={(value) => setScope(value as RankingScope)} options={[{ label: '策略排行', value: 'strategy' }, { label: '训练排行', value: 'training' }]} />

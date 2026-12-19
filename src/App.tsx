@@ -27,6 +27,8 @@ const StockBoard = lazy(() => import('@/pages/StockBoard'));
 const MarketCenter = lazy(() => import('@/pages/MarketCenter'));
 const StrategyList = lazy(() => import('@/pages/StrategyList'));
 const StrategyDetail = lazy(() => import('@/pages/StrategyDetail'));
+const Forward = lazy(() => import("@/features/forward/Forward"));
+const forwardEnabled = import.meta.env.VITE_FORWARD_ENABLED === "true";
 const StrategyEditor = lazy(() => import('@/pages/StrategyEditor'));
 const Rankings = lazy(() => import('@/pages/Rankings'));
 import {legacy} from '@/features/research/hub';
@@ -121,6 +123,7 @@ function AppRoutes() {
             <Route path="/strategies" element={<StrategyList />} />
             <Route path="/strategies/:id" element={<StrategyDetail />} />
             <Route path="/rankings" element={<Rankings />} />
+            {forwardEnabled && <Route path="/forward/arena" element={<Forward view="arena" />} />}
             <Route path="/community" element={<Community />} />
             <Route path="/community/:id" element={<CommunityDetail />} />
             <Route
@@ -131,6 +134,8 @@ function AppRoutes() {
               }
             >
               <Route path="/workspace" element={<Dashboard />} />
+              {forwardEnabled && <Route path="/forward" element={<Forward view="account" />} />}
+              {forwardEnabled && <Route path="/forward/new" element={<Forward view="new" />} />}
               <Route path="/strategies/new" element={<StrategyEditor />} />
               <Route path="/strategies/:id/edit" element={<StrategyRoute />} />
               <Route path="/strategies/:id/backtest" element={<BacktestCreate />} />

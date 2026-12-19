@@ -37,11 +37,14 @@ const navItems = {
   learn: { key: '/learn', icon: <FunctionOutlined />, label: '入门教程' },
 };
 const menuItems = Object.values(navItems);
+const forwardLink = { key: "/forward", icon: <StockOutlined />, label: "策略模拟盘" };
+if (import.meta.env.VITE_FORWARD_ENABLED === "true") menuItems.splice(3, 0, forwardLink);
 
 const switcherLinks = [
   navItems.workspace,
   { ...navItems.markets, label: '行情' },
   navItems.strategies,
+  ...(import.meta.env.VITE_FORWARD_ENABLED === "true" ? [forwardLink] : []),
   { ...navItems.trainings, label: '训练' },
   navItems.community,
   { ...navItems.rankings, label: '排行' },
