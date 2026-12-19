@@ -1,3 +1,7 @@
+import { failureText, jobPercent, phaseText, previewLink } from '@/utils/jobDiagnostic';
+import { useState } from 'react';
+import { Select } from 'antd';
+import { queueText } from '@/utils/queueText';
 import { useParams, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -70,6 +74,7 @@ export default function BacktestDetail() {
     enabled: !!jobId,
     refetchInterval: (q) => {
       const st = q.state.data?.job.status;
+      if (q.state.data?.job.quota_status === 'pending') return 10000;
       return resolveFormulaProfile(q.state.data?.job.formula_profile) !== QUANTLAB_PROFILE && (st === 'RUNNING' || st === 'QUEUED' || st === 'CREATED') || replayIsActive(q.state.data?.job.replay_migration) ? 3000 : false;
     },
   });
@@ -125,13 +130,18 @@ export default function BacktestDetail() {
   const job = jobBundle?.job;
   if (!job) return <Empty description="回测任务不存在" />;
 
+  const settlement: Record<string,string> = {
+    pending: '额度待核对，正在同步结算结果', consumed: '已使用 1 次回测额度',
+    held: '已预占 1 次回测额度', released: '预占额度已释放，本次未扣额',
+    refunded: '已返还 1 次回测额度', unknown: '额度状态暂不可用，请稍后核对',
+  };
   const fromMcp = job.mcp_charged === true;
   const replay = job.replay_migration;
   const historic = resolveFormulaProfile(job.formula_profile) === QUANTLAB_PROFILE;
   const done = job.status === 'COMPLETED';
   const running = job.status === 'RUNNING' || job.status === 'QUEUED';
   const failed = job.status === 'FAILED' || job.status === 'CANCELLED';
-  const progress = Math.min(100, Math.max(0, Math.round((job.progress ?? 0) * 1000) / 10));
+  const progress = jobPercent(job);
   const executionMode = jobBundle?.config?.execution_mode === 'rebalance' ? '组合轮动/再平衡' : '交易型策略';
 
   const tradeColumns = [
@@ -251,7 +261,7 @@ export default function BacktestDetail() {
               取消任务
             </Button>
           )}
-          {failed && !historic && !fromMcp && (
+          {failed && !historic && !fromMcp && job.retryable !== false && !job.requires_new_preview && (
             <Button type="primary" size="small" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>
               重试任务
             </Button>
@@ -262,9 +272,10 @@ export default function BacktestDetail() {
         </Space>
       </div>
 
-      {job.status === 'CREATED' && <Alert type="info" showIcon message="已保存，等待派发" />}
+      {done && <ReportComparison key={jobId} id={jobId} />}
+      {(running || job.status === 'CREATED') && <Alert type={job.scheduling?.delayed ? 'warning' : 'info'} showIcon message={queueText(job)} />}
       {fromMcp && <Alert type="info" showIcon
-        message="通过 MCP 受理的回测已计入任务额度，失败或取消不会再次扣减。"
+        message={settlement[job.quota_status ?? "unknown"] ?? settlement.unknown}
         description={done && !report && !reportError ? '报告尚未就绪，请稍后刷新。' : '关闭客户端不会中断任务，可随时从网站查看。'} />}
       {replay && (
         <Alert showIcon type={replay.status === 'blocked' || replay.status === 'failed' ? 'warning' : 'info'}
@@ -302,7 +313,7 @@ export default function BacktestDetail() {
           <div style={{ marginTop: 16 }}>
             <Progress percent={progress} status="active" strokeColor="#16c784" />
             <Text type="secondary" style={{ fontSize: 12 }}>
-              回测执行中，页面每 3 秒自动刷新。当前进度来自后端交易日回放进度。
+              {phaseText(job)}。页面每 3 秒自动刷新。
             </Text>
           </div>
         )}
@@ -315,12 +326,27 @@ export default function BacktestDetail() {
         <Space direction="vertical" size={16} style={{ width: '100%' }}>
           <Row gutter={[12, 12]}>
             <Col xs={12} md={6}><MetricCard title="累计收益" value={report.total_return * 100} precision={2} suffix="%" valueColor={report.total_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
-            <Col xs={12} md={6}><MetricCard title="年化收益" value={report.annual_return * 100} precision={2} suffix="%" valueColor={report.annual_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
+            <Col xs={12} md={6}><MetricCard title="线性年化收益率" value={report.annual_return * 100} precision={2} suffix="%" valueColor={report.annual_return >= 0 ? '#16c784' : '#ea3943'} /></Col>
             <Col xs={12} md={6}><MetricCard title="夏普比率" value={report.sharpe_ratio} precision={2} valueColor={report.sharpe_ratio >= 1 ? '#16c784' : '#e6edf3'} /></Col>
             <Col xs={12} md={6}><MetricCard title="最大回撤" value={report.max_drawdown * 100} precision={2} suffix="%" valueColor="#ea3943" /></Col>
-            <Col xs={12} md={6}><MetricCard title="胜率" value={report.win_rate * 100} precision={1} suffix="%" /></Col>
+            <Col xs={12} md={6}>{report.cycle_metrics?.sell_count === 0
+              ? <Card className="metric-card" size="small"><Text type="secondary">成交价差胜率</Text><div>不可用（无卖出成交）</div></Card>
+              : <MetricCard title="成交价差胜率" value={report.win_rate * 100} precision={2} suffix="%" />}</Col>
             <Col xs={12} md={6}><MetricCard title="波动率" value={report.volatility * 100} precision={2} suffix="%" /></Col>
           </Row>
+          <Card title="复合增长与周期归因">
+            <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }}>
+              <Descriptions.Item label="复合年化收益率 CAGR">
+                {report.cagr == null ? '不可用（期间或资产数据不足）' : (report.cagr * 100).toFixed(2) + '%'}
+                {report.years != null && report.years > 0 && (' · ' + report.years.toFixed(2) + ' 年' + (report.years < 1 ? '（短期外推）' : ''))}
+              </Descriptions.Item>
+              {([['cycle_win_rate','完整持仓周期净胜率'],['mean_win','平均盈利（元）'],['mean_loss','平均亏损绝对值（元）'],['payoff_ratio','盈亏比'],['profit_factor','Profit Factor']] as const).map(([key,label]) => {
+                const value = report.cycle_metrics?.[key];
+                return <Descriptions.Item key={key} label={label}>{value == null ? '不可用（缺少样本或有效分母）' : key === 'cycle_win_rate' ? (value * 100).toFixed(2) + '%' : value.toFixed(2)}</Descriptions.Item>;
+              })}
+            </Descriptions>
+            <Text type="secondary">线性年化按交易日折算，CAGR 按自然年复利计算。价差胜率按卖出价高于平均买价统计（{report.cycle_metrics?.sell_count ?? '—'} 笔）。周期净胜率按清仓后扣费盈利统计（{report.cycle_metrics?.closed_cycles ?? '—'} 个完整周期），未平仓与非卖出移除不计入。</Text>
+          </Card>
           <Card title={<Text strong>净值曲线</Text>}>
             {report.equity_curve?.length ? (
               <EquityChart points={report.equity_curve} height={280} />
@@ -337,8 +363,10 @@ export default function BacktestDetail() {
                 type="error"
                 showIcon
                 message="回测失败"
-                description={job.error_message || '未知错误'}
-                action={!fromMcp && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
+                description={failureText(job)}
+                action={job.requires_new_preview && job.strategy_id && job.version_id
+                  ? <Button href={previewLink(job)}>重新预检</Button>
+                  : !fromMcp && job.retryable !== false && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
                 style={{ margin: '16px 0' }}
               />
             ) : job.status === 'CANCELLED' ? (
@@ -346,7 +374,7 @@ export default function BacktestDetail() {
                 type="warning"
                 showIcon
                 message="回测已取消"
-                description={job.error_message || (fromMcp ? '如需再次运行，请重新预检。' : '可以点击重试重新排队执行')}
+                description={failureText(job)}
                 action={!fromMcp && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
                 style={{ margin: '16px 0' }}
               />
@@ -429,4 +457,40 @@ export default function BacktestDetail() {
       )}
     </Space>
   );
+}
+
+function ReportComparison({ id }: { id: number }) {
+  const [candidate, select] = useState<number>();
+  const [expectedChanges, setChanges] = useState<string[]>([]);
+  const reports = useQuery({ queryKey: ['comparison-options', id], queryFn: () => backtestApi.list({ limit: 100 }) });
+  const query = useQuery({
+    queryKey: ['comparison', id, candidate, expectedChanges],
+    enabled: !!candidate,
+    queryFn: () => backtestApi.compare(id, candidate!, expectedChanges),
+  });
+  const result = query.data;
+  const labels = {full: '完全可比', conditional: '条件可比', incomparable: '不可比'};
+  const rules = ['formula_text','ranking_rule','buy_rule','sell_rule','position_rule','rebalance_rule','risk_rule','trading_plan','decision_policy'];
+  return <Card size="small" title="以本报告为基准对比" style={{ marginBottom: 16 }}>
+    <Space wrap>
+      <Select placeholder="选择已完成的回测" allowClear style={{width:230}} loading={reports.isLoading}
+        onChange={select} value={candidate} options={reports.data?.items.filter(j => j.status === 'COMPLETED' && j.id !== id)
+          .map(j => ({value:j.id,label:'#'+j.id+' '+j.name}))} />
+      <Select mode="multiple" placeholder="声明预期变动的规则" style={{minWidth:260}}
+        options={rules.map(value=>({value,label:value}))} value={expectedChanges} onChange={setChanges}/>
+    </Space>
+    {query.isError && <Alert type="warning" message="暂时无法核对两份报告" />}
+    {candidate && result && <Alert type={result.level === 'full' ? 'success' : 'warning'}
+      message={labels[result.level]} description={[
+        result.changed?.length ? '规则变化 '+result.changed.join('、') : '',
+        result.reasons?.map(key => [key,result.remediation?.[key]].filter(Boolean).join(' · ')).join('、'),
+        result.level==='full' && result.delta_pp != null ? '累计收益差 '+result.delta_pp.toFixed(4)+' 个百分点' :
+          '不能严格归因。请在 MCP 中按原参数统一预热后重新批量预检。',
+      ].filter(Boolean).join(' · ')} />}
+    {candidate && result && result.level !== 'full' && (
+      <Typography.Paragraph copyable={{text:
+        '请读取本人回测 #' + id + ' 与 #' + candidate + ' 的报告，逐项复核原策略版本、日期、证券池与费用。缺失参数先列明，禁止猜测。参数齐备时用 backtest_batch_preview 在同一批次统一预热，仅预检并展示差异，等待确认。'
+      }} style={{marginTop:12}}>复制统一预热预检指令</Typography.Paragraph>
+    )}
+  </Card>;
 }

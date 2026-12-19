@@ -91,7 +91,24 @@ export interface ReplayMigration {
 }
 
 export interface BacktestJob {
+  stage?: string;
+  stage_elapsed_ms?: number;
+  error_code?: string;
+  diagnostic_id?: string;
+  retryable?: boolean;
+  requires_new_preview?: boolean;
+  differences?: Array<{field:string; start:string; end:string; count:number; expected:string; actual:string}>;
+  scheduling?: {
+    stage: string;
+    queue_position?: number;
+    queued_ms?: number;
+    stage_elapsed_ms?: number;
+    estimated_finish_at?: string;
+    sampled_at: string;
+    delayed?: boolean;
+  };
   mcp_charged?: boolean;
+  quota_status?: string;
   replay_migration?: ReplayMigration;
   formula_profile?: FormulaProfile | '';
   daily_snapshot_id?: string;
@@ -114,6 +131,10 @@ export interface BacktestJob {
 }
 
 export interface PerformanceReport {
+  cagr?: number | null;
+  years?: number;
+  cagr_reason?: string;
+  cycle_metrics?: Record<string,number> | null;
   job_id: number;
   annual_return: number;
   total_return: number;

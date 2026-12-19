@@ -11,6 +11,10 @@ function requireReport(jobId: number, data: { report?: PerformanceReport | null;
 }
 
 export const backtestApi = {
+  compare: (id: number, candidate: number, changes: string[]) =>
+    apiClient.get<{level: 'full'|'conditional'|'incomparable'; reasons: string[]; changed: string[]; delta_pp?: number; remediation?: Record<string,string>}>(
+      `/backtests/${id}/compare/${candidate}`, {params: new URLSearchParams(changes.map(key => ['change', key]))}
+    ).then(r => r.data),
   create: (data: {
     require_plan_version?: number;
     decision_policy?: BacktestConfig["decision_policy"];
