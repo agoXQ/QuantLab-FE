@@ -14,6 +14,7 @@ export interface ApiEnvelope<T> {
 }
 
 export class ApiError extends Error {
+  transportCode?: string;
   reason?: string;
   code: number;
   requestId?: string;
@@ -174,5 +175,5 @@ function toApiError(err: AxiosError<ApiEnvelope<unknown>>) {
       reason: typeof obj.reason === 'string' ? obj.reason : undefined,
     });
   }
-  return new ApiError(err.response?.status ?? 0, err.message, err.response?.status ?? 0);
+  return Object.assign(new ApiError(err.response?.status ?? 0, err.message, err.response?.status ?? 0), { transportCode: err.code });
 }

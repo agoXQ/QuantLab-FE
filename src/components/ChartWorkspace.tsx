@@ -294,7 +294,7 @@ function MultiChart({
     [open, closed],
   );
   const [period, setPeriod] = useState(1);
-  const { rows, failed, reload } = useChartContext(
+  const { rows, failure, loading, loaded, reload } = useChartContext(
     bars,
     contextGroups(ids, open).join(','),
     code,
@@ -340,8 +340,27 @@ function MultiChart({
         </>
       ),
     });
+  const emptyLabels = useMemo(
+    () =>
+      panes.map(({ id, series }) => {
+        const noSeries =
+          loaded &&
+          !chartDefinitions[id] &&
+          !series.some((s) => Array.from(s.values.values()).some((v) => v != null && Number.isFinite(v)));
+        if (!noSeries) return null;
+        const shortHistory =
+          closed.length < 120 &&
+          (id === 'turnover' || id === 'valuation') &&
+          Array.from(rows.values()).some(({ values }) =>
+            id === 'turnover' ? values.turnover != null : values.pe != null || values.pb != null,
+          );
+        return training ? '暂无可见数据' : shortHistory ? '历史不足' : '暂无数据';
+      }),
+    [panes, loaded, closed, rows, training],
+  );
   const headers = panes.map(({ id, series }, j) => {
     const i = paneKeys.indexOf(id);
+    const eventReady = id === 'top' ? row?.top_ready : id === 'limit' && row?.limit_ready;
     return (
       <div className="ql-pane" data-indicator={id} key={id}>
         <button onClick={() => library(j)}>{names[i]} ▾</button>
@@ -349,6 +368,7 @@ function MultiChart({
           ⓘ
         </button>
         <div>
+          {emptyLabels[j] && !eventReady && <span>{emptyLabels[j]}</span>}
           {series.map((s) => (
             <span key={s.label} style={{ color: s.color }}>
               {s.label} {fmt(idx == null ? null : s.values.get(idx))}
@@ -442,9 +462,17 @@ function MultiChart({
           {controls}
         </>
       )}
-      {failed && (
+      {loading && <small role="status">附加行情加载中…</small>}
+      {failure && (
         <div className="ql-row">
-          附加行情加载失败<button onClick={reload}>重试</button>
+          <span role="alert">
+            {failure === 'timeout'
+              ? '查询超时，请重试'
+              : failure === 'denied'
+                ? '无权查看附加行情'
+                : '附加行情加载失败'}
+          </span>
+          {failure !== 'denied' && <button onClick={reload}>重试</button>}
         </div>
       )}
       {ids.includes('obv') && (
@@ -460,9 +488,11 @@ function MultiChart({
           ))}
         </div>
       )}
-      {panes.some((p) => p.series.some((s) => idx == null || s.values.get(idx) == null)) && (
-        <div className="ql-note">— 历史不足、无事件或当前数据不可用</div>
-      )}
+      {!failure &&
+        !loading &&
+        panes.some((p) => p.series.some((s) => idx == null || s.values.get(idx) == null)) && (
+          <div className="ql-note">— 历史不足、无事件或当前数据不可用</div>
+        )}
       {ids.some((x) => !chartDefinitions[x]) && (
         <div className="ql-note">
           {training ? '训练仅显示有当时可见证据的数据。' : ''}

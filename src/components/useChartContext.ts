@@ -4,7 +4,7 @@ import type { ContextRow } from '@/indicators/stockIndicators';
 import type { KLineBar } from '@/types';
 
 type WindowResult = { version: string; rows: ContextRow[]; next?: string };
-type Cached = { key: string; rows: Map<number, ContextRow>; failed?: boolean };
+type Cached = { key: string; rows: Map<number, ContextRow>; failure?: 'timeout' | 'denied' | 'error' };
 const empty = new Map<number, ContextRow>();
 export function useChartContext(
   bars: KLineBar[],
@@ -65,13 +65,21 @@ export function useChartContext(
     read().catch(async (error) => {
       if (controller.signal.aborted) return;
       if (error instanceof ApiError && error.status === 409) reloadRef.current?.();
-      if (!controller.signal.aborted) set({ key, rows: empty, failed: true });
+      const api = error instanceof ApiError ? error : undefined;
+      const timedOut =
+        api?.status === 504 || api?.transportCode === 'ECONNABORTED' || api?.transportCode === 'ETIMEDOUT';
+      const denied = api?.status === 401 || api?.status === 403;
+      if (!controller.signal.aborted) {
+        set({ key, rows: empty, failure: timedOut ? 'timeout' : denied ? 'denied' : 'error' });
+      }
     });
     return () => controller.abort();
   }, [bars, key, session, code, groups, historyVersion]);
   return {
     rows: result?.key === key ? result.rows : empty,
-    failed: result?.key === key && result.failed,
+    failure: result?.key === key ? result.failure : undefined,
+    loaded: result?.key === key && !result.failure,
+    loading: Boolean(groups && bars.length && (code || session) && result?.key !== key),
     reload: () => refresh((n) => n + 1),
   };
 }
