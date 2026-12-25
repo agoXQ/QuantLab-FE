@@ -2,7 +2,17 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { apiClient, ApiError } from '@/api/client'
 import type { Props } from './api'
 
-type Query = { window: string; end?: string }
+type Query = {
+  window: string
+  end?: string
+  database?: string
+  tableId?: string
+  tableSort?: string
+  tableOrder?: string
+  slowSort?: string
+  tablePage?: number
+  slowPage?: number
+}
 type Snapshot<T> = { key: string; data?: T; error?: string }
 
 // Each mounted overview owns one timer and one cancellable request.
@@ -11,7 +21,8 @@ export function useOverview<T>({
   deny,
   initial,
   home,
-}: Props & { home: boolean }) {
+  database = false,
+}: Props & { home: boolean; database?: boolean }) {
   const [body, set] = useState<Query>({
     window: initial.window ?? '15m',
     end: initial.end,
@@ -48,7 +59,9 @@ export function useOverview<T>({
       flight = new AbortController()
       try {
         const { data } = await apiClient.post<T>(
-          '/admin/observability/dashboard',
+          database
+            ? '/admin/observability/database'
+            : '/admin/observability/dashboard',
           body,
           { signal: flight.signal, headers: { 'X-QuantLab-Control': '1' } },
         )
@@ -107,7 +120,7 @@ export function useOverview<T>({
       window.removeEventListener('online', visibility)
       window.removeEventListener('offline', visibility)
     }
-  }, [body, deny, home, key])
+  }, [body, deny, home, key, database])
   const setIntervalSeconds = useCallback((n: number) => {
     seconds.current = n
     change(n)

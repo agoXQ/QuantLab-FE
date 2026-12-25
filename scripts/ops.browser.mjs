@@ -71,6 +71,67 @@ async function scenario(name, run) {
           tasks: section,
         },
       })
+    if (path.endsWith('/database')) {
+      state.requests.push(req.postDataJSON())
+      const q = req.postDataJSON()
+      const ok = { state: 'ok', sampledAt: end, coveredTo: end }
+      if (state.legacy) return route.fulfill({ status: 404 })
+      if (q.database === 'market')
+        await new Promise((resolve) => setTimeout(resolve, 350))
+      return reply({
+        start,
+        end,
+        updatedAt: end,
+        databases: ['market', 'user'],
+        database: req.postDataJSON().database || 'market',
+        capacity: ok,
+        activity: ok,
+        slow: state.gap
+          ? { ...ok, state: 'partial', gaps: [[start, end]] }
+          : ok,
+        tables: [
+          {
+            tableId: '1',
+            schema: 'public',
+            name: q.tablePage === 2 ? 'positions' : 'trades',
+            dataBytes: '6442450944',
+            indexBytes: '2147483648',
+            rows: '49238401',
+            growth: '268435456',
+            seqScan: '30',
+            idxScan: '120',
+            inserted: '45',
+            updated: '12',
+            deleted: '3',
+            growthFrom: start,
+            sampledAt: end,
+            bytes: '8589934592',
+            scansPerMin: 10,
+            writesPerMin: 4,
+          },
+        ],
+        slowRows: state.empty
+          ? []
+          : [
+              {
+                fingerprint: '123',
+                template: 'SELECT …',
+                count: 2,
+                totalMs: 3000,
+                avgMs: 1500,
+                maxMs: 2000,
+                lastAt: end,
+              },
+            ],
+        tableTotal: 51,
+        slowTotal: 1,
+        thresholdMs: 1000,
+        trend: [
+          { at: start, bytes: '8321499136', scansPerMin: 0, writesPerMin: 4 },
+          { at: end, bytes: '8589934592', scansPerMin: 0, writesPerMin: 4 },
+        ],
+      })
+    }
     if (path.endsWith('/logs/search')) {
       const body = req.postDataJSON()
       state.requests.push(body)
@@ -114,6 +175,56 @@ async function scenario(name, run) {
   }
 }
 try {
+  await scenario('database', async (p, s, go) => {
+    await go('admin/monitor')
+    await p.getByRole('button', { name: '数据库监控' }).click()
+    await p.getByText('public.trades', { exact: true }).first().waitFor()
+    await p.getByText('SELECT …', { exact: true }).waitFor()
+    if (process.env.DB_MONITOR_PREVIEW)
+      await p.screenshot({ path: process.env.DB_MONITOR_PREVIEW })
+    await p.getByLabel('业务库').selectOption('user')
+    await p.getByRole('button', { name: '1 小时', exact: true }).click()
+    await p.waitForTimeout(200)
+    assert.equal(s.requests.at(-1).database, 'user')
+    assert.equal(s.requests.at(-1).window, '1h')
+    await p.getByLabel('自动刷新').selectOption('0')
+    await p.getByRole('button', { name: 'public.trades' }).click()
+    await p.getByText('扫描/分 · 峰值 0').waitFor()
+    await p.getByLabel('表排序').selectOption('writes')
+    await p.getByRole('button', { name: '降序 ↓' }).click()
+    await p.getByRole('button', { name: '下一页' }).click()
+    await p.getByRole('button', { name: 'public.positions' }).waitFor()
+    assert.equal(s.requests.at(-1).tableOrder, 'asc')
+    assert.equal(s.requests.at(-1).tableSort, 'writes')
+    assert.equal(s.requests.at(-1).end, end)
+    s.empty = true
+    await p.getByRole('button', { name: '恢复实时' }).click()
+    await p.getByText('该时段无慢 SQL', { exact: true }).waitFor()
+    s.gap = true
+    await p.getByRole('button', { name: '刷新', exact: true }).click()
+    await p.getByText('采集不完整，无法判断').waitFor()
+    await p.setViewportSize({ width: 375, height: 812 })
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    )
+    s.deny = true
+    await p.getByRole('button', { name: '刷新', exact: true }).click()
+    await p
+      .getByText('public.trades', { exact: true })
+      .first()
+      .waitFor({ state: 'hidden' })
+  })
+  await scenario('database old backend', async (p, s, go) => {
+    await go('admin/monitor')
+    await p.getByRole('button', { name: '数据库监控' }).waitFor()
+    s.legacy = true
+    await p.getByRole('button', { name: '数据库监控' }).click()
+    await p.getByRole('alert').waitFor()
+    await p.getByRole('button', { name: '返回监控概览' }).click()
+    await p.getByRole('heading', { name: '监控概览' }).waitFor()
+  })
   await scenario('3.1 roles', async (p, s, go) => {
     for (const [ops, quota] of [
       [true, false],

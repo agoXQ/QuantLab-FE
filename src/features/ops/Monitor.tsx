@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import Database from './Database'
 import { useOverview } from './useOverview'
 import { Skeleton } from 'antd'
 import { clock, windows, type Props } from './api'
@@ -126,11 +127,19 @@ function Notice({ p }: { p: Panel }) {
     <p>部分数据不可用</p>
   ) : null
 }
-export default function Monitor({
+export default function Monitor(props: Props & { home: boolean }) {
+  const [database, open] = useState(false)
+  if (!props.home && database)
+    return <Database {...props} back={() => open(false)} />
+  return <Overview {...props} open={() => open(true)} />
+}
+
+function Overview({
+  open,
   deny,
   initial,
   home,
-}: Props & { home: boolean }) {
+}: Props & { home: boolean; open: () => void }) {
   const { body, set, refresh, interval, setIntervalSeconds, data, error } =
     useOverview<Board>({ deny, initial, home })
   const [metric, pick] = useState('qps')
@@ -142,6 +151,7 @@ export default function Monitor({
       <div className="ops-row ops-title">
         <h1>{home ? '管理首页' : '监控概览'}</h1>
         <div className="ops-tools">
+          {!home && <button onClick={open}>数据库监控</button>}
           <small>北京时间 {clock(data?.updatedAt)} 更新</small>
           {Object.entries(windows).map(([k, v]) => (
             <button

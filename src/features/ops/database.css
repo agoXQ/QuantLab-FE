@@ -1,0 +1,104 @@
+.db-board {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.db-board h2 {
+  font-size: 16px;
+  margin: 12px 0 0;
+}
+.db-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 12px;
+}
+.db-grid > div,
+.db-scroll {
+  border: 1px solid #8497ac40;
+  border-radius: 10px;
+  overflow: auto;
+}
+.db-grid > div {
+  padding: 14px;
+}
+.db-board small {
+  display: block;
+  opacity: 0.76;
+  margin-top: 5px;
+}
+.db-board table {
+  width: 100%;
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.db-board td,
+.db-board th {
+  padding: 12px;
+  text-align: right;
+  border-bottom: 1px solid #8497ac30;
+}
+.db-board th {
+  background: #8497ac14;
+}
+.db-board :is(td, th):first-child {
+  text-align: left;
+}
+.db-board tr:hover {
+  background: #8497ac0f;
+}
+.db-board svg,
+.db-status.ok strong,
+.db-board button[aria-pressed='true'] {
+  color: #159a87;
+}
+.db-status:not(.ok) strong {
+  color: #cd851a;
+}
+.db-board .ops-title {
+  margin-bottom: 0;
+}
+.db-board td button {
+  background: none;
+  border: 0;
+  color: var(--green);
+  font: inherit;
+  padding: 0;
+}
+.db-board td button:hover {
+  text-decoration: underline;
+}
+.db-board table td:first-child,
+.db-board table th:first-child {
+  position: sticky;
+  left: 0;
+  background: #10151b;
+  max-width: 42vw;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.db-board .db-status {
+  background: #10151b;
+}
+.db-status strong {
+  margin-right: 8px;
+}
+.db-board svg {
+  display: block;
+  width: 100%;
+  background: repeating-linear-gradient(
+    to top,
+    #8092a329 0 1px,
+    transparent 1px 33%
+  );
+  margin: 8px 0;
+}
+.db-board .db-grid > div {
+  min-width: 0;
+}
+.db-board button:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
