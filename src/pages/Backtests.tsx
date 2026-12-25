@@ -1,3 +1,4 @@
+import DeleteMenu from '@/features/research/DeleteMenu';
 import { failureText, jobPercent, phaseText, previewLink, quotaText } from '@/utils/jobDiagnostic';
 import { queueText } from '@/utils/queueText';
 import { Alert, Button, Empty, Skeleton, Tag } from 'antd';
@@ -161,6 +162,19 @@ export default function Backtests({ compare, open }: { compare: boolean; open: (
       { replace: true },
     );
   }
+  async function refreshRuns(id: number, deleted: boolean) {
+    const queryKey = ['backtests', 'hub', uid];
+    await qc.cancelQueries({ queryKey });
+    await qc.invalidateQueries({ queryKey, refetchType: 'none' });
+    const result = await query.refetch();
+    if (!deleted) return;
+    const next = new URLSearchParams(p);
+    const remaining = ids.filter((value) => value !== id);
+    if (remaining.length) next.set('ids', remaining.join(','));
+    else next.delete('ids');
+    if (result.isSuccess && !result.data.items.length) next.delete('cursor');
+    set(next, { replace: true });
+  }
   function go(next: string) {
     set((prev) => {
       prev.set('cursor', next);
@@ -259,6 +273,20 @@ export default function Backtests({ compare, open }: { compare: boolean; open: (
                   {selected ? '已选择' : '选择对比'}
                 </Button>
                 <Button href={'/backtests/' + j.id}>详情</Button>
+                <DeleteMenu
+                  id={j.id}
+                  name={title}
+                  label="删除记录"
+                  impact={j.start_date + ' 至 ' + j.end_date + '。仅从回测列表移除，保留策略、报告和实验引用。'}
+                  disabledReason={
+                    active(j.status) ? '请先取消任务' :
+                    !['COMPLETED', 'FAILED', 'CANCELLED'].includes(j.status) ? '状态未知' :
+                    j.replay_migration && !['succeeded', 'blocked', 'failed', 'cancelled'].includes(j.replay_migration.status)
+                      ? '重算未结束或状态未知' : undefined
+                  }
+                  remove={() => research.hideRun(j.id)}
+                  refresh={(deleted) => refreshRuns(j.id, deleted)}
+                />
               </div>
             </article>
           );

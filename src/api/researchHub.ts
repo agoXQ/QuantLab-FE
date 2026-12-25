@@ -53,9 +53,12 @@ export const research = {
         total: number;
       }>('/research/assets', { params })
       .then((r) => r.data),
+  deleteAsset: (asset: Asset) =>
+    apiClient.delete((asset.kind === 'portfolio' ? '/portfolios/' : '/strategies/') + asset.id),
+  hideRun: (id: number) => apiClient.post('/backtests/' + id + '/hide'),
   runs: (cursor: string) =>
     apiClient
-      .get<RunPage>('/backtests', { params: { summary: 1, limit: 20, cursor: cursor || undefined } })
+      .get<RunPage>('/backtests', { params: { visible_only: 1, summary: 1, limit: 20, cursor: cursor || undefined } })
       .then((r) => r.data),
   version: (id: number, v: number) =>
     apiClient.get<Plan>('/portfolios/' + id + '/versions/' + v).then((r) => r.data),

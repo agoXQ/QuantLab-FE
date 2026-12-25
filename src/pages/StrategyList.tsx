@@ -1,8 +1,9 @@
+import DeleteMenu from '@/features/research/DeleteMenu';
 import RunDialog, { type Target } from '@/features/research/RunDialog';
 import { uniqueKey } from '@/features/research/hub';
 import { useState } from 'react';
 import { Alert, App, Button, Dropdown, Empty, Input, Select, Skeleton, Tag } from 'antd';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
@@ -18,6 +19,7 @@ export default function StrategyList() {
   const [params, set] = useSearchParams(),
     nav = useNavigate(),
     login = useLoginPath();
+  const qc = useQueryClient();
   const { message } = App.useApp();
   const tab = initialTab(params.get('tab'), logged),
     square = tab === 'square';
@@ -55,6 +57,15 @@ export default function StrategyList() {
       message.error('复制失败，请稍后重试');
     } finally {
       pending('');
+    }
+  }
+  async function refreshAssets(deleted: boolean) {
+    const queryKey = ['research-assets', uid];
+    await qc.cancelQueries({ queryKey });
+    await qc.invalidateQueries({ queryKey, refetchType: 'none' });
+    const result = await query.refetch();
+    if (deleted && result.isSuccess && !result.data.warnings?.length && !result.data.items.length && +cursor) {
+      change({}, true);
     }
   }
   const data = query.data;
@@ -141,7 +152,7 @@ export default function StrategyList() {
                     action={<Button onClick={() => query.refetch()}>重试</Button>}
                   />
                 )}
-                {!data.items.length && (
+                {!data.items.length && !data.warnings?.length && (
                   <Empty description="暂无匹配的策略">
                     <Button onClick={() => change({ kind: '', q: '' })}>清空筛选</Button>
                   </Empty>
@@ -217,6 +228,19 @@ export default function StrategyList() {
                         <Button type="text" onClick={() => nav(path)}>
                           详情
                         </Button>
+                        {!square && (
+                          <DeleteMenu
+                            id={a.id}
+                            name={a.name}
+                            label={mix ? '删除组合策略' : '删除策略'}
+                            impact={mix
+                              ? '仅删除该组合，保留全部子策略。'
+                              : (a.published ? '此策略将从广场下架。' : '') +
+                                '策略将归档并转为私有，保留历史版本和回测。'}
+                            remove={() => research.deleteAsset(a)}
+                            refresh={refreshAssets}
+                          />
+                        )}
                       </div>
                     </article>
                   );
