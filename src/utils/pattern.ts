@@ -23,6 +23,7 @@ export type FactorCoverage = {
 };
 
 export function coverageLabel(data: FactorCoverage) {
+  if (!data.sample && data.factor_source === 'daoshare') return 'Daoshare 前复权';
   if (data.sample || data.factor_source !== 'baostock' || data.covered == null || data.total == null) return '';
   return `BaoStock 前复权 · 当日因子覆盖 ${data.covered} / ${data.total} 只 · 暂未覆盖北交所`;
 }

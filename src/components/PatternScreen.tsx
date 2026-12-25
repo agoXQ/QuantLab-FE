@@ -280,7 +280,7 @@ function Panel({ code, date, codes }: Props) {
         )}
         {data && (
           <span className="ps-note">
-            {data.source} · 候选截止 {data.as_of}
+            {data.factor_source === 'daoshare' ? coverageLabel(data) : data.source} · 候选截止 {data.as_of}
           </span>
         )}
       </div>
@@ -291,7 +291,7 @@ function Panel({ code, date, codes }: Props) {
           title="历史样本 · 使用本地历史库内嵌因子，不代表最新行情或正式批次。"
         />
       )}
-      {data && coverageLabel(data) && <div className="ps-note">{coverageLabel(data)}</div>}
+      {data && data.factor_source !== 'daoshare' && coverageLabel(data) && <div className="ps-note">{coverageLabel(data)}</div>}
       {data && !sample && <span className="ps-note">按最近完整批次匹配，未完成的交易日不参与计算。</span>}
       {data && end && end !== bars.at(-1)?.date && (
         <Alert type="info" title={`预览截止日无可用行情，实际结束日为 ${bars.at(-1)?.date}，请核对选区。`} />
