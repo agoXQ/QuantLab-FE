@@ -1,3 +1,4 @@
+/* global requestAnimationFrame, window, document, MutationObserver */
 // Run with the two loopback Go fixtures. Uses the real component, client,
 // gateway and RPC, without requiring a logged-in browser or a production URL.
 import { createServer } from 'vite';
