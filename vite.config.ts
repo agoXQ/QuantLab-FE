@@ -3,7 +3,15 @@ import react from '@vitejs/plugin-react'
 import path from 'path'
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), {
+    name: 'require-forward-in-production',
+    apply: 'build',
+    configResolved(config) {
+      if (config.mode === 'production' && config.env.VITE_FORWARD_ENABLED !== 'true') {
+        throw new Error('Production requires VITE_FORWARD_ENABLED=true')
+      }
+    },
+  }],
   resolve: {
     alias: { '@': path.resolve(__dirname, 'src') },
   },

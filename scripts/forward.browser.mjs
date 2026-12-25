@@ -1,19 +1,29 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
-let browser;
+let browser, server;
+let baseURL = process.env.QUANTLAB_BROWSER_URL || 'http://127.0.0.1:5269';
 before(async () => {
   browser = await chromium.launch();
+  if (process.argv.includes('--dist')) {
+    const { preview } = await import('vite');
+    server = await preview({ configFile: false, preview: { host: '127.0.0.1', port: 0 } });
+    baseURL = 'http://127.0.0.1:' + server.httpServer.address().port;
+  }
 });
-after(async () => browser?.close());
+after(async () => {
+  await browser?.close();
+  await server?.close();
+});
 for (const [name, path] of [
   ['锁定版本', '/forward/new?strategy=1&version=2'],
   ['账户明细', '/forward'],
+  ['历史入口', '/strategies/1'],
   ['公开赛', '/forward/arena'],
 ]) {
   test(name, async () => {
     const page = await browser.newPage({
-      baseURL: process.env.QUANTLAB_BROWSER_URL || 'http://127.0.0.1:5269',
+      baseURL,
       viewport: { width: 1280, height: 900 },
     });
     page.setDefaultTimeout(6000);
@@ -31,7 +41,9 @@ for (const [name, path] of [
           }),
         ),
       );
-    let stopped = false,
+    await page.route('**/*', (route) => new URL(route.request().url()).origin === new URL(baseURL).origin
+      ? route.continue() : route.abort());
+    let stopped = name === '历史入口',
       attempts = 0;
     const a = {
       account_id: '1',
@@ -56,20 +68,21 @@ for (const [name, path] of [
         k = url.pathname.slice(7);
       calls.push(k);
       let data = { items: [] };
+      if (k === '/strategies/1') data.strategy = { id: 1, title: a.title, author_id: 71, tags: [] };
       if (k === '/strategies') data.items = [{ id: 1, title: a.title, author_id: 71 }];
       if (k === '/strategies/1/versions')
         data.items = [
           { id: 2, version_no: 'V3' },
           { id: 1, version_no: 'V2' },
         ];
-      if (k === '/forward/accounts') data = { items: [a] };
+      if (k === '/forward/accounts') data = { items: [{ ...a, status: stopped ? 'stopped' : 'active' }] };
       if (k === '/forward/accounts/1') data = { ...a, status: stopped ? 'stopped' : 'active' };
       if (k === '/forward/accounts/1/stop') {
         stopped = true;
         data = { status: 'stopped' };
       }
       if (k === '/forward/accounts/1/orders')
-        data.items = stopped
+        data.items = stopped && name !== '历史入口'
           ? []
           : [
               {
@@ -151,7 +164,33 @@ for (const [name, path] of [
     const click = (t) => page.getByRole('button', { name: t }).first().click();
     try {
       await page.goto(path);
-      if (guest) {
+      if (name === '历史入口') {
+        await click('开启模拟盘');
+        await page.waitForURL('**/forward/new?strategy=1&version=2');
+        await page.getByLabel('策略版本').waitFor();
+        assert.equal(await page.getByLabel('策略版本').inputValue(), '2');
+        await page.locator('.desktop-sidebar .ant-menu-item').filter({ hasText: '策略模拟盘' }).click();
+        await page.waitForURL('**/forward');
+        await see('已停止');
+        await page.reload();
+        await see('已停止');
+        await page.getByRole('tab', { name: '成交记录' }).click();
+        await see(/21:10/);
+        assert.equal(await page.getByText('停止跟踪').count(), 0);
+        await page.setViewportSize({ width: 375, height: 800 });
+        await page.goto('/strategies/1');
+        await page.locator('.mobile-nav a[href="/forward"]').click();
+        await see('已停止');
+      } else if (guest) {
+        for (const target of ['/forward', '/forward/new']) {
+          await page.goto(target);
+          await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('next') === target);
+        }
+        await page.goto('/rankings');
+        await page.locator('a[href="/forward/arena"]').first().click();
+        await page.waitForURL('**/forward/arena');
+        await see('云岭动量');
+        await page.reload();
         await see('云岭动量');
         await see(/等待.*结算/);
         await see('已退赛');
