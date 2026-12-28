@@ -303,9 +303,11 @@ export function History({
                 <button className="btn" disabled={busy} onClick={() => check(op.operationId, false)}>
                   查看状态
                 </button>
-                <button className="btn" disabled={busy} onClick={() => check(op.operationId, true)}>
-                  已发送确认，核实结果
-                </button>
+                {['INSERT', 'UPDATE', 'DELETE'].includes(op.action) && (
+                  <button className="btn" disabled={busy} onClick={() => check(op.operationId, true)}>
+                    已发送确认，核实结果
+                  </button>
+                )}
               </div>
             )}
           </div>

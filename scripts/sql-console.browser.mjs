@@ -187,8 +187,8 @@ async function scenario(id, run) {
       case 'history':
         return reply({ items: s.history, nextCursor: null })
       case 'status':
-        s.op.state = 'COMMITTED'
-        return reply(s.op)
+        s.op.state = s.status ?? 'COMMITTED'
+        return reply(s.op, ['UNKNOWN', 'EXECUTING'].includes(s.op.state) ? 202 : 200)
       case 'revoke':
         return reply({ revoked: true })
       default:
@@ -510,6 +510,79 @@ try {
     assert.equal(count('confirm'), 3)
     assert.equal(count('status'), 1)
     assert(await button('预览变更').isEnabled())
+  })
+  await scenario('4.3-uncertain', async (p, s, { button, edit, see, count, last }) => {
+    await p.goto('/admin/sql')
+    await see('demo_note')
+    await button('写入').click()
+    await edit(update)
+    for (const failure of [
+      [503, 'AUDIT_UNAVAILABLE'],
+      [429, 'CAPACITY'],
+      [503, 'TARGET_UNAVAILABLE'],
+    ]) {
+      s.confirmFail = failure
+      const sent = count('confirm')
+      await button('预览变更').click()
+      await button('确认写入').click()
+      await see(/结果待核实|审计不可用|请求过多|数据库连接失败/)
+      const { operationId } = s.op
+      assert(
+        (await p.locator('body').innerText()).includes(operationId),
+        failure[1] + ' after confirm must keep the original operation ID for verification',
+      )
+      assert(await button('预览变更').isDisabled())
+      if (failure[1] === 'AUDIT_UNAVAILABLE') {
+        s.status = 'UNKNOWN'
+        const pending = p.waitForResponse((r) => r.url().endsWith(prefix + 'status') && r.status() === 202)
+        await button('核实结果').click()
+        await pending
+        assert.deepEqual(last('status'), { operationId, resolvePending: true })
+        assert(await button('预览变更').isDisabled())
+        await see('结果待核实')
+      }
+      s.status = failure[0] === 429 ? 'CANCELLED' : 'COMMITTED'
+      await button('核实结果').click()
+      await see(failure[0] === 429 ? '已取消' : '已提交')
+      assert.deepEqual(last('status'), { operationId, resolvePending: true })
+      assert.equal(count('confirm'), sent + 1)
+      assert(await button('预览变更').isEnabled())
+    }
+    s.confirmFail = [403, 'DENIED']
+    await button('预览变更').click()
+    await button('确认写入').click()
+    await see('请重新登录后在操作记录核实结果')
+    assert.equal(count('status'), 4)
+    const screen = await p.locator('body').innerText()
+    for (const value of [secret, s.op.operationId, table.table]) assert(!screen.includes(value))
+    await button('重新验证权限').click()
+    await see('demo_note')
+    assert.equal(count('open'), 2)
+    assert.equal(count('status'), 4)
+    await button('操作记录').click()
+    const log = p.locator('dialog .log').filter({ hasText: s.op.operationId })
+    await log.getByRole('button', { name: '已发送确认，核实结果' }).click()
+    await log.getByText('已提交', { exact: false }).waitFor()
+    assert.deepEqual(last('status'), { operationId: s.op.operationId, resolvePending: true })
+    assert.equal(count('confirm'), 4)
+  })
+  await scenario('4.3-history', async (p, s, { button, see, count }) => {
+    await p.goto('/admin/sql')
+    await see('demo_note')
+    s.history.push({
+      operationId: randomUUID(),
+      targetId: 'demo',
+      actorId: '7',
+      action: 'UNKNOWN',
+      state: 'EXECUTING',
+      createdAt: future(),
+      updatedAt: future(),
+    })
+    await button('操作记录').click()
+    await see(s.history[0].operationId)
+    assert.equal(await button('查看状态').count(), 1)
+    assert.equal(await button('已发送确认，核实结果').count(), 0, 'a read has no write intent to resolve')
+    assert.equal(count('status'), 0)
   })
   await scenario('5.1', async (p, s, { see, count }) => {
     s.off = true

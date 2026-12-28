@@ -220,11 +220,12 @@ function Database({
       if (c.signal.aborted) return
       if (
         e instanceof SqlError &&
-        ((e.status === 409 && ['PREVIEW_STALE', 'EXPIRED', 'CONSTRAINT', 'BUSY'].includes(e.reason)) ||
-          e.reason === 'AUDIT_UNAVAILABLE')
+        e.status === 409 &&
+        ['PREVIEW_STALE', 'EXPIRED', 'CONSTRAINT', 'BUSY'].includes(e.reason)
       )
         showError(e.message)
       else {
+        // A failed audit read can follow a committed write. Keep the original ID until verified.
         record(unknown)
         showReceipt(unknown)
       }
