@@ -58,7 +58,8 @@ async function scenario(name, run) {
       state.revoked = true
       return route.fulfill({ status: 204 })
     }
-    if (path.endsWith('/access'))
+    if (path.endsWith('/api/v1/admin/sql/access')) return reply({ enabled: false })
+    if (path.endsWith('/api/v1/admin/observability/access'))
       return state.legacy
         ? route.fulfill({ status: 404 })
         : reply({ enabled: state.ops })

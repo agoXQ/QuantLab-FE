@@ -50,7 +50,8 @@ async function scenario(name, run) {
     assert(!path.includes('market'))
     const reply = (data) => route.fulfill({ json: { code: 0, data } })
     if (path.endsWith('/quota-admin')) return reply({ enabled: state.quota })
-    if (path.endsWith('/access'))
+    if (path.endsWith('/api/v1/admin/sql/access')) return reply({ enabled: false })
+    if (path.endsWith('/api/v1/admin/observability/access'))
       return state.legacy
         ? route.fulfill({ status: 404 })
         : reply({ enabled: state.ops })

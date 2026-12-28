@@ -46,6 +46,7 @@ const FormulaWorkshop = lazy(() => import('@/pages/FormulaWorkshop'));
 const FormulaSandbox = lazy(() => import('@/pages/FormulaSandbox'));
 const FormulaScreener = lazy(() => import('@/pages/FormulaScreener'));
 const MCPGuide = lazy(() => import("@/features/mcp/Guide"));
+const SqlConsole = lazy(() => import("@/features/sqlConsole/ConsolePage"));
 const Admin = lazy(() => import("@/pages/Admin"));
 const Confirm = lazy(() => import("@/features/mcp/Confirm"));
 const VersionReview = lazy(() => import("@/features/mcp/VersionReview"));
@@ -94,6 +95,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/settings/mcp" element={<Navigate replace to="/settings?tab=mcp" />} />
+          <Route path="/admin/sql" element={<Protected><SqlConsole /></Protected>} />
           <Route path="/admin" element={<Protected><Admin /></Protected>} />
           <Route path="/admin/monitor" element={<Protected><Admin /></Protected>} />
           <Route path="/admin/logs" element={<Protected><Admin /></Protected>} />

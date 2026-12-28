@@ -1,0 +1,1635 @@
+.sql-console * {
+  box-sizing: border-box;
+}
+.sql-console {
+  --bg: #0b1015;
+  --surface: #11171e;
+  --deep: #0e141b;
+  --hover: #1c2530;
+  --bd: #27313c;
+  --hair: #212a34;
+  --ink: #e5ebf3;
+  --text: #c4cedb;
+  --sub: #97a6b8;
+  --dim: #8091a6;
+  --mint: #35dfa9;
+  --wash: #12322c;
+  --amber: #ffbd71;
+  --blue: #83b7ff;
+  --red: #ff8692;
+  --mono: 'SFMono-Regular', Menlo, Consolas, monospace;
+  --gutter: 18px;
+  --side: clamp(254px, 20.5vw, 316px);
+  color-scheme: dark;
+}
+.sql-console {
+  margin: 0;
+  font:
+    14px/1.5 -apple-system,
+    BlinkMacSystemFont,
+    'PingFang SC',
+    'Microsoft YaHei',
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  height: 100vh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+.sql-console button,
+.sql-console textarea,
+.sql-console input,
+.sql-console select {
+  color: inherit;
+  font: inherit;
+}
+.sql-console button {
+  cursor: pointer;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 10px;
+  height: 32px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: none;
+  transition:
+    background 0.13s,
+    color 0.13s;
+}
+.sql-console button:hover {
+  background: var(--hover);
+  color: #fff;
+}
+.sql-console button:disabled {
+  color: #657486;
+  cursor: default;
+  opacity: 0.65;
+  background: none;
+}
+.sql-console button:focus-visible,
+.sql-console input:focus-visible,
+.sql-console select:focus-visible,
+.sql-console summary:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 1px;
+}
+.sql-console button svg {
+  pointer-events: none;
+}
+.sql-console svg {
+  width: 17px;
+  height: 17px;
+  flex: none;
+  display: block;
+  stroke: currentColor;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.75;
+}
+.sql-console h1,
+.sql-console h2,
+.sql-console h3,
+.sql-console p,
+.sql-console pre,
+.sql-console dd,
+.sql-console dl {
+  margin: 0;
+}
+.sql-console h1 {
+  font-size: 16px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.sql-console h2 {
+  font-size: 15px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.sql-console h3 {
+  font-size: 14px;
+  color: var(--ink);
+}
+.sql-console b,
+.sql-console strong {
+  font-weight: 600;
+}
+.sql-console input {
+  background: none;
+  border: none;
+  outline: none;
+  min-width: 0;
+}
+.sql-console input:focus-visible {
+  outline: none;
+}
+.sql-console input::placeholder,
+.sql-console textarea::placeholder {
+  color: #748499;
+}
+.sql-console [hidden] {
+  display: none !important;
+}
+.sql-console .line,
+.sql-console .cluster,
+.sql-console .center,
+.sql-console .between,
+.sql-console .split,
+.sql-console .control,
+.sql-console .user,
+.sql-console .label,
+.sql-console .badge,
+.sql-console .status,
+.sql-console .tag,
+.sql-console .dbcrumb {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.sql-console .between {
+  justify-content: space-between;
+}
+.sql-console .center {
+  justify-content: center;
+}
+.sql-console .cluster {
+  gap: 5px;
+}
+.sql-console .grow {
+  flex: 1;
+  min-width: 0;
+}
+.sql-console .cut {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.sql-console .muted {
+  color: var(--sub);
+}
+.sql-console .mono,
+.sql-console code,
+.sql-console kbd {
+  font-family: var(--mono);
+  font-size: 0.94em;
+}
+.sql-console .strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+.sql-console .green {
+  color: var(--mint);
+}
+.sql-console .amber {
+  color: var(--amber);
+}
+.sql-console .red {
+  color: var(--red);
+}
+.sql-console .small {
+  font-size: 12px;
+}
+.sql-console .mobile {
+  display: none;
+}
+.sql-console .icon {
+  width: 31px;
+  padding: 0;
+  color: var(--sub);
+  flex: none;
+}
+.sql-console .sep {
+  height: 17px;
+  width: 1px;
+  flex: none;
+  background: var(--bd);
+  margin: 0 8px;
+}
+.sql-console header {
+  height: 63px;
+  flex: none;
+  background: #0f151c;
+  border-bottom: 1px solid var(--bd);
+  padding: 0 23px;
+  justify-content: space-between;
+  white-space: nowrap;
+}
+.sql-console .brand {
+  color: #f4f7fb;
+  font-size: 21px;
+  line-height: 1;
+  letter-spacing: -0.75px;
+  font-weight: 730;
+  gap: 8px;
+}
+.sql-console .brand svg {
+  width: 30px;
+  height: 30px;
+  color: #2de0a1;
+}
+.sql-console .path {
+  gap: 14px;
+}
+.sql-console .path .sep {
+  margin: 0 6px;
+  height: 22px;
+}
+.sql-console .path > svg {
+  width: 14px;
+  color: var(--dim);
+}
+.sql-console .account {
+  gap: 8px;
+}
+.sql-console .account button {
+  font-size: 13px;
+}
+.sql-console .account .user {
+  gap: 9px;
+  padding: 0 4px;
+}
+.sql-console .user .avatar {
+  display: grid;
+  place-items: center;
+  width: 29px;
+  height: 29px;
+  background: #143e34;
+  color: var(--mint);
+  border-radius: 50%;
+  border: 1px solid #23594b;
+}
+.sql-console .badge {
+  height: 24px;
+  padding: 0 8px;
+  gap: 5px;
+  border: 1px solid #344453;
+  border-radius: 5px;
+  color: #aabcd1;
+  font-size: 12px;
+}
+.sql-console .badge svg,
+.sql-console .xs {
+  height: 14px;
+  width: 14px;
+}
+.sql-console .badge.env {
+  border-color: #63452b;
+  background: #39291e;
+  color: #ffc17e;
+  height: 23px;
+  font-size: 11.5px;
+}
+.sql-console .dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  background: currentColor;
+  border-radius: 50%;
+  flex: none;
+}
+.sql-console .layout {
+  display: grid;
+  grid-template-columns: var(--side) minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+}
+.sql-console aside {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--bd);
+  background: var(--surface);
+  min-width: 0;
+  min-height: 0;
+}
+.sql-console .objects {
+  padding: 21px 17px 0;
+}
+.sql-console .objects h2 {
+  letter-spacing: 0.3px;
+}
+.sql-console #database {
+  margin: 16px 0 12px;
+  height: 39px;
+  width: 100%;
+  background: #18212c;
+  border-color: #303c4a;
+  gap: 9px;
+  font-weight: 500;
+  justify-content: flex-start;
+  padding: 0 11px;
+  font-size: 14px;
+}
+.sql-console #database:hover {
+  border-color: #586b7e;
+}
+.sql-console #database .green {
+  width: 18px;
+  height: 18px;
+}
+.sql-console .search {
+  height: 35px;
+  background: var(--bg);
+  border: 1px solid var(--bd);
+  color: var(--dim);
+  border-radius: 6px;
+  padding: 0 9px;
+  gap: 7px;
+  font-size: 13px;
+}
+.sql-console .search:focus-within {
+  border-color: #319375;
+}
+.sql-console .search input {
+  flex: 1;
+  color: var(--ink);
+  padding: 0;
+  min-width: 0;
+}
+.sql-console .search svg {
+  width: 16px;
+}
+.sql-console .search kbd {
+  border: 1px solid var(--bd);
+  width: 18px;
+  line-height: 19px;
+  text-align: center;
+  border-radius: 4px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.sql-console #tree {
+  flex: 1;
+  overflow: auto;
+  padding: 14px 10px 18px;
+  scrollbar-width: thin;
+  scrollbar-color: #303d4d transparent;
+}
+.sql-console #tree button {
+  width: 100%;
+  text-align: left;
+  justify-content: flex-start;
+  gap: 8px;
+  height: 35px;
+  padding: 0 8px;
+  border-radius: 5px;
+  min-width: 0;
+  flex-shrink: 1;
+}
+.sql-console #tree .table-row {
+  padding-left: 22px;
+  gap: 8px;
+  font-size: 13px;
+}
+.sql-console #tree .table-row svg {
+  width: 15px;
+  color: #8fa1b6;
+}
+.sql-console #tree svg.chev {
+  width: 13px;
+  color: #93a4b8;
+}
+.sql-console .folder {
+  color: #a8bbd6;
+}
+.sql-console .schema {
+  color: var(--ink);
+  font-weight: 550;
+}
+.sql-console #tree .schema .num {
+  font: 11px/18px var(--mono);
+  background: #202934;
+  color: var(--sub);
+  border-radius: 5px;
+  padding: 0 6px;
+}
+.sql-console #tree .chosen {
+  background: #12332e;
+  color: #42e5b1;
+}
+.sql-console #tree .chosen svg {
+  color: #42e5b1;
+}
+.sql-console .fields {
+  border-left: 1px solid var(--bd);
+  margin: 5px 1px 6px 30px;
+  padding-left: 7px;
+}
+.sql-console #tree .field {
+  font-size: 12.5px;
+  height: 30px;
+  gap: 8px;
+  color: #bec9d7;
+}
+.sql-console .field svg {
+  width: 14px;
+  height: 14px;
+  color: #8ea3bc;
+}
+.sql-console .field .key {
+  color: #eac07b;
+}
+.sql-console .type {
+  font: 11px var(--mono);
+  color: var(--dim);
+}
+.sql-console aside footer {
+  padding: 10px 16px 10px 19px;
+  border-top: 1px solid var(--bd);
+  font-size: 12px;
+  color: var(--sub);
+}
+.sql-console aside footer button {
+  font-size: 12px;
+  color: var(--sub);
+  height: 29px;
+  padding: 0 4px;
+}
+.sql-console .workspace {
+  min-width: 0;
+  min-height: 0;
+  padding: var(--gutter);
+  display: grid;
+  grid-template-rows: var(--top, clamp(268px, 36%, 440px)) 15px minmax(0, 1fr);
+}
+.sql-console .panel {
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--surface);
+}
+.sql-console #grip {
+  display: grid;
+  place-items: center;
+  cursor: row-resize;
+  touch-action: none;
+}
+.sql-console #grip:after {
+  content: '';
+  background: #34404b;
+  border-radius: 2px;
+  width: 33px;
+  height: 3px;
+}
+.sql-console #grip:hover:after {
+  background: var(--mint);
+}
+.sql-console .panelbar {
+  flex: none;
+  height: 47px;
+  padding: 0 14px 0 0;
+  border-bottom: 1px solid var(--bd);
+  min-width: 0;
+}
+.sql-console .files,
+.sql-console .tabs {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  height: 100%;
+  gap: 0;
+}
+.sql-console #files {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  overflow: auto;
+  scrollbar-width: none;
+  align-items: stretch;
+}
+.sql-console .file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 18px;
+  height: 100%;
+  border-right: 1px solid var(--bd);
+  color: var(--sub);
+  position: relative;
+}
+.sql-console .file button {
+  padding: 0;
+  font-size: 13px;
+  height: 100%;
+  color: inherit;
+  gap: 8px;
+}
+.sql-console .file.on {
+  color: var(--ink);
+  background: var(--deep);
+}
+.sql-console .file.on button:first-child svg {
+  color: var(--mint);
+}
+.sql-console .file.on:before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #32d99e;
+  top: 0;
+}
+.sql-console .file button:hover {
+  background: none;
+  color: white;
+}
+.sql-console .file .close {
+  color: var(--dim);
+  height: 22px;
+  width: 22px;
+  margin: 0 -3px 0 6px;
+}
+.sql-console .file .close:hover {
+  background: #293644;
+}
+.sql-console .file .close svg {
+  width: 14px;
+}
+.sql-console #add {
+  margin-left: 8px;
+}
+.sql-console .editor-tools {
+  flex: none;
+  gap: 3px;
+}
+.sql-console .editor-tools .sep {
+  margin: 0 6px;
+}
+.sql-console .editor-tools button {
+  font-size: 13px;
+}
+.sql-console #examples {
+  gap: 7px;
+  padding: 0 8px;
+}
+.sql-console #pad {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  background: var(--deep);
+  overflow: hidden;
+  --pitch: 26px;
+  --py: 16px;
+  --px: 66px;
+}
+.sql-console .editor-foot {
+  border-top: 1px solid var(--hair);
+  padding: 0 17px;
+  height: 59px;
+  flex: none;
+}
+.sql-console .seg {
+  display: flex;
+  background: #0c1117;
+  border-radius: 7px;
+  border: 1px solid var(--bd);
+  padding: 3px;
+  gap: 2px;
+}
+.sql-console .seg button {
+  color: var(--sub);
+  height: 27px;
+  font-size: 13px;
+  border-radius: 4px;
+  padding: 0 14px;
+  gap: 6px;
+}
+.sql-console .seg button svg {
+  width: 15px;
+  height: 15px;
+}
+.sql-console .seg .on {
+  background: #20382f;
+  color: #4ae3b2;
+  font-weight: 550;
+}
+.sql-console .seg .on.write {
+  color: #ffc789;
+  background: #422e20;
+}
+.sql-console .btn {
+  background: #19222d;
+  border: 1px solid #34414e;
+  color: var(--ink);
+  padding: 0 14px;
+}
+.sql-console .primary,
+.sql-console .primary:hover {
+  background: #31dba0;
+  border-color: #31dba0;
+  color: #051f18;
+  height: 35px;
+  padding: 0 15px;
+  gap: 8px;
+  font-weight: 620;
+  font-size: 13px;
+}
+.sql-console .primary:hover {
+  filter: brightness(1.09);
+}
+.sql-console .primary:disabled {
+  background: #273a36;
+  color: #9bb7ae;
+  border-color: #2e443e;
+}
+.sql-console .primary.write {
+  background: #ffbc72;
+  color: #35200e;
+  border-color: #ffbc72;
+}
+.sql-console .primary svg {
+  width: 16px;
+  height: 16px;
+}
+.sql-console .primary kbd {
+  font:
+    12px -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+  padding-left: 6px;
+  opacity: 0.76;
+}
+.sql-console #hint {
+  font-size: 12px;
+  color: var(--dim);
+  margin-left: 5px;
+}
+.sql-console #resultpanel .panelbar {
+  padding-left: 17px;
+}
+.sql-console .tabs {
+  gap: 21px;
+}
+.sql-console .tabs button {
+  font-size: 13.5px;
+  color: var(--sub);
+  border-radius: 0;
+  padding: 0 2px;
+  border: 0;
+  height: 100%;
+  position: relative;
+}
+.sql-console .tabs button.on {
+  color: var(--mint);
+  font-weight: 550;
+}
+.sql-console .tabs button.on:after {
+  content: '';
+  position: absolute;
+  bottom: -1px;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: var(--mint);
+}
+.sql-console .tabs button:hover {
+  background: none;
+  color: var(--ink);
+}
+.sql-console #info {
+  font-size: 12.5px;
+  gap: 13px;
+  white-space: nowrap;
+}
+.sql-console #info .line {
+  gap: 6px;
+}
+.sql-console #info svg {
+  width: 15px;
+  height: 15px;
+}
+.sql-console #body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #384451 transparent;
+}
+.sql-console table {
+  border-collapse: separate;
+  border-spacing: 0;
+  text-align: left;
+  width: 100%;
+  white-space: nowrap;
+  font-size: 13px;
+}
+.sql-console th,
+.sql-console td {
+  height: 39px;
+  padding: 0 15px;
+  border-bottom: 1px solid var(--hair);
+  vertical-align: middle;
+}
+.sql-console th {
+  position: sticky;
+  top: 0;
+  background: #19222c;
+  color: var(--sub);
+  font-size: 12px;
+  z-index: 1;
+  font-weight: 500;
+  text-align: left;
+}
+.sql-console th:not(:last-child) {
+  border-right: 1px solid var(--bd);
+}
+.sql-console th button {
+  font: 12px var(--mono);
+  display: flex;
+  height: 100%;
+  padding: 0;
+  gap: 8px;
+  text-align: left;
+  justify-content: space-between;
+  border: none;
+  width: 100%;
+  color: #bfccdc;
+}
+.sql-console th button:hover {
+  background: none;
+}
+.sql-console th svg {
+  width: 13px;
+  height: 14px;
+  color: #698098;
+}
+.sql-console td {
+  color: #bdcad9;
+}
+.sql-console td.numeric,
+.sql-console th.numeric {
+  text-align: right;
+}
+.sql-console td.numeric,
+.sql-console td.time,
+.sql-console td.id {
+  font: 12.5px var(--mono);
+}
+.sql-console td.id {
+  text-align: left;
+  color: #adc4dc;
+}
+.sql-console td.time {
+  color: #b6c4d5;
+}
+.sql-console td.name {
+  font-weight: 500;
+  color: #dde7f4;
+}
+.sql-console td:first-child,
+.sql-console th:first-child {
+  color: #73849a;
+  text-align: center;
+  font: 11.5px var(--mono);
+  width: 48px;
+  border-right: 1px solid var(--hair);
+}
+.sql-console tbody tr:hover {
+  background: #18232d;
+}
+.sql-console td span.cut {
+  max-width: 335px;
+  display: block;
+}
+.sql-console .tag {
+  background: #12332c;
+  color: #45dead;
+  display: inline-flex;
+  gap: 6px;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 5px;
+  line-height: 18px;
+}
+.sql-console .tag.wait {
+  background: #1a2e49;
+  color: #8ebfff;
+}
+.sql-console .tag.fail {
+  background: #392230;
+  color: #ff8d99;
+}
+.sql-console .tag.gray {
+  background: var(--hover);
+  color: var(--sub);
+}
+.sql-console #pager {
+  border-top: 1px solid var(--bd);
+  height: 49px;
+  flex: none;
+  padding: 0 17px;
+  font-size: 12.5px;
+  color: var(--sub);
+}
+.sql-console #pager button {
+  width: 27px;
+  height: 27px;
+  padding: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+.sql-console #pager button.on {
+  color: var(--mint);
+  border-color: #2d7964;
+  background: #15322d;
+}
+.sql-console #pager select {
+  border: 1px solid #34404e;
+  border-radius: 5px;
+  color: var(--text);
+  background: #181f28;
+  height: 27px;
+  padding: 0 4px 0 7px;
+  font-size: 12px;
+  margin-right: 8px;
+}
+.sql-console #pager svg {
+  width: 14px;
+}
+.sql-console .empty {
+  text-align: center;
+  font-size: 13px;
+  color: var(--sub);
+  padding: 25px 12px;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 9px;
+  height: 100%;
+  min-height: 135px;
+}
+.sql-console .empty > svg {
+  width: 25px;
+  height: 25px;
+}
+.sql-console .empty h3 {
+  font-size: 15px;
+}
+.sql-console .empty p {
+  max-width: 570px;
+  overflow-wrap: anywhere;
+}
+.sql-console .details {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 14px 26px;
+  padding: 22px;
+  font-size: 13px;
+}
+.sql-console .details dt {
+  color: var(--dim);
+}
+.sql-console dialog {
+  background: #131b24;
+  border: 1px solid #34414d;
+  box-shadow: 0 25px 100px #0009;
+  color: var(--text);
+  border-radius: 13px;
+  width: min(640px, 94vw);
+  padding: 0;
+  max-height: 90dvh;
+  overflow: hidden;
+}
+.sql-console dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.sql-console dialog::backdrop {
+  background: #020609aa;
+  backdrop-filter: blur(3px);
+}
+.sql-console dialog h2 {
+  font-size: 17px;
+}
+.sql-console dialog .head,
+.sql-console dialog footer {
+  padding: 15px 22px;
+  flex: none;
+}
+.sql-console dialog .head {
+  border-bottom: 1px solid var(--bd);
+}
+.sql-console dialog footer {
+  border-top: 1px solid var(--bd);
+  justify-content: flex-end;
+  gap: 10px;
+}
+.sql-console dialog footer button {
+  min-height: 35px;
+}
+.sql-console #content {
+  font-size: 13px;
+  overflow: auto;
+  min-height: 0;
+  padding: 20px 22px;
+  line-height: 1.75;
+}
+.sql-console #content h3 {
+  margin-bottom: 4px;
+}
+.sql-console #content p + p,
+.sql-console #content p + h3 {
+  margin-top: 14px;
+}
+.sql-console #content .target {
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.sql-console #content .target code {
+  overflow-wrap: anywhere;
+}
+.sql-console #content .notice {
+  margin: 15px 0 0;
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  color: #eac193;
+  font-size: 12px;
+}
+.sql-console #content .notice svg {
+  margin-top: 3px;
+}
+.sql-console .diffbox {
+  border: 1px solid #323e4b;
+  border-radius: 7px;
+  margin-top: 12px;
+  overflow: hidden;
+}
+.sql-console .diffbox .pk {
+  background: #1b2530;
+  padding: 7px 13px;
+  border-bottom: 1px solid #323e4b;
+  font: 12px/1.8 var(--mono);
+}
+.sql-console .diff {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 22px 1.4fr;
+  align-items: center;
+  padding: 7px 13px;
+  gap: 7px;
+  overflow-wrap: anywhere;
+}
+.sql-console .diff small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.sql-console .diff + .diff {
+  border-top: 1px solid var(--bd);
+}
+.sql-console .diff del {
+  color: #ff9b9b;
+  text-decoration: none;
+}
+.sql-console .diff ins {
+  color: var(--mint);
+  text-decoration: none;
+}
+.sql-console .log {
+  padding: 12px 0;
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+}
+.sql-console .log + .log {
+  border-top: 1px solid var(--bd);
+}
+.sql-console .log code {
+  overflow-wrap: anywhere;
+}
+.sql-console .log .between {
+  flex-wrap: wrap;
+}
+.sql-console #toast {
+  position: fixed;
+  bottom: 28px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 16px;
+  text-align: center;
+  border: 1px solid #3a4e5b;
+  color: var(--ink);
+  background: #1e2b37;
+  font-size: 13px;
+  z-index: 30;
+  box-shadow: 0 6px 24px #0007;
+  border-radius: 8px;
+  width: max-content;
+  max-width: 90vw;
+  pointer-events: none;
+}
+.sql-console #veil {
+  display: none;
+}
+.sql-console .workspace.zoom {
+  grid-template-rows: 1fr;
+}
+.sql-console .workspace.zoom #grip,
+.sql-console .zoom .panel:not(.max) {
+  display: none;
+}
+.sql-console .layout:has(.zoom) {
+  grid-template-columns: 1fr;
+}
+.sql-console .layout:has(.zoom) aside {
+  display: none;
+}
+@media (min-width: 1500px) {
+  .sql-console #pad {
+    --pitch: 28px;
+    --py: 20px;
+  }
+  .sql-console td,
+  .sql-console th {
+    height: 43px;
+  }
+  .sql-console td,
+  .sql-console td.numeric,
+  .sql-console td.time,
+  .sql-console td.id {
+    font-size: 13.5px;
+  }
+}
+@media (max-height: 820px) {
+  .sql-console {
+    --gutter: 13px;
+  }
+  .sql-console header {
+    height: 55px;
+  }
+  .sql-console .workspace {
+    grid-template-rows: var(--top, clamp(230px, 36%, 280px)) 12px minmax(0, 1fr);
+  }
+  .sql-console .panelbar {
+    height: 42px;
+  }
+  .sql-console #pad {
+    --pitch: 23px;
+    --py: 12px;
+  }
+  .sql-console .editor-foot {
+    height: 51px;
+  }
+  .sql-console th,
+  .sql-console td {
+    height: 35px;
+  }
+  .sql-console #pager {
+    height: 43px;
+  }
+  .sql-console .objects {
+    padding-top: 14px;
+  }
+  .sql-console #database {
+    margin: 10px 0;
+  }
+  .sql-console #tree {
+    padding-top: 9px;
+  }
+  .sql-console #tree .table-row {
+    height: 31px;
+  }
+  .sql-console #tree .field {
+    height: 27px;
+  }
+}
+@media (max-width: 1120px) {
+  .sql-console {
+    --side: 248px;
+    --gutter: 12px;
+  }
+  .sql-console #hint {
+    display: none;
+  }
+  .sql-console th,
+  .sql-console td {
+    padding: 0 11px;
+  }
+  .sql-console #pad {
+    --px: 50px;
+  }
+  .sql-console .objects {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+  .sql-console .tabs {
+    gap: 14px;
+  }
+  .sql-console #info {
+    gap: 8px;
+  }
+  .sql-console header {
+    padding: 0 17px;
+  }
+  .sql-console #tree .field {
+    font-size: 12px;
+  }
+  .sql-console .type {
+    font-size: 10px;
+  }
+}
+@media (max-width: 970px) {
+  .sql-console .optional,
+  .sql-console .account .sep {
+    display: none;
+  }
+  .sql-console .account {
+    gap: 3px;
+  }
+  .sql-console .account .badge {
+    margin-right: 5px;
+  }
+  .sql-console .path {
+    gap: 10px;
+  }
+  .sql-console .editor-tools .sep {
+    margin: 0 2px;
+  }
+  .sql-console #resultpanel .panelbar {
+    padding: 0 8px 0 13px;
+  }
+  .sql-console .tabs button {
+    font-size: 13px;
+  }
+  .sql-console .editor-foot {
+    padding: 0 11px;
+  }
+}
+@media (max-width: 880px) {
+  .sql-console .layout {
+    display: flex;
+    flex-direction: column;
+  }
+  .sql-console aside {
+    position: fixed;
+    inset: 0 auto 0 0;
+    z-index: 16;
+    width: min(316px, 88vw);
+    display: none;
+  }
+  .sql-console.open aside {
+    display: flex;
+  }
+  .sql-console.open #veil {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: #0009;
+    z-index: 15;
+  }
+  .sql-console .mobile {
+    display: flex;
+  }
+  .sql-console .workspace {
+    flex: 1;
+  }
+  .sql-console .dbcrumb {
+    height: 47px;
+    background: #10161d;
+    border-bottom: 1px solid var(--bd);
+    padding: 0 12px;
+    justify-content: space-between;
+    font-size: 13px;
+  }
+  .sql-console .dbcrumb button {
+    padding: 0 2px;
+    gap: 9px;
+  }
+  .sql-console .user span.role {
+    display: none;
+  }
+  .sql-console .path .sep {
+    margin: 0 2px;
+  }
+}
+@media (max-width: 630px) {
+  .sql-console {
+    --gutter: 9px;
+  }
+  .sql-console header {
+    height: 50px;
+    padding: 0 12px;
+  }
+  .sql-console .brand {
+    font-size: 17px;
+    gap: 4px;
+  }
+  .sql-console .brand svg {
+    width: 23px;
+  }
+  .sql-console h1 {
+    font-size: 14px;
+  }
+  .sql-console .path {
+    gap: 8px;
+  }
+  .sql-console .path .sep {
+    height: 16px;
+  }
+  .sql-console .desktop,
+  .sql-console .account .user > .xs,
+  .sql-console .account .badge svg,
+  .sql-console #history span,
+  .sql-console #info .success,
+  .sql-console #resultpanel .sep,
+  .sql-console .editor-tools .sep,
+  .sql-console .primary kbd,
+  .sql-console #clean .txt,
+  .sql-console .tabs svg {
+    display: none;
+  }
+  .sql-console .account .badge {
+    font-size: 11px;
+    padding: 0 6px;
+    height: 22px;
+    margin: 0;
+  }
+  .sql-console .account .user {
+    padding: 0 0 0 4px;
+  }
+  .sql-console .user .avatar {
+    width: 25px;
+    height: 25px;
+  }
+  .sql-console .account {
+    gap: 1px;
+  }
+  .sql-console #history {
+    padding: 0;
+    width: 30px;
+  }
+  .sql-console .dbcrumb {
+    height: 41px;
+  }
+  .sql-console .panelbar {
+    height: 42px;
+    padding-right: 6px;
+  }
+  .sql-console .file {
+    gap: 2px;
+    padding: 0 7px 0 10px;
+  }
+  .sql-console .file .close {
+    margin: 0;
+  }
+  .sql-console .file button {
+    font-size: 12px;
+    gap: 5px;
+  }
+  .sql-console #add {
+    margin: 0 2px;
+    width: 26px;
+  }
+  .sql-console #pad {
+    --py: 13px;
+    --pitch: 23px;
+    --px: 37px;
+  }
+  .sql-console .editor-foot {
+    height: 52px;
+    padding: 0 10px;
+  }
+  .sql-console .primary {
+    height: 32px;
+    padding: 0 10px;
+    font-size: 12.5px;
+    gap: 5px;
+  }
+  .sql-console .seg button {
+    font-size: 12.5px;
+    gap: 5px;
+    padding: 0 9px;
+    height: 25px;
+  }
+  .sql-console .seg button svg {
+    width: 14px;
+  }
+  .sql-console .seg {
+    padding: 2px;
+  }
+  .sql-console .workspace {
+    grid-template-rows: var(--top, clamp(226px, 38%, 325px)) 12px minmax(0, 1fr);
+  }
+  .sql-console .editor-tools {
+    gap: 0;
+  }
+  .sql-console #examples {
+    font-size: 12px;
+    gap: 5px;
+    padding: 0 5px;
+  }
+  .sql-console #resultpanel .panelbar {
+    padding: 0 6px 0 12px;
+  }
+  .sql-console .tabs {
+    gap: 14px;
+  }
+  .sql-console .tabs button {
+    font-size: 12.5px;
+    padding: 0;
+  }
+  .sql-console #info {
+    font-size: 11.5px;
+    gap: 3px;
+  }
+  .sql-console #info svg {
+    width: 14px;
+  }
+  .sql-console #info .line {
+    gap: 4px;
+  }
+  .sql-console #pager {
+    height: 43px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .sql-console #pager button {
+    width: 23px;
+    height: 25px;
+  }
+  .sql-console #pager .cluster {
+    gap: 2px;
+  }
+  .sql-console #pager select {
+    font-size: 11px;
+    margin-right: 3px;
+    padding: 0 3px;
+  }
+  .sql-console td,
+  .sql-console th {
+    font-size: 12px;
+    height: 36px;
+    padding: 0 10px;
+  }
+  .sql-console td:first-child,
+  .sql-console th:first-child {
+    min-width: 34px;
+    width: 34px;
+    padding: 0 5px;
+  }
+  .sql-console dialog .head,
+  .sql-console dialog footer,
+  .sql-console #content {
+    padding: 14px;
+  }
+  .sql-console .diff {
+    grid-template-columns: 1fr 1.15fr 15px 1.15fr;
+    font-size: 12px;
+    padding: 7px 10px;
+  }
+  .sql-console #content .target {
+    gap: 5px;
+  }
+  .sql-console .log .between {
+    gap: 2px;
+  }
+}
+@media (max-height: 580px) {
+  .sql-console {
+    overflow: auto;
+  }
+  .sql-console .layout {
+    min-height: 560px;
+  }
+  .sql-console .workspace {
+    grid-template-rows: var(--top, 222px) 12px minmax(0, 1fr);
+  }
+}
+@media (max-width: 365px) {
+  .sql-console .account .badge,
+  .sql-console .seg button svg,
+  .sql-console #examples > svg:first-child {
+    display: none;
+  }
+}
+
+.sql-console #database .grow {
+  text-align: left;
+}
+.sql-console #tree .tree-row {
+  position: relative;
+}
+.sql-console #tree .tree-row .table-row {
+  padding-right: 28px;
+}
+.sql-console #tree .tree-row .load {
+  padding: 0;
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  right: 3px;
+  width: 26px;
+  height: 26px;
+  justify-content: center;
+  color: var(--mint);
+}
+.sql-console .load svg {
+  width: 15px;
+}
+.sql-console #tree .load:hover {
+  background: #25504a;
+}
+.sql-console #tree .tree-row:not(:hover, :focus-within) .table-row:not(.chosen) + .load {
+  visibility: hidden;
+}
+.sql-console #tree .field {
+  position: relative;
+}
+.sql-console #body table :is(td, th) {
+  height: var(--rowHeight);
+}
+@media (max-width: 630px) {
+  .sql-console #body td:first-child,
+  .sql-console #body th:first-child {
+    display: none;
+  }
+  .sql-console #body td,
+  .sql-console #body th {
+    padding-inline: 9px;
+  }
+  .sql-console #pad {
+    --pitch: 22px;
+    --py: 10px;
+  }
+  .sql-console .workspace:not(.zoom) {
+    grid-template-rows: var(--top, clamp(248px, 40%, 336px)) 12px minmax(0, 1fr);
+  }
+}
+@media (max-width: 375px) {
+  .sql-console .seg button svg {
+    display: none;
+  }
+}
+
+.sql-console #tree .tree-row:not(:hover, :focus-within) .table-row:not(.chosen) {
+  padding-right: 5px;
+}
+.sql-console #tree .tree-row .load:focus-visible {
+  visibility: visible;
+}
+
+.sql-console a {
+  text-decoration: none;
+}
+.sql-console .fields small {
+  color: var(--sub);
+  font-size: 10px;
+}
+.sql-console .fields > small {
+  display: block;
+  padding: 6px;
+  color: var(--mint);
+  font: 10px var(--mono);
+}
+.sql-console #pad > div,
+.sql-console .cm-editor {
+  height: 100%;
+  background: var(--deep);
+}
+.sql-console .cm-editor .cm-scroller {
+  font: 14px/var(--pitch) var(--mono);
+}
+.sql-console .cm-content {
+  padding-block: var(--py);
+}
+.sql-console .cm-editor .cm-gutters {
+  background: var(--deep);
+  color: #73879e;
+  border: none;
+}
+.sql-console .cm-editor .cm-lineNumbers .cm-gutterElement {
+  min-width: 48px;
+  padding-right: 13px;
+  font-size: 12px;
+}
+.sql-console .cm-editor .cm-activeLine,
+.sql-console .cm-editor .cm-activeLineGutter {
+  background: #151e28;
+}
+.sql-console .cm-editor.cm-focused {
+  outline: none;
+}
+.sql-console .dbcrumb button {
+  min-width: 0;
+}
+.sql-console .dbcrumb {
+  flex-shrink: 0;
+}
+.sql-console .details dd,
+.sql-console .diffbox .pk {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.sql-console .workspace {
+  min-height: 0;
+}
+.sql-console .diff > * {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.sql-console .panelbar {
+  gap: 4px;
+}
+.sql-console #history svg {
+  display: flex;
+}
+.sql-console #body table :is(td, th) {
+  height: clamp(34px, 4.32vh, 43px);
+}
+.sql-console .empty {
+  height: auto;
+  min-height: 100%;
+}
+@media (max-width: 880px) {
+  .sql-console .account .badge {
+    display: flex;
+  }
+  .sql-console .layout:has(.zoom) aside {
+    display: none;
+  }
+  .sql-console .cm-editor .cm-scroller {
+    font-size: 13px;
+  }
+  .sql-console .cm-editor .cm-lineNumbers .cm-gutterElement {
+    min-width: 30px;
+    padding-right: 6px;
+  }
+}
+@media (max-width: 630px) {
+  .sql-console #examples svg,
+  .sql-console .tabs svg,
+  .sql-console .account .user,
+  .sql-console .path .desktop {
+    display: none;
+  }
+  .sql-console #pager {
+    padding: 0 6px;
+    gap: 3px;
+  }
+  .sql-console #pager .cluster button:not([aria-label]):not(.on) {
+    display: none;
+  }
+  .sql-console .account .badge {
+    font-size: 11px;
+  }
+  .sql-console #info .line.green {
+    display: none;
+  }
+  .sql-console .editor-foot {
+    gap: 0;
+  }
+  .sql-console #body table :is(td, th) {
+    height: 36px;
+  }
+}
+@media (max-width: 375px) {
+  .sql-console .seg button svg,
+  .sql-console #run svg,
+  .sql-console .file svg:not(.close svg) {
+    display: none;
+  }
+  .sql-console .panelbar .tabs {
+    gap: 6px;
+  }
+  .sql-console #resultpanel .panelbar {
+    padding-inline: 5px;
+  }
+  .sql-console #info svg {
+    display: none;
+  }
+  .sql-console .file {
+    padding-inline: 5px;
+  }
+}
+
+.sql-console .cm-editor {
+  color: #d2dfec;
+}
+.sql-console .cm-editor .cm-content {
+  caret-color: var(--ink);
+}
+.sql-console .cm-editor .cm-placeholder {
+  color: var(--dim);
+}
+.sql-console .cm-editor .cm-cursor {
+  border-color: var(--mint);
+}
+.sql-console .cm-editor.cm-focused .cm-selectionBackground,
+.sql-console .cm-editor .cm-selectionBackground {
+  background: #264870;
+}
+.sql-console .cm-editor .cm-scroller {
+  scrollbar-color: #465667 var(--deep);
+}

@@ -4,11 +4,13 @@ import { Skeleton, Result } from 'antd'
 import {
   DashboardOutlined,
   SearchOutlined,
+  DatabaseOutlined,
   HomeOutlined,
   CreditCardOutlined,
 } from '@ant-design/icons'
 import { useTokenStore } from '@/store/auth'
 import { useAdminAccess } from '@/features/mcp/useAdminAccess'
+import { useSqlAccess } from '@/features/sqlConsole/api'
 import { useOpsAccess } from '@/features/ops/api'
 import './admin.css'
 const QuotaEditor = lazy(() => import('@/features/mcp/QuotaAdmin'))
@@ -24,6 +26,7 @@ export default function Admin() {
   )
 }
 function Content() {
+  const sql = useSqlAccess()
   const quota = useAdminAccess(),
     ops = useOpsAccess()
   const { pathname, state, key } = useLocation()
@@ -41,13 +44,22 @@ function Content() {
   if (
     !revoked &&
     (home
-      ? ops.isPending || quota.isPending
+      ? !(view || edit || sql.enabled) &&
+        (ops.isPending || quota.isPending || sql.pending)
       : mcp
         ? quota.isPending
         : ops.isPending)
   )
     return <Skeleton active />
-  if (!(home ? view || edit : mcp ? edit : grafana ? canOpen : view))
+  if (
+    !(home
+      ? view || edit || sql.enabled
+      : mcp
+        ? edit
+        : grafana
+          ? canOpen
+          : view)
+  )
     return (
       <Result
         status="403"
@@ -70,6 +82,16 @@ function Content() {
             name: '日志搜索',
             icon: <SearchOutlined />,
             info: '按关键字、来源或时间定位异常，展开查看日志。',
+          },
+        ]
+      : []),
+    ...(sql.enabled
+      ? [
+          {
+            url: '/admin/sql',
+            name: 'SQL 控制台',
+            icon: <DatabaseOutlined />,
+            info: '查询授权数据库，预览并确认数据变更。',
           },
         ]
       : []),
