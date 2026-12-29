@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import MarketBreadth from "@/components/MarketBreadth";
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Input, Popconfirm, Select, Skeleton, Table } from 'antd';
 import { Link, Navigate, NavLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { marketDashboardApi, type ETFQuote, type Overview, type Quote, type SectorQuote } from '@/api/marketDashboard';
@@ -169,10 +169,13 @@ function OverviewTurnover({ date, page, onPage }: { date: string; page: number; 
   </Panel>;
 }
 
-function MarketOverview({ date, page, onPage, sectorPage, onSectorPage }: {
-  date?: string; page: number; onPage: (page: number) => void; sectorPage: number; onSectorPage: (page: number) => void;
+function MarketOverview({ query, page, onPage, sectorPage, onSectorPage }: {
+  query: UseQueryResult<Overview>;
+  page: number;
+  onPage: (page: number) => void;
+  sectorPage: number;
+  onSectorPage: (page: number) => void;
 }) {
-  const query = useQuery({ queryKey: ['market-overview', date], queryFn: () => marketDashboardApi.overview(date) });
   const data = query.data;
   const snapshotDate = data?.date ?? undefined;
   const sectors = useQuery({ queryKey: ['market-sectors', snapshotDate], queryFn: () => marketDashboardApi.sectors(snapshotDate), enabled: !!data?.breadth && !!snapshotDate });
@@ -481,9 +484,18 @@ export default function MarketCenter({ view: routeView }: { view: View }) {
   const page = Number.isInteger(pageValue) && pageValue >= 1 && pageValue <= 1000 ? pageValue : 1;
   const sectorPageValue = Number(params.get('sector_page') ?? 1);
   const sectorPage = Number.isSafeInteger(sectorPageValue) && sectorPageValue >= 1 ? sectorPageValue : 1;
-  if (view === 'overview' && (params.has('view') || params.has('q'))) {
+  const redirectToStocks = view === 'overview' && (params.has('view') || params.has('q'));
+  const showOverview = view === 'overview' && !redirectToStocks;
+  const overview = useQuery({
+    queryKey: ['market-overview', date],
+    queryFn: () => marketDashboardApi.overview(date),
+    enabled: showOverview,
+  });
+  if (redirectToStocks) {
     return <Navigate replace to={`/markets/stocks?${params}`} />;
   }
+  // Only an explicit date should pin the query or be carried into navigation.
+  const displayedDate = date ?? (showOverview ? overview.data?.date : undefined);
   const selectDate = (value: string) => setParams((old) => {
     const next = new URLSearchParams(old);
     if (value) next.set('date', value); else next.delete('date');
@@ -509,12 +521,12 @@ export default function MarketCenter({ view: routeView }: { view: View }) {
     <div className="market-heading">
       <div><span className="market-muted">行情中心 / 收盘行情</span><h1>{titles[view]}</h1></div>
       <div className="market-date">
-        <label>交易日 <input aria-label="交易日" type="date" min="2020-01-01" value={date ?? ''}
+        <label>交易日 <input aria-label="交易日" type="date" min="2020-01-01" value={displayedDate ?? ''}
           onChange={(event) => selectDate(event.target.value)} /></label>
         {date && <Button size="small" onClick={() => selectDate('')}>最新收盘</Button>}
       </div>
     </div>
-    {view === 'overview' && <MarketOverview date={date} page={page} onPage={(next) => selectPage('page', next)}
+    {showOverview && <MarketOverview query={overview} page={page} onPage={(next) => selectPage('page', next)}
       sectorPage={sectorPage} onSectorPage={(next) => selectPage('sector_page', next)} />}
     {view === 'turnover' && <TurnoverRanking date={date} page={page} onPage={(next) => selectPage('page', next)} />}
     {view === 'funds' && <MarketFunds date={date} onDate={selectDate} />}
