@@ -4,6 +4,7 @@ import { Alert, Button, Empty, Segmented, Skeleton, Table } from 'antd';
 import { Link, useLocation } from 'react-router-dom';
 import { marketDashboardApi, type FundDashboard, type FundRank, type FundRankingRequest } from '@/api/marketDashboard';
 import { ApiError } from '@/api/client';
+import type { MarketPageProps } from './MarketCenter';
 import { stockQuotePath } from '@/utils/stocks';
 
 const groups = { 行业: 'industry', 概念: 'concept', 地域: 'region', 个股: 'stock' } as const;
@@ -111,15 +112,15 @@ function FundRanking({ date, kind, direction }: {
   </section>;
 }
 
-export default function MarketFunds({ date, onDate }: { date?: string; onDate: (date: string) => void }) {
+export default function MarketFunds({ date, onDate, renderPage }: MarketPageProps & { onDate: (date: string) => void }) {
   const [kind, setKind] = useState<keyof typeof groups>('行业');
   const query = useQuery({ queryKey: ['market-funds', date], queryFn: () => marketDashboardApi.funds(date), staleTime: 60_000 });
   const data = query.data;
-  if (query.isPending) return <section className="market-panel"><Skeleton active paragraph={{ rows: 7 }} /></section>;
-  if (query.isError) return <Alert type="error" showIcon title="资金数据加载失败" action={<Button onClick={() => query.refetch()}>重试</Button>} />;
+  if (query.isPending) return renderPage(undefined, <section className="market-panel"><Skeleton active paragraph={{ rows: 7 }} /></section>);
+  if (query.isError) return renderPage(undefined, <Alert type="error" showIcon title="资金数据加载失败" action={<Button onClick={() => query.refetch()}>重试</Button>} />);
   const market = data?.market;
   const tradeDate = data?.date;
-  return <>
+  return renderPage(tradeDate, <>
     <section className="market-panel fund-summary">
       <header><h2>大盘主力资金</h2><span className="market-muted">{data?.date ? `${data.date} 收盘` : '暂无已同步交易日'}</span></header>
       {market ? <>
@@ -148,5 +149,5 @@ export default function MarketFunds({ date, onDate }: { date?: string; onDate: (
         <FundRanking key={`${tradeDate}-${kind}-${direction}`} date={tradeDate} kind={kind} direction={direction} />
       ) : <span className="market-muted">当日资金数据尚未同步</span>}
     </div>
-  </>;
+  </>);
 }

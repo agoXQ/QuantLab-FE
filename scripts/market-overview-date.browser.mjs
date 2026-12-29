@@ -144,3 +144,174 @@ for (const width of [656, 1280]) {
     assert.deepEqual(requests, [null]);
   });
 }
+
+// Keep each result independent of the cached overview, including pages with a different data shape.
+const days = {
+  funds: '2026-12-25', turnover: '2026-12-24', sectors: '2026-12-29', 'sectors/BK1.DC': '2026-12-23',
+  etfs: '2026-12-22', 'etfs/510300.SH/history': '2026-12-21', quotes: '2026-12-18',
+};
+
+async function dashboards(t, width = 656) {
+  const ctx = await setup(t, width);
+  const { page, state } = ctx;
+  const calls = [];
+  state.days = { ...days };
+  await page.route('**/api/v1/markets/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname.slice('/api/v1/markets/'.length);
+    if (path === 'funds/rankings') {
+      const params = Object.fromEntries(url.searchParams);
+      return route.fulfill({ json: { code: 0, data: {
+        ...params, page: Number(params.page), page_size: 10, total: 0, status: 'complete', items: [],
+      } } });
+    }
+    if (!(path in days)) return route.fallback();
+    const selected = url.searchParams.get('date') ?? url.searchParams.get('to');
+    calls.push({ path, selected });
+    if (path === 'funds' && !selected && state.hold) await state.hold;
+    if (state.fail === path) return route.fulfill({ status: 503, json: { message: 'unavailable' } });
+    const date = selected ?? state.days[path];
+    let data = { date, items: [], total: 0 };
+    if (path === 'funds') {
+      data = { date, groups: [], trend: [{ trade_date: '2026-12-17', net_amount: 1000 }] };
+    } else if (path.startsWith('sectors/')) {
+      data = { date, members: [], history: [] };
+    } else if (path === 'etfs') {
+      data.indices = [];
+    } else if (path.endsWith('/history')) {
+      data = { items: [{ trade_date: '2026-12-16', close: 2 }, { trade_date: days[path], close: 3 }] };
+    }
+    await route.fulfill({ json: { code: 0, data } });
+  });
+  const close = (date) => page.getByText(date + ' 收盘', { exact: true }).first().waitFor();
+  return { ...ctx, calls, close };
+}
+
+for (const width of [360, 656, 1280]) {
+  test(`unselected dashboards show their own close at ${width}px`, async (t) => {
+    const { page, visit, calls, input, reset, close, requests } = await dashboards(t, width);
+    await page.addInitScript(() => localStorage.setItem('quantlab-watchlists', JSON.stringify({
+      version: 0, state: { lists: { guest: [{ stock_code: '600000', stock_name: '样例股' }] }, imported: {} },
+    })));
+    const readings = {};
+    for (const [path, day] of Object.entries(days)) {
+      const route = path === 'quotes' ? 'watchlist' : path.replace('/history', '');
+      await visit('/' + route);
+      await close(day);
+      readings[path] = await input.inputValue();
+      assert.equal(new URL(page.url()).search, '');
+      assert.equal(await reset.count(), 0);
+      assert.ok(await input.evaluate((el) => el.getBoundingClientRect().right <= innerWidth));
+      assert.equal(calls.at(-1).path, path);
+      assert.equal(calls.at(-1).selected, null);
+    }
+    assert.deepEqual(readings, days);
+    assert.deepEqual(requests, []);
+  });
+}
+
+test('trend selection and clear, refresh, explicit date and reset preserve the right modes', async (t) => {
+  const { page, visit, input, state, reset, close, calls } = await dashboards(t);
+  await visit('/funds?page=2&sector_page=3');
+  await close(days.funds);
+  await page.locator('.fund-trend-day').click();
+  await close('2026-12-17');
+  assert.equal(await input.inputValue(), '2026-12-17');
+  assert.equal(new URL(page.url()).search, '?date=2026-12-17');
+  await input.clear();
+  await close(days.funds);
+  assert.equal(await input.inputValue(), days.funds);
+  state.days.funds = '2026-12-30';
+  await page.reload();
+  await close(state.days.funds);
+  assert.equal(await input.inputValue(), state.days.funds);
+  await visit('/etfs?index=000300&date=2026-12-23');
+  await close('2026-12-23');
+  assert.equal(await input.inputValue(), '2026-12-23');
+  await reset.click();
+  await close(days.etfs);
+  assert.equal(await input.inputValue(), days.etfs);
+  assert.equal(new URL(page.url()).search, '?index=000300');
+  assert.equal(calls.at(-1).selected, null);
+  await visit('/etfs/510300.SH?date=2026-12-25');
+  await page.getByText(/显示此前最近记录/).waitFor();
+  await close(days['etfs/510300.SH/history']);
+  assert.equal(await input.inputValue(), historical);
+  assert.equal(calls.at(-1).selected, historical);
+});
+
+test('a late fund response cannot leak into another view or a manual selection', async (t) => {
+  const { page, state, input, visit, close } = await dashboards(t);
+  let release;
+  state.hold = new Promise((resolve) => { release = resolve; });
+  const endpoint = '**/markets/funds';
+  const started = page.waitForRequest(endpoint);
+  await visit('/funds');
+  await started;
+  assert.equal(await input.inputValue(), '');
+  await input.fill('2026-12-17');
+  await close('2026-12-17');
+  const response = page.waitForResponse(endpoint);
+  release();
+  await (await response).finished();
+  assert.equal(await input.inputValue(), '2026-12-17');
+  await input.clear();
+  await close(days.funds);
+  await page.getByRole('navigation', { name: '行情中心' }).getByText('板块轮动').click();
+  await close(days.sectors);
+  assert.equal(await input.inputValue(), days.sectors);
+  assert.equal(new URL(page.url()).search, '');
+});
+
+test('missing dates stay empty and retries populate the active view', async (t) => {
+  const { page, state, input, visit, close } = await dashboards(t);
+  await visit('/watchlist');
+  await page.getByText('自选列表为空').waitFor();
+  assert.equal(await input.inputValue(), '');
+  state.days.funds = null;
+  await visit('/funds');
+  await page.getByText('暂无已同步交易日').waitFor();
+  assert.equal(await input.inputValue(), '');
+  state.fail = 'funds';
+  await page.reload();
+  await page.getByText('资金数据加载失败').waitFor();
+  assert.equal(await input.inputValue(), '');
+  state.fail = null;
+  state.days.funds = days.funds;
+  await page.getByRole('button', { name: /重\s*试/ }).click();
+  await close(days.funds);
+  assert.equal(await input.inputValue(), days.funds);
+});
+
+test('an account snapshot supplies the date even with no watchlist symbols', async (t) => {
+  const { page, visit, close, calls, input } = await dashboards(t);
+  await page.addInitScript(() => localStorage.setItem('quantlab-auth', JSON.stringify({
+    version: 0, state: { userId: 1, isAuthenticated: true, accessToken: 'local-test' },
+  })));
+  await page.route('**/api/v1/watchlist?*', (route) => route.fulfill({
+    json: { code: 0, data: { date: '2026-12-22', items: [] } },
+  }));
+  await visit('/watchlist');
+  await close('2026-12-22');
+  assert.equal(await input.inputValue(), '2026-12-22');
+  assert.deepEqual(calls, []);
+});
+
+test('a delayed previous dashboard cannot overwrite the turnover navigation shortcut', async (t) => {
+  const { page, state, input, visit, close, calls } = await dashboards(t, 360);
+  let release;
+  state.hold = new Promise((resolve) => { release = resolve; });
+  const endpoint = '**/markets/funds';
+  const started = page.waitForRequest(endpoint);
+  await visit('/funds');
+  await started;
+  await page.getByRole('navigation', { name: '行情中心' }).getByText('成交额榜').click();
+  await close(days.turnover);
+  const response = page.waitForResponse(endpoint);
+  release();
+  await (await response).finished();
+  await page.waitForLoadState('networkidle');
+  assert.equal(await input.inputValue(), days.turnover);
+  assert.equal(new URL(page.url()).search, '?ranking=turnover');
+  assert.deepEqual(calls.at(-1), { path: 'turnover', selected: null });
+});

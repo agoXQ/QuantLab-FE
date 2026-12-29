@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import MarketBreadth from "@/components/MarketBreadth";
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Empty, Input, Popconfirm, Select, Skeleton, Table } from 'antd';
 import { Link, Navigate, NavLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { marketDashboardApi, type ETFQuote, type Overview, type Quote, type SectorQuote } from '@/api/marketDashboard';
@@ -16,6 +16,11 @@ import './marketCenter.css';
 import './marketNumberFit.css';
 
 type View = 'overview' | 'turnover' | 'funds' | 'sectors' | 'sector' | 'watchlist' | 'etfs' | 'etf';
+export type MarketPageProps = {
+  date?: string;
+  renderPage: (snapshotDate: string | null | undefined, content: ReactNode) => ReactNode;
+};
+
 const navigation = [
   ['/markets', '市场全景'],
   ['/markets/funds', '资金流向'],
@@ -169,13 +174,13 @@ function OverviewTurnover({ date, page, onPage }: { date: string; page: number; 
   </Panel>;
 }
 
-function MarketOverview({ query, page, onPage, sectorPage, onSectorPage }: {
-  query: UseQueryResult<Overview>;
+function MarketOverview({ date, renderPage, page, onPage, sectorPage, onSectorPage }: MarketPageProps & {
   page: number;
   onPage: (page: number) => void;
   sectorPage: number;
   onSectorPage: (page: number) => void;
 }) {
+  const query = useQuery({ queryKey: ['market-overview', date], queryFn: () => marketDashboardApi.overview(date) });
   const data = query.data;
   const snapshotDate = data?.date ?? undefined;
   const sectors = useQuery({ queryKey: ['market-sectors', snapshotDate], queryFn: () => marketDashboardApi.sectors(snapshotDate), enabled: !!data?.breadth && !!snapshotDate });
@@ -183,7 +188,7 @@ function MarketOverview({ query, page, onPage, sectorPage, onSectorPage }: {
   const lastSectorPage = Math.max(1, Math.ceil(leaders.length / overviewRankSize));
   const shownSectorPage = Math.min(sectorPage, lastSectorPage);
   const sectorStart = (shownSectorPage - 1) * overviewRankSize;
-  return <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(snapshotDate, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
     {!data?.breadth ? <Panel title="收盘快照"><SnapshotStamp date={data?.date} /><Empty description="该交易日暂无市场快照" /></Panel> : <>
       {data.status === 'stale' && <Alert type="warning" showIcon title="最近一次刷新未完成，以下为该日上一次成功同步的数据。" />}
       <div className="market-indices" aria-label="主要指数">
@@ -220,15 +225,15 @@ function MarketOverview({ query, page, onPage, sectorPage, onSectorPage }: {
         {snapshotDate && <OverviewTurnover date={snapshotDate} page={page} onPage={onPage} />}
       </div>
     </>}
-  </LoadState>;
+  </LoadState>);
 }
 
-function TurnoverRanking({ date, page, onPage }: { date?: string; page: number; onPage: (page: number) => void }) {
+function TurnoverRanking({ date, renderPage, page, onPage }: MarketPageProps & { page: number; onPage: (page: number) => void }) {
   const list = useRef<HTMLDivElement>(null);
   const query = useQuery({ queryKey: ['market-turnover', date, page], queryFn: () => marketDashboardApi.turnover(date, page) });
   const data = query.data;
   const displayedDate = data?.date ?? date;
-  return <div className="market-turnover" ref={list}>
+  return renderPage(data?.date, <div className="market-turnover" ref={list}>
     <Panel title="个股成交额排行" extra={<Link to={datedPath('/markets', displayedDate)}>返回市场全景</Link>}>
       <div className="market-turnover-meta">
         <SnapshotStamp date={displayedDate} updated={data?.updated_at} />
@@ -254,10 +259,10 @@ function TurnoverRanking({ date, page, onPage }: { date?: string; page: number; 
           ]} />
       </LoadState>
     </Panel>
-  </div>;
+  </div>);
 }
 
-function Sectors({ date }: { date?: string }) {
+function Sectors({ date, renderPage }: MarketPageProps) {
   const [selectedCategory, setCategory] = useState<string>();
   const [keyword, setKeyword] = useState('');
   const query = useQuery({ queryKey: ['market-sectors', date], queryFn: () => marketDashboardApi.sectors(date) });
@@ -265,7 +270,7 @@ function Sectors({ date }: { date?: string }) {
   const categories = [...new Set(data?.items.flatMap((item) => item.category ? [item.category] : []) ?? [])];
   const category = selectedCategory ?? (categories.includes('行业板块') ? '行业板块' : '');
   const items = data?.items.filter((item) => (!category || item.category === category) && (item.name + item.code).toLowerCase().includes(keyword.trim().toLowerCase())) ?? [];
-  return <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(data?.date, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
     <Panel title="板块热力图" extra={<SnapshotStamp date={data?.date} updated={data?.updated_at} />}>
       <div className="market-filters">
         <Select aria-label="板块分类" value={category} onChange={setCategory} options={[
@@ -287,7 +292,7 @@ function Sectors({ date }: { date?: string }) {
           { title: '成交额', align: 'right', render: (_, row) => unit(row.amount, '元') },
         ]} />
     </Panel>
-  </LoadState>;
+  </LoadState>);
 }
 
 function Trend({ points, label }: { points: { trade_date: string; close: number | null }[]; label: string }) {
@@ -307,13 +312,13 @@ function Trend({ points, label }: { points: { trade_date: string; close: number 
   </div>;
 }
 
-function Sector({ date, code }: { date?: string; code: string }) {
+function Sector({ date, code, renderPage }: MarketPageProps & { code: string }) {
   const { pathname, search, state } = useLocation();
   const fundsReturn = typeof state?.sectorReturn === 'string' && /^\/markets\/funds(?:\?|$)/.test(state.sectorReturn)
     ? state.sectorReturn : undefined;
   const query = useQuery({ queryKey: ['market-sector', code, date], queryFn: () => marketDashboardApi.sector(code, date) });
   const data = query.data;
-  return <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(data?.date, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
     <Panel title={data?.sector?.name ?? code} extra={<Link to={fundsReturn ?? datedPath('/markets/sectors', data?.date ?? date)}>{fundsReturn ? '返回资金流向' : '返回板块排行'}</Link>}>
       <div className="market-trend-label"><SnapshotStamp date={data?.date} /><Change value={data?.sector?.pct_chg} /></div>
       <Trend label="板块收盘指数" points={data?.history ?? []} />
@@ -327,10 +332,10 @@ function Sector({ date, code }: { date?: string; code: string }) {
       {!data?.members.length ? <Empty description="该交易日没有已同步的历史成分股" /> :
         <><span className="market-muted">{integer.format(data.members.length)} 只 · {data.date}</span><StockTable items={data.members} date={data.date} /></>}
     </Panel>
-  </LoadState>;
+  </LoadState>);
 }
 
-function Watchlist({ date }: { date?: string }) {
+function Watchlist({ date, renderPage }: MarketPageProps) {
   const [horizon, setHorizon] = useState(10);
   const [draftHorizon, setDraftHorizon] = useState<number | null>(10);
   const watch = useWatchlist(date);
@@ -359,7 +364,7 @@ function Watchlist({ date }: { date?: string }) {
       ?? { code: item.stock_code, name: item.stock_name, close: null, pct_chg: null, amount: null }),
     position: positions.get(item.stock_code),
   }));
-  return <>
+  return renderPage(query.data?.date ?? watch.date, <>
     {!watch.signedIn && <Alert showIcon type="info" title="当前浏览器的游客自选"
       description="你可以先收藏和查看行情。登录后可导入这份列表、跨设备同步，并查看加入后的表现。"
       action={<Link to={login}>登录同步</Link>} />}
@@ -408,17 +413,17 @@ function Watchlist({ date }: { date?: string }) {
         </>}
       </Panel>
     </LoadState>
-  </>;
+  </>);
 }
 
-function ETFs({ date }: { date?: string }) {
+function ETFs({ date, renderPage }: MarketPageProps) {
   const [params, setParams] = useSearchParams();
   const index = params.get('index') ?? '';
   const [keyword, setKeyword] = useState('');
   const query = useQuery({ queryKey: ['market-etfs', date, index], queryFn: () => marketDashboardApi.etfs(date, index || undefined) });
   const data = query.data;
   const rows = data?.items.filter((item) => (item.name + item.code).toLowerCase().includes(keyword.trim().toLowerCase())) ?? [];
-  return <Panel title="ETF 产品对比" extra={<SnapshotStamp date={data?.date} updated={data?.updated_at} />}>
+  return renderPage(data?.date, <Panel title="ETF 产品对比" extra={<SnapshotStamp date={data?.date} updated={data?.updated_at} />}>
     <div className="market-filters">
       <Select aria-label="跟踪指数" showSearch={{ optionFilterProp: 'label' }} value={index} onChange={(value) => setParams((old) => {
         const next = new URLSearchParams(old);
@@ -443,10 +448,10 @@ function ETFs({ date }: { date?: string }) {
             {(row.shares_change ?? 0) > 0 ? '+' : ''}{unit(row.shares_change, '份')}</span> },
         ]} />
     </LoadState>
-  </Panel>;
+  </Panel>);
 }
 
-function ETFHistory({ code, date }: { code: string; date?: string }) {
+function ETFHistory({ code, date, renderPage }: MarketPageProps & { code: string }) {
   const location = useLocation();
   const query = useQuery({ queryKey: ['market-etf-history', code, date], queryFn: () => marketDashboardApi.history(code, date, 60, true) });
   const items = query.data?.items ?? [];
@@ -454,7 +459,7 @@ function ETFHistory({ code, date }: { code: string; date?: string }) {
   const backParams = new URLSearchParams();
   if (date) backParams.set('date', date);
   if (typeof location.state?.etfIndex === 'string' && location.state.etfIndex) backParams.set('index', location.state.etfIndex);
-  return <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(actualDate, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
     <Panel title={query.data?.instrument?.name ?? code} extra={<Link to={`/markets/etfs${backParams.size ? '?' + backParams : ''}`}>返回 ETF 雷达</Link>}>
       <div className="market-trend-label"><span>{code} {query.data?.instrument?.index_name}</span><SnapshotStamp date={actualDate} /></div>
       {date && actualDate && date !== actualDate && <p className="market-muted">所选交易日无该 ETF 行情，显示此前最近记录。</p>}
@@ -472,7 +477,7 @@ function ETFHistory({ code, date }: { code: string; date?: string }) {
           { title: '净值（元）', align: 'right', render: (_, row) => format(row.nav) },
         ]} />
     </Panel>
-  </LoadState>;
+  </LoadState>);
 }
 
 export default function MarketCenter({ view: routeView }: { view: View }) {
@@ -485,17 +490,9 @@ export default function MarketCenter({ view: routeView }: { view: View }) {
   const sectorPageValue = Number(params.get('sector_page') ?? 1);
   const sectorPage = Number.isSafeInteger(sectorPageValue) && sectorPageValue >= 1 ? sectorPageValue : 1;
   const redirectToStocks = view === 'overview' && (params.has('view') || params.has('q'));
-  const showOverview = view === 'overview' && !redirectToStocks;
-  const overview = useQuery({
-    queryKey: ['market-overview', date],
-    queryFn: () => marketDashboardApi.overview(date),
-    enabled: showOverview,
-  });
   if (redirectToStocks) {
     return <Navigate replace to={`/markets/stocks?${params}`} />;
   }
-  // Only an explicit date should pin the query or be carried into navigation.
-  const displayedDate = date ?? (showOverview ? overview.data?.date : undefined);
   const selectDate = (value: string) => setParams((old) => {
     const next = new URLSearchParams(old);
     if (value) next.set('date', value); else next.delete('date');
@@ -511,6 +508,19 @@ export default function MarketCenter({ view: routeView }: { view: View }) {
   const titles: Record<View, string> = {
     overview: '市场全景', turnover: '成交额榜', funds: '资金流向', sectors: '板块轮动', sector: '板块详情', watchlist: '自选监控', etfs: 'ETF 雷达', etf: 'ETF 详情',
   };
+  // The snapshot is display-only. Only a user-selected date pins queries and navigation.
+  const renderPage: MarketPageProps['renderPage'] = (snapshotDate, content) => <>
+    <div className="market-heading">
+      <div><span className="market-muted">行情中心 / 收盘行情</span><h1>{titles[view]}</h1></div>
+      <div className="market-date">
+        <label>交易日 <input aria-label="交易日" type="date" min="2020-01-01" value={date ?? snapshotDate ?? ''}
+          onChange={(event) => selectDate(event.target.value)} /></label>
+        {date && <Button size="small" onClick={() => selectDate('')}>最新收盘</Button>}
+      </div>
+    </div>
+    {content}
+  </>;
+  const pageProps = { date, renderPage };
   return <section className="market-center">
     <nav aria-label="行情中心" className="market-navigation">
       {navigation.map(([path, title]) => path.startsWith('/markets?') || path === '/markets'
@@ -518,22 +528,14 @@ export default function MarketCenter({ view: routeView }: { view: View }) {
           className={(path === '/markets' ? view === 'overview' : view === 'turnover') ? 'active' : undefined} to={datedPath(path, date)}>{title}</Link>
         : <NavLink key={path} to={datedPath(path, date)}>{title}</NavLink>)}
     </nav>
-    <div className="market-heading">
-      <div><span className="market-muted">行情中心 / 收盘行情</span><h1>{titles[view]}</h1></div>
-      <div className="market-date">
-        <label>交易日 <input aria-label="交易日" type="date" min="2020-01-01" value={displayedDate ?? ''}
-          onChange={(event) => selectDate(event.target.value)} /></label>
-        {date && <Button size="small" onClick={() => selectDate('')}>最新收盘</Button>}
-      </div>
-    </div>
-    {showOverview && <MarketOverview query={overview} page={page} onPage={(next) => selectPage('page', next)}
+    {view === 'overview' && <MarketOverview {...pageProps} page={page} onPage={(next) => selectPage('page', next)}
       sectorPage={sectorPage} onSectorPage={(next) => selectPage('sector_page', next)} />}
-    {view === 'turnover' && <TurnoverRanking date={date} page={page} onPage={(next) => selectPage('page', next)} />}
-    {view === 'funds' && <MarketFunds date={date} onDate={selectDate} />}
-    {view === 'sectors' && <Sectors date={date} />}
-    {view === 'sector' && code && <Sector code={code} date={date} />}
-    {view === 'watchlist' && <Watchlist date={date} />}
-    {view === 'etfs' && <ETFs date={date} />}
-    {view === 'etf' && code && <ETFHistory code={code} date={date} />}
+    {view === 'turnover' && <TurnoverRanking {...pageProps} page={page} onPage={(next) => selectPage('page', next)} />}
+    {view === 'funds' && <MarketFunds {...pageProps} onDate={selectDate} />}
+    {view === 'sectors' && <Sectors {...pageProps} />}
+    {view === 'sector' && code && <Sector code={code} {...pageProps} />}
+    {view === 'watchlist' && <Watchlist {...pageProps} />}
+    {view === 'etfs' && <ETFs {...pageProps} />}
+    {view === 'etf' && code && <ETFHistory code={code} {...pageProps} />}
   </section>;
 }
