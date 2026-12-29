@@ -14,13 +14,23 @@ type ScreenVisit = {
 
 // Keep one visit in this tab. Browser Back resolves by history key, explicit links by run ID.
 let latest: ScreenVisit | undefined;
+const listeners = new Set<() => void>();
+
+export function subscribeScreen(notify: () => void) {
+  listeners.add(notify);
+  return () => {
+    listeners.delete(notify);
+  };
+}
 
 export function remember(visit: ScreenVisit) {
   latest = visit;
+  listeners.forEach((notify) => notify());
 }
 
 export function clearScreen() {
   latest = undefined;
+  listeners.forEach((notify) => notify());
 }
 
 export function recall(userId: number | null, source: string, runId?: string, key?: string) {

@@ -18,7 +18,7 @@ export interface DataVersion {
 }
 
 export interface MarketBar {
-  pre_close?:number|null;
+  pre_close?: number | null;
   stock_code: string;
   trade_date: string;
   period?: string;
@@ -42,31 +42,117 @@ export interface TradingCalendarDay {
   isOpen?: boolean;
 }
 
+interface SecurityLocate {
+  anchor_code: string;
+  step: -1 | 0 | 1;
+  page_size: number;
+  keyword?: string;
+}
+
+interface LocatedSecurities {
+  page: number;
+  page_size: number;
+  total: number;
+  items: Security[];
+  location: {
+    status: 'found' | 'missing' | 'boundary';
+    anchor_position: number;
+    position: number;
+  };
+}
+
+function validPage(data: Omit<LocatedSecurities, 'location'>, size: number) {
+  const { items, page_size, total, page } = data;
+  const start = (page - 1) * size;
+  return (
+    page_size === size &&
+    Number.isSafeInteger(page) &&
+    page >= 1 &&
+    Number.isSafeInteger(total) &&
+    total >= 0 &&
+    Array.isArray(items) &&
+    items.length === Math.max(0, Math.min(size, total - start)) &&
+    items.every((item) => typeof item?.stock_code === 'string' && item.stock_code.trim()) &&
+    new Set(items.map((item) => item.stock_code)).size === items.length
+  );
+}
+
+function validLocation(data: LocatedSecurities, params: SecurityLocate) {
+  if (!data?.location || !validPage(data, params.page_size)) return false;
+  const { page, page_size, total, location, items } = data;
+  const { status, anchor_position: anchor, position } = location;
+  if (
+    items.some(
+      (item, i) => (item.stock_code === params.anchor_code) !== ((page - 1) * page_size + i + 1 === anchor),
+    )
+  )
+    return false;
+  if (status === 'missing') return page === 1 && anchor === 0 && position === 0;
+  if (
+    !Number.isSafeInteger(anchor) ||
+    anchor < 1 ||
+    anchor > total ||
+    !Number.isSafeInteger(position) ||
+    position < 1 ||
+    position > total ||
+    page !== Math.ceil(position / page_size)
+  )
+    return false;
+  const target = anchor + params.step;
+  return target < 1 || target > total
+    ? status === 'boundary' && position === anchor
+    : status === 'found' && position === target;
+}
+
 // Market Data Service, mounted under /api/v1/markets by the gateway.
 export const marketApi = {
-  securitiesPage: async (params: { page: number; page_size: number; keyword?: string }, signal: AbortSignal) => {
-    const { data } = await apiClient.get<{ items: Security[]; total: number; page: number; page_size: number }>(
-      '/markets/securities', { params, signal },
-    );
-    if (data.page !== params.page || data.page_size !== params.page_size || !Number.isSafeInteger(data.total) ||
-        data.total < 0 || !Array.isArray(data.items)) throw new Error('股票分页服务不可用');
+  locateSecurity: async (params: SecurityLocate, signal: AbortSignal) => {
+    const { data } = await apiClient.get<LocatedSecurities>('/markets/securities', { params, signal });
+    if (!validLocation(data, params)) throw new Error('股票定位服务不可用');
     return data;
   },
-  listSecurities: (params?: { limit?: number; cursor?: string; keyword?: string; exchange?: string; market?: string; asset_type?: string }) =>
-    apiClient.get<Page<Security>>('/markets/securities', { params }).then((response) => ({
-      ...response.data, cursor: (response as typeof response & { meta?: Page<Security>['cursor'] }).meta ?? response.data.cursor,
-    })),
-  getSecurity: (code: string) =>
-    apiClient.get<{ security: Security }>(`/markets/securities/${encodeURIComponent(code)}`).then((r) => r.data.security),
-  getBars: (params: {
-    stock_code: string;
-    start_date?: string;
-    end_date?: string;
-    period?: string;
-    adjustment?: string;
+  securitiesPage: async (
+    params: { page: number; page_size: number; keyword?: string },
+    signal: AbortSignal,
+  ) => {
+    const { data } = await apiClient.get<{
+      items: Security[];
+      total: number;
+      page: number;
+      page_size: number;
+    }>('/markets/securities', { params, signal });
+    if (data.page !== params.page || !validPage(data, params.page_size))
+      throw new Error('股票分页服务不可用');
+    return data;
+  },
+  listSecurities: (params?: {
     limit?: number;
+    cursor?: string;
+    keyword?: string;
+    exchange?: string;
+    market?: string;
+    asset_type?: string;
   }) =>
-    apiClient.get<Page<MarketBar>>('/markets/bars', { params }).then((r) => r.data),
+    apiClient.get<Page<Security>>('/markets/securities', { params }).then((response) => ({
+      ...response.data,
+      cursor:
+        (response as typeof response & { meta?: Page<Security>['cursor'] }).meta ?? response.data.cursor,
+    })),
+  getSecurity: (code: string, signal?: AbortSignal) =>
+    apiClient
+      .get<{ security: Security }>(`/markets/securities/${encodeURIComponent(code)}`, { signal })
+      .then((r) => r.data.security),
+  getBars: (
+    params: {
+      stock_code: string;
+      start_date?: string;
+      end_date?: string;
+      period?: string;
+      adjustment?: string;
+      limit?: number;
+    },
+    signal?: AbortSignal,
+  ) => apiClient.get<Page<MarketBar>>('/markets/bars', { params, signal }).then((r) => r.data),
   listExchanges: () =>
     apiClient.get<{ items: string[] }>('/markets/exchanges').then((r) => r.data.items ?? []),
   listIndustries: () =>
@@ -74,5 +160,7 @@ export const marketApi = {
   listVersions: () =>
     apiClient.get<{ items: DataVersion[] }>('/markets/versions').then((r) => r.data.items ?? []),
   getCalendar: (params: { start_date: string; end_date: string }) =>
-    apiClient.get<{ items: TradingCalendarDay[] }>('/markets/calendar', { params }).then((r) => r.data.items ?? []),
+    apiClient
+      .get<{ items: TradingCalendarDay[] }>('/markets/calendar', { params })
+      .then((r) => r.data.items ?? []),
 };

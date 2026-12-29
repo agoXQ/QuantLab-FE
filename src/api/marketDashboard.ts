@@ -132,6 +132,57 @@ export interface FundDashboard {
   groups: FundGroup[];
 }
 
+export type StockPeriod = 'day' | 'week' | 'month';
+export type StockAdjustment = 'none' | 'pre' | 'post';
+
+export interface SeriesSelection {
+  period: StockPeriod;
+  adjustment: StockAdjustment;
+}
+
+export interface StockSeriesCursor {
+  before: string;
+  version: string;
+  effective_to: string;
+  anchor_date: string;
+}
+
+export interface StockSeriesPoint {
+  period_start: string;
+  first_date: string;
+  trade_date: string;
+  completion: 'closed' | 'open' | 'unknown';
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+  raw_close: number;
+  pre_close: number | null;
+  pct_chg: number | null;
+  amplitude: number | null;
+  volume: number | null;
+  amount: number | null;
+}
+
+export interface StockSeries extends SeriesSelection {
+  code: string;
+  source: 'daoshare';
+  version: string;
+  effective_to: string;
+  anchor_date: string | null;
+  next_before: string | null;
+  items: StockSeriesPoint[];
+}
+
+type SeriesParams = SeriesSelection & { to?: string; limit?: number } & (StockSeriesCursor | { before?: never });
+
+export interface IntradaySessions {
+  code: string;
+  as_of: string;
+  server_time: string;
+  days: { date: string; suspended: boolean }[];
+}
+
 export interface IntradayPoint {
   time: string;
   price: number;
@@ -153,8 +204,8 @@ export type StockPredictionPoll = {
   vote_date: string;
 } & ({ direction?: undefined } | { direction: PredictionDirection; up: number; down: number });
 
-const api = <T>(path: string, params?: object) =>
-  apiClient.get<T>(`/markets/${path}`, { params }).then((response) => response.data);
+const api = <T>(path: string, params?: object, signal?: AbortSignal) =>
+  apiClient.get<T>(`/markets/${path}`, { params, signal }).then((response) => response.data);
 
 export const marketDashboardApi = {
   funds: (date?: string) => api<FundDashboard>('funds', { date }),
@@ -174,18 +225,23 @@ export const marketDashboardApi = {
     api<Result<Quote> & { total: number; page_size: number }>('turnover', { date, page }),
   overview: (date?: string) => api<Overview>('overview', { date }),
   quotes: (codes: string[], date?: string) => api<Result<Quote>>('quotes', { codes: codes.join(','), date }),
-  intraday: (code: string, date: string) =>
-    api<StockIntraday>(`quotes/${encodeURIComponent(code)}/intraday`, { date }),
-  quote: (code: string, date?: string) => api<Result<Quote>>(`quotes/${encodeURIComponent(code)}`, { date }),
+  series: (code: string, params: SeriesParams, signal?: AbortSignal) =>
+    api<StockSeries>(`quotes/${encodeURIComponent(code)}/series`, params, signal),
+  intradaySessions: (code: string, to?: string, signal?: AbortSignal) =>
+    api<IntradaySessions>(`quotes/${encodeURIComponent(code)}/intraday-sessions`, { to }, signal),
+  intraday: (code: string, date: string, signal?: AbortSignal) =>
+    api<StockIntraday>(`quotes/${encodeURIComponent(code)}/intraday`, { date }, signal),
+  quote: (code: string, date?: string, signal?: AbortSignal) =>
+    api<Result<Quote>>(`quotes/${encodeURIComponent(code)}`, { date }, signal),
   sectors: (date?: string) => api<Result<SectorQuote>>('sectors', { date }),
   sector: (code: string, date?: string) => api<SectorDetail>(`sectors/${encodeURIComponent(code)}`, { date }),
   etfs: (date?: string, indexCode?: string) => api<Result<ETFQuote> & {
     indices: { code: string; name: string }[];
     shares_status: string;
   }>('etfs', { date, index_code: indexCode }),
-  history: (code: string, to?: string, limit?: number, etf = false, chart = false) =>
+  history: (code: string, to?: string, limit?: number, etf = false, chart = false, signal?: AbortSignal) =>
     api<Pick<Result<HistoryPoint>, 'items' | 'source'> & { chart_ready?: boolean;version?:string; instrument: { code: string; name: string; index_name: string | null } | null }>(
-      `${etf ? 'etfs' : 'quotes'}/${encodeURIComponent(code)}/history`, { to, limit, ...(chart ? { chart } : {}) },
+      `${etf ? 'etfs' : 'quotes'}/${encodeURIComponent(code)}/history`, { to, limit, ...(chart ? { chart } : {}) }, signal,
     ),
 };
 

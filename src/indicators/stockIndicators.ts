@@ -200,6 +200,29 @@ export const mainIndicators = {
   boll: withParameters('BOLL', bollParameters, (bars) => bollinger(bars, ...bollParameters)),
 } satisfies Record<string, IndicatorDefinition>;
 
+export type MainIndicator = keyof typeof mainIndicators;
+
+export interface StockMainConfig {
+  version: 1;
+  selected: MainIndicator;
+  ma: number[];
+  ema: number[];
+  boll: { period: number; multiplier: number };
+}
+
+// Individual stocks can customize a definition without modifying training or replay.
+export function stockMainIndicator(config: StockMainConfig): IndicatorDefinition {
+  switch (config.selected) {
+    case 'none': return mainIndicators.none;
+    case 'ma': return movingAverageIndicator(config.ma);
+    case 'ema': return periodLines('EMA', config.ema, exponentialAverage);
+    case 'boll': {
+      const { period, multiplier } = config.boll;
+      return withParameters('BOLL', [period, multiplier], (bars) => bollinger(bars, period, multiplier));
+    }
+  }
+}
+
 export const secondaryIndicators = {
   volume: {
     label: '成交量',

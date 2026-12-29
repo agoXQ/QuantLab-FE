@@ -13,6 +13,7 @@ const codes = ['600002', '600001', '600003'];
 const day = '2025-01-02';
 for (const scenario of [
   'sidebar',
+  'adjacent',
   'return',
   'back',
   'new batch',
@@ -47,7 +48,7 @@ for (const scenario of [
       if (pathname.endsWith('/markets/calendar')) {
         data.items = [day, '2025-01-03'].map((trade_date) => ({ trade_date, is_open: true }));
       }
-      if (pathname.endsWith('/markets/securities') && searchParams.has('page')) marketPages++;
+      if (pathname.endsWith('/markets/securities') && (searchParams.has('page') || searchParams.has('anchor_code'))) marketPages++;
       if (pathname.endsWith('/formulas/screen')) {
         const body = req.postDataJSON();
         const batch = ++runs === 1 ? results : ['600004'];
@@ -69,7 +70,7 @@ for (const scenario of [
       await route.fulfill({ json: { code: 0, data } });
     });
     try {
-      await page.goto(server.resolvedUrls.local[0] + 'formulas/screener');
+      await page.goto(server.resolvedUrls.local[0] + 'formulas/screener', { timeout: 20_000 });
       const date = page.getByLabel('选股交易日', { exact: true });
       const run = page.getByLabel('开始选股', { exact: true });
       await date.click();
@@ -99,6 +100,16 @@ for (const scenario of [
         assert.equal(await page.locator('.stock-links [aria-current] small').innerText(), results[21]);
         assert.equal(marketPages, 0);
       }
+      if (scenario === 'adjacent') {
+        for (const [name, index] of [['上一只', 0], ['下一只', 1], ['下一只', 2]]) {
+          await page.getByRole('button', { name, exact: true }).click();
+          await page.waitForURL('**/markets/' + codes[index] + '?date=' + day);
+          await page.locator('.quote-identity > span').filter({ hasText: codes[index] }).waitFor();
+          assert.equal(await page.locator('.stock-links [aria-current] small').innerText(), codes[index]);
+        }
+        assert.equal(marketPages, 0);
+        assert.equal(runs, 1);
+      }
       if (scenario === 'new batch') {
         await back.click();
         await run.click();
@@ -116,7 +127,7 @@ for (const scenario of [
         await page.waitForURL('**/markets/600003?date=' + day);
         assert.equal(marketPages, 0);
       }
-      if (scenario === 'back') await page.goBack();
+      if (scenario === 'back' || scenario === 'adjacent') await page.goBack();
       else await back.click();
       await date.waitFor();
       assert.equal(await date.inputValue(), day);

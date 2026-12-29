@@ -3,6 +3,7 @@ import type { InspectEvent } from './trainingQuote';
 import { syncTrainingCharts } from './syncTrainingCharts';
 import { observeTrainingPanes } from './observeTrainingPanes';
 import './trainingPanes.css';
+import { sizeQuotePlot } from './quotePlot';
 import { singlePane, volumeTick } from './singlePane';
 import type { PaneLayout } from './ChartWorkspace';
 import { useImperativeHandle, type Ref, useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,6 +33,9 @@ import type { KLineBar, TrainingTrade } from '@/types';
 
 export type ChartControls = { zoom: (factor: number) => void };
 interface Props {
+  quotePlot?: boolean;
+  initialView?: { from: string; to: string };
+  initialSelection?: string;
   layout?: PaneLayout;
   controls?: Ref<ChartControls>;
   costPrice?: number;
@@ -141,6 +145,9 @@ export default function TrainingKLineChart({
   trainingStartBarIndex,
   hasMoreHistory = false,
   loadingHistory = false,
+  quotePlot,
+  initialView,
+  initialSelection,
   layout,
   controls,
   costPrice,
@@ -177,6 +184,8 @@ export default function TrainingKLineChart({
   const locked = useRef<number | undefined>(undefined);
   const split = !!workspace && !!panes && panes.length >= 2;
   const contentRef = useRef<HTMLDivElement>(null);
+  // Read the saved dates only on mount. Live range updates must never reset a drag.
+  const initialQuote = useRef(quotePlot ? { range: initialView, selection: initialSelection } : {});
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<IChartApi | null>(null);
   const subChartRef = useRef<IChartApi | null>(null);
@@ -368,14 +377,17 @@ export default function TrainingKLineChart({
     if (!container) return undefined;
     const chart = createChart(container, {
       autoSize: true,
-      height: workspace ? container.clientHeight : height,
+      height: workspace || quotePlot ? container.clientHeight : height,
       layout: {
         background: { type: ColorType.Solid, color: 'transparent' },
         textColor: '#8b949e',
         fontSize: 11,
         // The active indicator menu carries the TradingView link for both charts.
         attributionLogo: !(workspace && multi),
-        panes: { enableResize: !workspace },
+        panes: {
+          enableResize: !(workspace || quotePlot),
+          ...(quotePlot ? { separatorColor: '#304359' } : {}),
+        },
       },
       localization: {
         locale: 'zh-CN',
@@ -394,7 +406,7 @@ export default function TrainingKLineChart({
         rightOffset: 0,
         barSpacing: 7,
         lockVisibleTimeRangeOnResize: freeHistory,
-        minBarSpacing: workspace ? 0.5 : 3,
+        minBarSpacing: quotePlot ? 0.1 : workspace ? 0.5 : 3,
         fixLeftEdge: true,
         fixRightEdge: true,
         rightBarStaysOnScroll: false,
@@ -489,7 +501,7 @@ export default function TrainingKLineChart({
       pendingPrependCountRef.current = 0;
       lastVisibleRangeRef.current = null;
     };
-  }, [compactDates, downColor, formatTick, freeHistory, height, multi, loadOlderHistory, upColor, workspace]);
+  }, [compactDates, downColor, formatTick, freeHistory, height, multi, loadOlderHistory, upColor, workspace, quotePlot]);
 
   useEffect(() => {
     const chart = chartRef.current;
@@ -608,6 +620,9 @@ export default function TrainingKLineChart({
     if (workspace && (prior?.bar_index !== latest?.bar_index || prior?.partial !== latest?.partial)) {
       locked.current = undefined;
     }
+    if (!hasInitializedRangeRef.current && initialQuote.current.selection) {
+      locked.current = chartBars.find((b) => b.tradeDate === initialQuote.current.selection)?.source.bar_index;
+    }
     if (locked.current != null && !chartBars.some((b) => b.source.bar_index === locked.current))
       locked.current = undefined;
     if (locked.current == null) reportCrosshairRef.current?.(undefined);
@@ -644,7 +659,11 @@ export default function TrainingKLineChart({
     const startingSpan = initialVisibleBars == null ? DEFAULT_VISIBLE_BARS : initialVisibleBars - 1;
     const visibleSpan = range ? Math.max(minSpan, range.to - range.from) : startingSpan;
     if (!hasInitializedRangeRef.current) {
-      moveVisibleRightToIndex(chart, chartBars.length - 1, startingSpan, minSpan);
+      const saved = initialQuote.current.range;
+      const from = saved ? chartBars.findIndex((b) => b.tradeDate === saved.from) : -1;
+      const to = saved ? chartBars.findIndex((b) => b.tradeDate === saved.to) : -1;
+      if (from >= 0 && to > from) chart.timeScale().setVisibleLogicalRange({ from, to });
+      else moveVisibleRightToIndex(chart, chartBars.length - 1, startingSpan, minSpan);
       hasInitializedRangeRef.current = true;
     } else if (latestBarIndex !== lastBarIndexRef.current) {
       moveVisibleRightToIndex(chart, chartBars.length - 1, visibleSpan, minSpan);
@@ -699,7 +718,7 @@ export default function TrainingKLineChart({
           area.setData(data);
           overlays.push(() => target.removeSeries(area));
         } else if (indicator.kind === 'histogram' || indicator.kind === 'volume') {
-          const compactVolume = workspace && (narrow || split) && indicator.kind === 'volume';
+          const compactVolume = (quotePlot || (workspace && (narrow || split))) && indicator.kind === 'volume';
           const series = target.addSeries(
             HistogramSeries,
             compactVolume
@@ -798,6 +817,7 @@ export default function TrainingKLineChart({
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(() => {
         const all = chart.panes();
+        if (quotePlot && canvas) lastLayout = sizeQuotePlot(chart, canvas, lastLayout);
         if (header && canvas && parent && parent.clientHeight && all.length === 2) {
           const [main, sub] = all;
           const headerHeight = header.getBoundingClientRect().height;
@@ -832,7 +852,11 @@ export default function TrainingKLineChart({
       });
     };
     const observer = new ResizeObserver(measure);
-    if (workspace) chart.timeScale().subscribeSizeChange(measure);
+    if (quotePlot && canvas) {
+      observer.observe(canvas);
+      canvas.querySelectorAll('.ql-pane').forEach((title) => observer.observe(title));
+    }
+    if (workspace || quotePlot) chart.timeScale().subscribeSizeChange(measure);
     if (header && parent) {
       observer.observe(header);
       observer.observe(parent);
@@ -840,9 +864,9 @@ export default function TrainingKLineChart({
     }
     if (panes) {
       chart.panes().forEach((p, j) => {
-        p.setStretchFactor(j ? 112 : Math.max(185, height - 116));
-        if (j) p.priceScale('right').applyOptions({ scaleMargins: { top: 0.36, bottom: 0.07 } });
-        if (j && panes[j - 1].id === 'margin')
+        if (!quotePlot) p.setStretchFactor(j ? 112 : Math.max(185, height - 116));
+        if (j && !quotePlot) p.priceScale('right').applyOptions({ scaleMargins: { top: 0.36, bottom: 0.07 } });
+        if (j && !quotePlot && panes[j - 1].id === 'margin')
           p.priceScale('balance').applyOptions({ scaleMargins: { top: 0.36, bottom: 0.07 } });
         const el = p.getHTMLElement();
         if (el) observer.observe(el);
@@ -857,7 +881,7 @@ export default function TrainingKLineChart({
       cancelAnimationFrame(frame);
       if (header && canvas) canvas.style.removeProperty('--single-pane-height');
       if (chartRef.current !== chart) return;
-      if (workspace) chart.timeScale().unsubscribeSizeChange(measure);
+      if (workspace || quotePlot) chart.timeScale().unsubscribeSizeChange(measure);
       overlays.reverse().forEach((remove) => remove());
       volume?.applyOptions({ visible: true });
     };
@@ -877,16 +901,17 @@ export default function TrainingKLineChart({
     hideVolume,
     narrow,
     split,
+    quotePlot,
   ]);
 
   return (
     <div
-      className={workspace ? 'tw-canvas' : undefined}
+      className={workspace ? 'tw-canvas' : quotePlot ? 'quote-canvas' : undefined}
       ref={containerRef}
       style={{
         position: 'relative',
         width: '100%',
-        height: panes ? Math.max(185, height - 116) + 112 * panes.length + 26 : height,
+        height: quotePlot ? undefined : panes ? Math.max(185, height - 116) + 112 * panes.length + 26 : height,
         overscrollBehavior: 'contain',
       }}
     >

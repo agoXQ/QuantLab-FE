@@ -462,14 +462,16 @@ function Panel({ code, date, codes }: Props) {
   );
 }
 
-export default function PatternScreen(props: Props) {
+export default function PatternScreen({ present = button => button, ...props }: Props & {
+  present?: (button: React.ReactElement) => React.ReactNode;
+}) {
   const [open, setOpen] = useState(false);
   const user = useTokenStore((s) => s.userId);
   return (
     <>
-      <Button icon={<AreaChartOutlined />} onClick={() => setOpen(true)}>
+      {present(<Button aria-label="形态选股" icon={<AreaChartOutlined />} onClick={() => setOpen(true)}>
         形态选股
-      </Button>
+      </Button>)}
       <Modal
         title="形态选股"
         open={open}

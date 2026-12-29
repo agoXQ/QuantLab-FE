@@ -1,3 +1,15 @@
+export interface StockNavigation {
+  label: string;
+  position: number;
+  total: number;
+  note?: string;
+  retry?: () => void;
+  previous?: () => void;
+  next?: () => void;
+  back: React.ReactNode;
+  list: React.ReactNode;
+}
+
 export const exchangeNames: Record<string, string> = { SSE: '上交所', SZSE: '深交所', BSE: '北交所' };
 
 export function parseStockCodes(raw: string) {

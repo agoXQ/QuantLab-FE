@@ -53,9 +53,11 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
-.stock-board-content[data-split=true] {
-  height: max(320px, calc(100dvh - var(--board-offset, 0px) - 16px));
+.stock-board-content {
+  height: max(260px, calc(100dvh - var(--board-offset, 0px) - var(--board-bottom, 8px)));
   grid-template-rows: minmax(0, 1fr);
+}
+.stock-board-content[data-split=true] {
   grid-template-columns: clamp(224px, 20%, 300px) minmax(0, 1fr);
 }
 .stock-sidebar {
@@ -103,24 +105,16 @@
 .stock-sidebar .stock-links a[aria-current] small { color: inherit; }
 .stock-sidebar .stock-links a:focus-visible { outline: 2px solid #69baff; outline-offset: -2px; }
 
-:is(.public-main, .app-content):has(.stock-board-content[data-split=true]) {
-  padding-bottom: 16px;
+.public-main:has(.stock-board-content) {
+  width: calc(100% - 24px);
+  padding-block: 8px;
 }
-.stock-board-content[data-split=true] > * { min-height: 0; }
-.stock-board-content[data-split=true] .stock-quote {
-  grid-template-rows: minmax(0, 1fr);
+.app-content:has(.stock-board-content) { padding: 8px 12px; }
+.stock-board-content > * { min-height: 0; }
+@media (max-width: 900px) {
+  .public-main:has(.stock-board-content) { width: calc(100% - 8px); padding-block: 4px; }
+  .app-content:has(.stock-board-content) { padding: 4px max(4px, env(safe-area-inset-right)) 4px max(4px, env(safe-area-inset-left)); }
 }
-.stock-board-content[data-split=true] .stock-quote-chart {
-  display: flex;
-  flex-direction: column;
-  overflow: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: thin;
-}
-.stock-board-content[data-split=true] .stock-quote-chart > * { flex-shrink: 0; }
-.stock-board-content[data-split=true] .stock-chart-plot { flex: 1 0 0; }
-/* Override the chart's standalone height only when both panels are visible. */
-.stock-board-content[data-split=true] .stock-chart-plot > div { height: 100% !important; }
 .stock-sidebar .stock-sidebar-scroll {
   flex: 1;
   min-height: 0;
@@ -139,28 +133,6 @@
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-}
-
-/* Keep the default price and volume plots in view on shorter laptops. */
-@media (max-height: 855px) {
-  .stock-board-content[data-split=true] .stock-quote-chart { padding: 12px 16px; }
-  .stock-board-content[data-split=true] .stock-quote-heading {
-    padding-bottom: 8px;
-    margin-bottom: 8px;
-  }
-  .stock-board-content[data-split=true] .stock-quote-heading > div:first-child {
-    display: flex;
-    align-items: baseline;
-    flex-wrap: wrap-reverse;
-    gap: 4px 12px;
-  }
-  .stock-board-content[data-split=true] .stock-quote-heading h1 {
-    order: -1;
-    font-size: 24px;
-    margin-top: 0;
-  }
-  .stock-board-content[data-split=true] :is(.stock-quote-toolbar, .stock-quote-indicators) { margin-bottom: 6px; }
-  .stock-board-content[data-split=true] .stock-quote-footer { margin: 6px 0 0; }
 }
 
 .stock-pager {

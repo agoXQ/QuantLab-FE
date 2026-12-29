@@ -90,7 +90,9 @@ function Poll({ code, userId, onClose }: { code: string; userId: number; onClose
   );
 }
 
-export default function StockPrediction({ code, name }: { code: string; name: string }) {
+export default function StockPrediction({ code, name, present = button => button }: {
+  code: string; name: string; present?: (button: React.ReactElement) => React.ReactNode;
+}) {
   const userId = useTokenStore((state) => state.userId);
   const location = useLocation();
   const navigate = useNavigate();
@@ -103,7 +105,7 @@ export default function StockPrediction({ code, name }: { code: string; name: st
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>预测走势</Button>
+      {present(<Button onClick={() => setOpen(true)}>预测走势</Button>)}
       <Modal open={open} onCancel={close} title={`${name}（${code}）走势投票`} footer={null} destroyOnHidden>
         <p className="stock-prediction-question">你怎么看未来 5 个交易日的走势？</p>
         {open && (userId ? <Poll key={userId} code={code} userId={userId} onClose={close} /> : (

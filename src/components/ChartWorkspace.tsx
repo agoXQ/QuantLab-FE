@@ -74,7 +74,14 @@ export interface Pane {
   series: IndicatorSeries[];
 }
 import type { ContextRow } from '@/indicators/stockIndicators';
-type Bar = KLineBar & { pre_close?: number | null };
+type Bar = KLineBar & {
+  pre_close?: number | null;
+  pct_chg?: number | null;
+  raw_close?: number;
+  first_date?: string;
+  completion?: 'closed' | 'open' | 'unknown';
+};
+type QuoteView = { period: 'day' | 'week' | 'month'; adjusted: boolean; asOf?: string };
 const number = new Intl.NumberFormat('zh-CN', { maximumFractionDigits: 2, notation: 'compact' });
 function fmt(v?: number | null, u = '') {
   return v == null || !Number.isFinite(v)
@@ -82,6 +89,8 @@ function fmt(v?: number | null, u = '') {
     : (Math.abs(v) >= 10000 ? number.format(v) : v.toFixed(2)) + u;
 }
 function Board({
+  view,
+  tools,
   bar,
   quote,
   values,
@@ -90,6 +99,8 @@ function Board({
   setOpen,
   training,
 }: {
+  view?: QuoteView;
+  tools?: ReactNode;
   bar: Bar;
   quote?: Quote;
   values: ContextRow['values'];
@@ -99,8 +110,10 @@ function Board({
   training: boolean;
 }) {
   const b = bar.partial ? { ...bar, high: null, low: null, close: null, volume: null, amount: null } : bar;
-  const prev = b.pre_close ?? quote?.pre_close ?? values.pre_close;
-  const change =
+  const periodBar = view && view.period !== 'day';
+  const computed = periodBar || view?.adjusted;
+  const prev = computed ? b.pre_close : b.pre_close ?? quote?.pre_close ?? values.pre_close;
+  const change = view && b.pct_chg != null ? b.pct_chg :
     b.close != null && prev
       ? 100 * (b.close / prev - 1)
       : b.partial || b.pct_change == null
@@ -121,8 +134,14 @@ function Board({
     <div className="ql-board">
       <div className="ql-row">
         <strong>
-          {training ? '第 ' + b.bar_index + ' 根' : b.trade_date} {fmt(b.close ?? b.open)} {fmt(change, '%')}
+          {periodBar && b.first_date !== b.trade_date && b.first_date + ' – '}
+          {training ? '第 ' + b.bar_index + ' 根' : b.trade_date}{' '}
+          <span className={change ? change > 0 ? 'is-up' : 'is-down' : undefined}>{fmt(b.close ?? b.open)} {fmt(change, '%')}</span>
         </strong>
+        {periodBar && b.completion && b.completion !== 'closed' && (
+          <span>截至{view.asOf ?? b.trade_date} · {b.completion === 'open' ? '未完结' : '完结待确认'}</span>
+        )}
+        {tools}
         <button aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? '收起看板' : '展开看板'}
         </button>
@@ -132,14 +151,15 @@ function Board({
         ['最高', b.high],
         ['最低', b.low],
         ['收盘', b.close],
-        ['昨收', prev],
+        [periodBar ? '前收' : '昨收', prev],
         ['振幅', prev && b.high != null && b.low != null ? ((b.high - b.low) / prev) * 100 : null, '%'],
         ['成交量', b.volume, '股'],
         ['成交额', b.amount, '元'],
       ])}
-      {open && (
+      {open && periodBar && <small>交易明细、估值与资金动向仅日 K 可用</small>}
+      {open && !periodBar && (
         <>
-          <b>交易明细</b>
+          <b>交易明细{view?.adjusted ? ' · 原始日频数据' : ''}</b>
           {metrics([
             ['换手率', q.turnover_rate, '%'],
             ['量比(20日)', ratio, '倍'],
@@ -172,6 +192,7 @@ function Board({
 }
 export type PaneLayout = { panes: Pane[]; headers: ReactNode[] };
 type WorkspaceProps = {
+  quoteView?: QuoteView;
   menuHost?: HTMLDivElement | null;
   narrow?: boolean;
   shortcuts?: ReactNode;
@@ -211,6 +232,7 @@ export default function ChartWorkspace(props: WorkspaceProps) {
   return <MultiChart {...props} />;
 }
 function MultiChart({
+  quoteView,
   menuHost,
   narrow,
   shortcuts,
@@ -300,18 +322,19 @@ function MultiChart({
   const idx = current?.partial
     ? closed.filter((b) => b.bar_index < current.bar_index).at(-1)?.bar_index
     : current?.bar_index;
+  const daily = !quoteView || quoteView.period === 'day';
   const ratio = useMemo(
-    () => (open ? calculateIndicator(chartDefinitions.rhythm, closed)[0] : null),
-    [open, closed],
+    () => (open && daily ? calculateIndicator(chartDefinitions.rhythm, closed)[0] : null),
+    [open, daily, closed],
   );
   const [period, setPeriod] = useState(1);
   const { rows, failure, loading, loaded, reload } = useChartContext(
     bars,
-    contextGroups(ids, open).join(','),
+    daily ? contextGroups(ids, open).join(',') : '',
     code,
     session,
     version,
-    reloadHistory,
+    !!quoteView,
   );
   const row = current && !current.partial ? rows.get(current.bar_index) : undefined;
   const panes = useMemo(
@@ -319,6 +342,8 @@ function MultiChart({
       ids.map((id) => {
         const def = chartDefinitions[id];
         if (def) return { id, series: anchoredSeries(id, closed, firstIndex) };
+        // Keep the pane mounted while its daily series are unavailable.
+        if (!daily) return { id, series: [{ label: id, kind: 'line' as const, color: 'transparent', values: new Map<number, number>() }] };
         const data = closed.map((b) => rows.get(b.bar_index) ?? { values: {} });
         return {
           id,
@@ -328,7 +353,7 @@ function MultiChart({
           ),
         };
       }),
-    [ids, closed, rows, period, firstIndex],
+    [ids, closed, rows, period, firstIndex, daily],
   );
   function library(i: number) {
     setMenu(null);
@@ -352,7 +377,7 @@ function MultiChart({
         <>
           {hints[i]}
           {chartDefinitions[paneKeys[i]] && <p>{chartDefinitions[paneKeys[i]].title}</p>}
-          <p>日 K · {i < 16 ? '行情序列' : i === 16 ? '市场宽度' : 'DaoShare 历史数据'}</p>
+          <p>{i >= 16 ? '仅日 K' : daily ? '日 K' : '按当前周期计算'} · {i < 16 ? '行情序列' : i === 16 ? '市场宽度' : 'DaoShare 历史数据'}</p>
         </>
       ),
     });
@@ -385,7 +410,7 @@ function MultiChart({
         </button>
         <div>
           {emptyLabels[j] && !eventReady && <span>{emptyLabels[j]}</span>}
-          {series.map((s) => (
+          {!daily && !chartDefinitions[id] ? <span>仅日 K</span> : series.map((s) => (
             <span key={s.label} style={{ color: s.color }}>
               {s.label} {fmt(idx == null ? null : s.values.get(idx))}
             </span>
@@ -397,17 +422,6 @@ function MultiChart({
       </div>
     );
   });
-  const board = current && (
-    <Board
-      training={training}
-      bar={current}
-      quote={quote}
-      values={row?.values ?? {}}
-      ratio={current.partial ? null : ratio?.values.get(current.bar_index)}
-      open={open}
-      setOpen={expand}
-    />
-  );
   const controls = (
     <div className="ql-row ql-controls">
       {workspace && (
@@ -423,7 +437,7 @@ function MultiChart({
           </button>
         </>
       )}
-      副图
+      <span>副图</span>
       {[0, 1, 2, 3, 4].map((n) => (
         <button
           key={n}
@@ -434,9 +448,22 @@ function MultiChart({
           {n}
         </button>
       ))}
-      <button onClick={() => library(-1)}>指标库</button>
+      <button className="ql-library-trigger" onClick={() => library(-1)}>指标库</button>
       <button onClick={() => update(['volume', 'macd', 'breadth'])}>三图示例</button>
     </div>
+  );
+  const board = current && (
+    <Board
+      view={quoteView}
+      tools={quoteView ? controls : undefined}
+      training={training}
+      bar={current}
+      quote={quote}
+      values={row?.values ?? {}}
+      ratio={current.partial ? null : ratio?.values.get(current.bar_index)}
+      open={open}
+      setOpen={expand}
+    />
   );
   return (
     <>
@@ -510,24 +537,27 @@ function MultiChart({
             </>,
             compact,
           )
-        : controls}
+        : !quoteView && controls}
       {loading && <small role="status">附加行情加载中…</small>}
       {failure && (
         <div className="ql-row">
           <span role="alert">
             {failure === 'timeout'
               ? '查询超时，请重试'
-              : failure === 'denied'
-                ? '无权查看附加行情'
-                : '附加行情加载失败'}
+              : failure === 'conflict'
+                ? '附加行情版本已变化，请刷新行情'
+                : failure === 'denied'
+                  ? '无权查看附加行情'
+                  : '附加行情加载失败'}
           </span>
-          {failure !== 'denied' && <button onClick={reload}>重试</button>}
+          {failure === 'conflict' ? <button onClick={reloadHistory}>刷新行情</button>
+            : failure !== 'denied' && <button onClick={reload}>重试</button>}
         </div>
       )}
       {ids.includes('obv') && (
         <small>OBV 起点 {training ? '第 ' + origin?.bar_index + ' 根' : origin?.trade_date}</small>
       )}
-      {ids.includes('flow') && (
+      {daily && ids.includes('flow') && (
         <div className="ql-row">
           分单累计
           {[1, 5, 20].map((n) => (
@@ -539,10 +569,10 @@ function MultiChart({
       )}
       {!failure &&
         !loading &&
-        panes.some((p) => p.series.some((s) => idx == null || s.values.get(idx) == null)) && (
+        panes.some((p) => (daily || chartDefinitions[p.id]) && p.series.some((s) => idx == null || s.values.get(idx) == null)) && (
           <div className="ql-note">— 历史不足、无事件或当前数据不可用</div>
         )}
-      {ids.some((x) => !chartDefinitions[x]) && (
+      {daily && ids.some((x) => !chartDefinitions[x]) && (
         <div className="ql-note">
           {training ? '训练仅显示有当时可见证据的数据。' : ''}
           {ids.includes('breadth') &&
@@ -608,6 +638,14 @@ function MultiChart({
         open={target != null}
         onClose={() => choose(null)}
       >
+        {quoteView && target === -1 && (
+          <div className="ql-row quote-pane-options">
+            副图数
+            {[0, 1, 2, 3, 4].map(n => <button key={n} aria-label={'切换到 ' + n + ' 张副图'}
+              aria-pressed={ids.length === n} onClick={() => update(resizePanes(ids, n))}>{n}</button>)}
+            <button onClick={() => update(['volume', 'macd', 'breadth'])}>三图示例</button>
+          </div>
+        )}
         <div className="ql-lib">
           <input
             type="search"

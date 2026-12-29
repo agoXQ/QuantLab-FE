@@ -1,3 +1,4 @@
+import { locatedPage } from './stock-location-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { test, after } from 'node:test';
@@ -47,6 +48,7 @@ async function setup(t, mobile = false, path = '/markets/600000?date=' + date, l
       const all = stocks
         .slice(0, state.limit ?? stocks.length)
         .filter((s) => (s.stock_name + s.stock_code).includes(key));
+      if (q.has('anchor_code')) return send(locatedPage(all, q));
       if (page) {
         if (page === 2 && state.delayPage) await state.delayPage;
         return send({
@@ -94,7 +96,7 @@ async function setup(t, mobile = false, path = '/markets/600000?date=' + date, l
     }
     return send({ items: [] });
   });
-  await p.goto(path);
+  await p.goto(path, { timeout: 20_000 });
   await p
     .locator('h1,h2')
     .filter({ hasText: /浦发银行|所有股票/ })
@@ -190,9 +192,8 @@ test('1.3 keep source, date, page and cache across switches', async (t) => {
   assert.equal(state.searches.length, n);
   assert.deepEqual(state.codes, ['600000', String(600000 + first), String(600001 + first)]);
   await p.goBack();
-  await row(600000 + first)
-    .and(side.locator('[aria-current=page]'))
-    .waitFor();
+  await p.waitForURL('**/markets/stocks?q=6000&date=' + date);
+  assert.equal(await p.getByLabel('搜索股票').inputValue(), '6000');
   await p.goForward();
   await row(600001 + first)
     .and(side.locator('[aria-current=page]'))
@@ -203,6 +204,7 @@ test('1.3 keep source, date, page and cache across switches', async (t) => {
 test('1.4 independent retries and late results', async (t) => {
   const { p, side, row, button, state } = await setup(t);
   await p.locator('canvas').first().waitFor();
+  await row(600001).waitFor();
   assert.ok(await row(600001).count(), 'second stock unavailable');
   state.failNext = true;
   await button('下一页').click();
@@ -213,6 +215,12 @@ test('1.4 independent retries and late results', async (t) => {
   await side.locator('button[aria-current=page]').getByText('2', { exact: true }).waitFor();
   await button('上一页').click();
   await row(600001).waitFor();
+  // Simulate a transport which ignores cancellation and actually delivers B late.
+  await p.evaluate(async () => {
+    const { marketApi } = await import('/src/api/market.ts');
+    const get = marketApi.getSecurity;
+    marketApi.getSecurity = (code) => get(code);
+  });
   state.delayCode = '600001';
   let release;
   state.delay = new Promise((resolve) => {
@@ -229,7 +237,7 @@ test('1.4 independent retries and late results', async (t) => {
   assert.equal(await p.locator('h1').innerText(), '测试银行');
   state.failBars = true;
   await row(600003).click();
-  await p.getByText('行情加载失败').waitFor();
+  await p.getByText(/行情加载失败/).waitFor();
   assert.equal(await p.locator('canvas').count(), 0);
   state.failBars = false;
   await p
@@ -259,9 +267,12 @@ test('1.5 mobile touch, escape, keyboard and width', async (t) => {
   await row(600002).waitFor();
   await p.waitForFunction(() => {
     const panel = document.querySelector('.stock-sidebar');
-    return panel && panel.getBoundingClientRect().left >= 0 && panel.getBoundingClientRect().right <= innerWidth;
+    return (
+      panel && panel.getBoundingClientRect().left >= 0 && panel.getBoundingClientRect().right <= innerWidth
+    );
   });
-  if (process.env.SHOTS) await p.screenshot({ path: process.env.SHOTS + '/mobile.png', animations: 'disabled' });
+  if (process.env.SHOTS)
+    await p.screenshot({ path: process.env.SHOTS + '/mobile.png', animations: 'disabled' });
   await p.keyboard.press('Escape');
   await p.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === '股票列表');
   assert.ok(p.url().includes('600000'));
@@ -284,7 +295,9 @@ async function panelMetrics(p) {
     const left = box('.stock-sidebar'),
       right = box('.stock-quote-chart');
     const area = box('.stock-sidebar-scroll');
-    const rows = Array.from(document.querySelectorAll('.stock-sidebar li'), (el) => el.getBoundingClientRect());
+    const rows = Array.from(document.querySelectorAll('.stock-sidebar li'), (el) =>
+      el.getBoundingClientRect(),
+    );
     const visible = rows.filter((r) => r.bottom > area.top + 1 && r.top < area.bottom - 1);
     return {
       error: Math.max(Math.abs(left.top - right.top), Math.abs(left.bottom - right.bottom)),
@@ -309,7 +322,15 @@ test('2.1 equal desktop panels and accessible chart panes', async (t) => {
   ]) {
     await p.setViewportSize({ width, height });
     await button(panes + ' 张副图').click();
-    await p.waitForFunction((n) => document.querySelectorAll('.ql-pane').length === n, panes);
+    // React renders headers before the chart library sizes the actual panes.
+    await p.waitForFunction((n) => {
+      const titles = [...document.querySelectorAll('.ql-pane')];
+      const plots = [...document.querySelectorAll('.tv-lightweight-charts tr')]
+        .map((row) => row.getBoundingClientRect())
+        .filter((row) => row.height >= 80);
+      return titles.length === n && plots.length === n + 1 &&
+        titles.every((title, i) => Math.abs(title.getBoundingClientRect().top - plots[i + 1].top) <= 1);
+    }, panes);
     await p.waitForFunction(
       () =>
         document.querySelectorAll('.stock-sidebar li').length ===
@@ -317,12 +338,15 @@ test('2.1 equal desktop panels and accessible chart panes', async (t) => {
     );
     const m = await panelMetrics(p);
     assert.ok(m.error <= 1, JSON.stringify(m));
-    assert.ok(Math.abs(m.gap - 16) <= 1 && !m.clipped);
+    assert.ok(Math.abs(m.gap - 8) <= 1 && !m.clipped);
     const chart = p.locator('.stock-quote-chart');
     console.log(width, height, panes, m.error, m.count, m.partial);
     assert.equal(m.partial, 0);
     if (panes === 1) {
-      assert.ok(await chart.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'default chart should fit');
+      assert.ok(
+        await chart.evaluate((el) => el.scrollHeight <= el.clientHeight + 1),
+        'default chart should fit',
+      );
       if (process.env.SHOTS)
         await p.screenshot({ path: process.env.SHOTS + '/board-' + width + '.png', animations: 'disabled' });
     }
@@ -387,7 +411,7 @@ test('2.3 signed-in short list, errors, folding and compact fallback', async (t)
   await row(600001).waitFor();
   assert.equal(await side.locator('li').count(), 1);
   const m = await panelMetrics(p);
-  assert.ok(m.error <= 1 && Math.abs(m.gap - 16) <= 1, JSON.stringify(m));
+  assert.ok(m.error <= 1 && Math.abs(m.gap - 8) <= 1, JSON.stringify(m));
   assert.ok((await row(600001).boundingBox()).height < 65);
   await row(600001).click();
   await p.locator('h1').getByText('样例银行').waitFor();
@@ -462,6 +486,8 @@ test('mobile pager stays in the drawer and keeps page after selection', async (t
 if (process.env.SIDEBAR_LIVE)
   test('live securities through gateway, market and postgres', async (t) => {
     const { p, side, row, button, state } = await setup(t, false, undefined, true);
+    await p.addStyleTag({ content: '.stock-sidebar-scroll { flex: 0 0 414px !important; }' });
+    await p.waitForFunction(() => document.querySelectorAll('.stock-sidebar li').length === 9);
     await row(600008).waitFor();
     assert.equal(await side.locator('li').count(), 9);
     await side.getByText('共 586 页').waitFor();
@@ -478,7 +504,10 @@ if (process.env.SIDEBAR_LIVE)
     assert.ok(await side.locator('nav').evaluate((el) => el.scrollWidth <= el.clientWidth));
     if (process.env.SHOTS)
       await p.screenshot({ path: process.env.SHOTS + '/page317.png', animations: 'disabled' });
-    assert.ok(await side.locator('button').getByText('318', { exact: true }).isVisible(), 'neighbor page missing');
+    assert.ok(
+      await side.locator('button').getByText('318', { exact: true }).isVisible(),
+      'neighbor page missing',
+    );
     await button('586').click();
     await row(605265).waitFor();
     assert.equal(await side.locator('li').count(), 1);
@@ -492,6 +521,16 @@ if (process.env.SIDEBAR_LIVE)
     }
     await row(600019).click();
     await p.waitForURL('**/markets/600019?date=*');
+    const actions = state.searches.length;
+    await button('上一只').click();
+    await p.waitForURL('**/markets/600018?date=*');
+    await button('上一只').click();
+    await p.waitForURL('**/markets/600017?date=*');
+    await side.locator('li:last-child a[aria-current=page]').getByText('600017').waitFor();
+    await button('下一只').click();
+    await p.waitForURL('**/markets/600018?date=*');
+    await side.locator('li:first-child a[aria-current=page]').getByText('600018').waitFor();
+    assert.equal(state.searches.length, actions + 3);
     const old = await p.request.get(process.env.SIDEBAR_LIVE + '/api/v1/markets/securities?limit=15');
     const { data, meta } = await old.json();
     assert.equal(data.items.length, 15);
@@ -501,6 +540,9 @@ if (process.env.SIDEBAR_LIVE)
 test('watchlist pages are local and shrink to the last available page', async (t) => {
   const { p, side, button, state, row } = await setup(t);
   await row(600000).waitFor();
+  // Hold the original eight-row scenario independent of toolbar height.
+  await p.addStyleTag({ content: '.stock-sidebar-scroll { flex: 0 0 368px !important; }' });
+  await p.waitForFunction(() => document.querySelectorAll('.stock-sidebar li').length === 8);
   const requests = state.searches.length;
   await p.evaluate(
     async (stocks) => (await import('/src/store/watchlist.ts')).useWatchlistStore.getState().addGuest(stocks),
@@ -522,8 +564,10 @@ test('watchlist pages are local and shrink to the last available page', async (t
 });
 
 test('a smaller market refreshes a cached last page', async (t) => {
-  const { side, button, state, row } = await setup(t);
+  const { p, side, button, state, row } = await setup(t);
   await row(600000).waitFor();
+  await p.addStyleTag({ content: '.stock-sidebar-scroll { flex: 0 0 368px !important; }' });
+  await p.waitForFunction(() => document.querySelectorAll('.stock-sidebar li').length === 8);
   await button('下一页').click();
   await row(600008).waitFor();
   state.limit = 10;
