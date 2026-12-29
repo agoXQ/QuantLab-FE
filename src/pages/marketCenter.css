@@ -118,9 +118,12 @@
 .fund-trend-day.up .fund-trend-bar { top:auto; bottom:50%; background:var(--market-up); }
 .fund-trend-day.down .fund-trend-bar { background:var(--market-down); }
 .fund-rank-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:14px; }
-.fund-rank-controls { justify-content:space-between; }
+.fund-rank-grid > .market-panel { display:flex; flex-direction:column; }
+.fund-rank-grid .market-rank-pager { justify-content:center; margin-top:auto; padding-top:12px; font-variant-numeric:tabular-nums; }
 @media(max-width:850px) {
   .fund-rank-grid { grid-template-columns:minmax(0,1fr); }
+  .fund-rank-grid > .market-panel { padding-block:12px; }
+  .fund-rank-grid .ant-table-wrapper .ant-table.ant-table-small .ant-table-cell { padding-block:6px; }
 }
 @media(max-width:540px) {
   .fund-orders { grid-template-columns:repeat(2,minmax(0,1fr)); }

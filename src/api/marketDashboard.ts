@@ -92,6 +92,21 @@ export interface FundRank {
   net_amount_rate: number | null;
 }
 
+export interface FundRankingRequest {
+  date: string;
+  category: 'industry' | 'concept' | 'region' | 'stock';
+  direction: 'inflow' | 'outflow';
+  page: number;
+}
+
+export interface FundRankingPage extends FundRankingRequest {
+  page_size: number;
+  total: number;
+  status: string;
+  updated_at: string | null;
+  items: FundRank[];
+}
+
 export interface FundGroup {
   scope: 'moneyflow_ind_dc' | 'moneyflow_dc';
   category: string;
@@ -143,6 +158,18 @@ const api = <T>(path: string, params?: object) =>
 
 export const marketDashboardApi = {
   funds: (date?: string) => api<FundDashboard>('funds', { date }),
+  fundRankings: async (params: FundRankingRequest) => {
+    const result = await api<FundRankingPage>('funds/rankings', params);
+    const remaining = result.total - (params.page - 1) * result.page_size;
+    const expectedRows = Math.max(0, Math.min(result.page_size, remaining));
+    if (result.date !== params.date || result.category !== params.category ||
+        result.direction !== params.direction || result.page !== params.page ||
+        result.page_size !== 10 || !Number.isSafeInteger(result.total) || result.total < 0 ||
+        !Array.isArray(result.items) || result.items.length !== expectedRows) {
+      throw new Error('资金排行数据与请求不符');
+    }
+    return result;
+  },
   turnover: (date: string | undefined, page: number) =>
     api<Result<Quote> & { total: number; page_size: number }>('turnover', { date, page }),
   overview: (date?: string) => api<Overview>('overview', { date }),
