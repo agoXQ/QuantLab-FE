@@ -25,11 +25,17 @@ async function setup(t, width) {
   const page = await browser.newPage({ viewport: { width, height: width === 656 ? 665 : 900 }, locale: 'zh-CN' });
   t.after(() => page.close());
   page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  t.after(() => assert.deepEqual(errors, []));
   const requests = [];
   const state = { latest };
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
     let data = { items: [], total: 0 };
+    if (url.pathname === '/api/v1/markets/breadth') {
+      data = { date: route.request().postDataJSON().date, summary: [], series: [], benchmarks: {} };
+    }
     if (url.pathname === '/api/v1/markets/overview') {
       const date = url.searchParams.get('date');
       requests.push(date);
@@ -42,7 +48,8 @@ async function setup(t, width) {
   const input = page.getByLabel('交易日', { exact: true });
   const reset = page.getByRole('button', { name: '最新收盘' });
   const visit = (query = '') => page.goto(server.resolvedUrls.local[0] + 'markets' + query);
-  const stamp = (date) => page.getByText(date + ' 收盘', { exact: true }).waitFor();
+  const panel = page.locator('.market-panel').filter({ hasText: /市场涨跌分布|收盘快照/ });
+  const stamp = (date) => panel.getByText(date + ' 收盘', { exact: true }).waitFor();
   return { page, state, requests, input, reset, visit, stamp };
 }
 
