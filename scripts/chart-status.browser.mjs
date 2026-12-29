@@ -37,7 +37,7 @@ try {
       if (mode === 'denied') return r.fulfill({ status: 403, json: { code: 403, message: 'denied' } });
       data = {
         version: '123',
-        rows: history.map((b) => ({ trade_date: b.trade_date, values: { winner: 0 } })),
+        rows: history.map((b) => ({ trade_date: b.trade_date, bar_close: b.close, values: { winner: 0 } })),
       };
     }
     await r.fulfill({ json: { code: 0, data } });
@@ -78,15 +78,19 @@ try {
   });
   const before = historyReads;
   mode = 'conflict';
+  await retry.click();
+  const refresh = p.getByRole('button', { name: '刷新行情', exact: true });
+  await refresh.waitFor({ timeout: 4000 });
+  await p.getByText('附加行情版本已变化，请刷新行情').waitFor();
+  assert.equal(historyReads, before);
+  mode = 'ok';
   const refreshed = p.waitForRequest((r) => new URL(r.url()).pathname.endsWith('/history'), {
     timeout: 4000,
   });
-  await retry.click();
+  await refresh.click();
   await refreshed;
-  await retry.waitFor();
-  assert(historyReads > before);
-  mode = 'ok';
-  await retry.click();
+  await refresh.waitFor({ state: 'hidden' });
+  assert.equal(historyReads, before + 1);
   const winner = p.locator('[data-indicator="winner"]');
   await winner.getByText(/获利% 0\.00/).waitFor({ timeout: 5000 });
   const empty = await p.locator('[data-indicator="chips"]').innerText();
