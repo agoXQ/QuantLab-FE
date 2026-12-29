@@ -2,6 +2,7 @@ import { createPortal } from 'react-dom';
 import { useChartContext } from './useChartContext';
 import { useEffect, useRef, useMemo, useState, type ReactNode } from 'react';
 import { Drawer, Grid, Modal } from 'antd';
+import { ControlOutlined, DownOutlined, LayoutOutlined } from '@ant-design/icons';
 import {
   anchoredSeries,
   calculateIndicator,
@@ -172,6 +173,8 @@ function Board({
 export type PaneLayout = { panes: Pane[]; headers: ReactNode[] };
 type WorkspaceProps = {
   menuHost?: HTMLDivElement | null;
+  narrow?: boolean;
+  shortcuts?: ReactNode;
   toolbar?: ReactNode;
   legend?: ReactNode;
   workspace?: boolean;
@@ -198,7 +201,10 @@ export default function ChartWorkspace(props: WorkspaceProps) {
       <>
         {props.toolbar}
         {props.legend}
-        {props.children(undefined, props.training && id ? calculateIndicator(chartDefinitions[id], closed) : [])}
+        {props.children(
+          undefined,
+          props.training && id ? calculateIndicator(chartDefinitions[id], closed) : [],
+        )}
       </>
     );
   }
@@ -206,6 +212,8 @@ export default function ChartWorkspace(props: WorkspaceProps) {
 }
 function MultiChart({
   menuHost,
+  narrow,
+  shortcuts,
   toolbar,
   legend,
   workspace,
@@ -221,7 +229,10 @@ function MultiChart({
 }: WorkspaceProps) {
   const key = training ? 'ql.training.panes.v2' : 'ql.stock.panes.v2';
   const [ids, set] = useState(() =>
-    readPanes(load(key), training ? (load('quantlab-training-chart-indicators')?.secondary ?? 'macd') : undefined),
+    readPanes(
+      load(key),
+      training ? (load('quantlab-training-chart-indicators')?.secondary ?? 'macd') : undefined,
+    ),
   );
   const [stars, star] = useState<string[]>(() => {
     const v = load('ql.chart.stars');
@@ -231,17 +242,15 @@ function MultiChart({
     [target, choose] = useState<number | null>(null),
     [filter, tag] = useState(0),
     [search, query] = useState('');
-  const compact = workspace && ids.length === 1 ? menuHost : null;
+  const compact = workspace ? menuHost : null;
+  const foldBoard = workspace && narrow && ids.length > 0;
   const [menu, setMenu] = useState<'board' | 'tools' | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
   const last = bars.at(-1);
   useEffect(() => {
     setMenu(null);
     if (compact) expand(false);
-  }, [compact, last?.bar_index, last?.partial]);
-  useEffect(() => {
-    if (compact) return () => expand(false);
-  }, [compact]);
+  }, [compact, narrow, last?.bar_index, last?.partial]);
   useEffect(() => {
     if (!compact || !menu) return;
     const outside = (event: PointerEvent) => {
@@ -255,7 +264,9 @@ function MultiChart({
       }
     };
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented || compact.querySelector('.ant-select-open')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || compact.querySelector('.ant-select-open'))
+        return;
+      event.preventDefault();
       setMenu(null);
       expand(false);
       trigger.current?.focus();
@@ -326,6 +337,11 @@ function MultiChart({
     query('');
   }
   function update(v: string[]) {
+    if (compact && v.length !== ids.length) {
+      setMenu(null);
+      expand(false);
+      if (menu) trigger.current?.focus();
+    }
     set(v);
     choose(null);
   }
@@ -399,7 +415,9 @@ function MultiChart({
           <button
             aria-pressed={ids.includes('volume')}
             disabled={ids.length === 4 && !ids.includes('volume')}
-            onClick={() => update(ids.includes('volume') ? ids.filter((x) => x !== 'volume') : ['volume', ...ids])}
+            onClick={() =>
+              update(ids.includes('volume') ? ids.filter((x) => x !== 'volume') : ['volume', ...ids])
+            }
           >
             成交量
           </button>
@@ -423,45 +441,76 @@ function MultiChart({
   return (
     <>
       {!compact && toolbar}
-      {legend}
-      {compact ? (
-        createPortal(
-          <div className="tw-compact">
-            {(['board', 'tools'] as const).map((key) => (
-              <button
-                key={key}
-                aria-expanded={menu === key}
-                onClick={(event) => {
-                  trigger.current = event.currentTarget;
-                  expand(false);
-                  setMenu(menu === key ? null : key);
-                }}
-              >
-                {key === 'board' ? '看板' : '指标'}
-                <span aria-hidden="true">{menu === key ? '⌃' : '⌄'}</span>
-              </button>
-            ))}
-            {menu && (
-              <div className="tw-popover" role="region" aria-label={menu === 'board' ? '行情看板' : '指标设置'}>
-                {menu === 'board' ? (
-                  board
-                ) : (
-                  <>
-                    {toolbar}
-                    {controls}
-                  </>
+      {!compact && legend}
+      {!foldBoard && board}
+      {compact
+        ? createPortal(
+            <>
+              {legend}
+              <div className="tw-compact">
+                <div className="tw-shortcuts">{shortcuts}</div>
+                {(['board', 'tools'] as const)
+                  .filter((key) => key === 'tools' || foldBoard)
+                  .map((key) => (
+                    <button
+                      key={key}
+                      aria-expanded={menu === key}
+                      onClick={(event) => {
+                        trigger.current = event.currentTarget;
+                        expand(false);
+                        setMenu(menu === key ? null : key);
+                      }}
+                    >
+                      {key === 'board' ? (
+                        <>
+                          <LayoutOutlined aria-hidden="true" className="tw-tool-icon" />
+                          看板
+                        </>
+                      ) : (
+                        <>
+                          <ControlOutlined aria-hidden="true" className="tw-tool-icon" />
+                          指标
+                          <span className="tw-badge" aria-hidden="true">
+                            {ids.length}
+                          </span>
+                          <DownOutlined
+                            aria-hidden="true"
+                            className="tw-menu-arrow"
+                            rotate={menu === key ? 180 : 0}
+                          />
+                        </>
+                      )}
+                    </button>
+                  ))}
+                {menu && (
+                  <div
+                    className="tw-popover"
+                    role="region"
+                    aria-label={menu === 'board' ? '行情看板' : '指标设置'}
+                  >
+                    {menu === 'board' ? (
+                      board
+                    ) : (
+                      <>
+                        {toolbar}
+                        {controls}
+                        <a
+                          className="tw-chart-credit"
+                          href="https://www.tradingview.com/"
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          图表由 TradingView Lightweight Charts™ 提供
+                        </a>
+                      </>
+                    )}
+                  </div>
                 )}
               </div>
-            )}
-          </div>,
-          compact,
-        )
-      ) : (
-        <>
-          {board}
-          {controls}
-        </>
-      )}
+            </>,
+            compact,
+          )
+        : controls}
       {loading && <small role="status">附加行情加载中…</small>}
       {failure && (
         <div className="ql-row">

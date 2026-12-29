@@ -3,12 +3,8 @@ body.training-active {
 }
 .tw,
 .tw-form {
-  font:
-    14px/1.5 -apple-system,
-    BlinkMacSystemFont,
-    'PingFang SC',
-    sans-serif;
-  color: #edf3fb;
+  font: 13px/1.3 -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif;
+  color: #edf4fc;
   font-variant-numeric: tabular-nums;
 }
 .tw {
@@ -17,9 +13,9 @@ body.training-active {
   z-index: 200;
   height: 100dvh;
   overflow: auto;
-  background: #0b1017;
-  display: flex;
-  flex-direction: column;
+  background: #0d151f;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
     env(safe-area-inset-left);
 }
@@ -32,14 +28,16 @@ body.training-active {
 .tw-form button,
 .tw-cancel {
   cursor: pointer;
-  border: 1px solid #334152;
-  background: #192331;
+  border: 1px solid #344459;
+  background: #1b2939;
   color: inherit;
   font: inherit;
-  font-weight: 600;
-  border-radius: 9px;
-  padding: 8px 12px;
+  font-weight: 550;
+  border-radius: 6px;
+  padding: 0 8px;
+  min-height: 28px;
   touch-action: manipulation;
+  white-space: nowrap;
 }
 .tw button:hover:enabled,
 .tw-form button:hover:enabled,
@@ -47,234 +45,280 @@ body.training-active {
   filter: brightness(1.25);
   border-color: currentColor;
 }
+.tw button:focus-visible {
+  outline: 2px solid #4ec9ff;
+  outline-offset: -2px;
+}
 .tw button:disabled,
 .tw-form button:disabled {
-  opacity: 0.44;
+  opacity: 0.48;
   cursor: default;
 }
 .tw small,
-.tw-form p {
-  color: #a3b3c9;
-  font-size: 13px;
+.tw-form p,
+.tw-period,
+.tw-foot {
+  color: #a1b2c7;
+  font-size: 12px;
 }
+.tw .gain { color: #27d5a0; }
+.tw .loss { color: #ff687c; }
 .tw-header,
-.tw-row,
-.tw-foot,
 .tw-quote,
-.tw-pair {
+.tw-quote-values,
+.tw-menu-slot,
+.tw-compact,
+.tw-shortcuts,
+.tw-foot {
   display: flex;
   align-items: center;
-  gap: 12px;
-}
-.tw-row,
-.tw-foot {
-  justify-content: space-between;
 }
 .tw-header {
-  padding: 10px 2vw;
-  border-bottom: 1px solid #273342;
-  background: #121a25;
-  gap: 18px;
+  position: relative;
+  min-height: 38px;
+  padding: 0 10px 0 6px;
+  border-bottom: 1px solid #293749;
+  background: #141e2b;
+  gap: 12px;
+  white-space: nowrap;
 }
-.tw-header strong {
+.tw-header button:first-child {
+  padding: 0;
+  width: 30px;
   font-size: 17px;
-  margin-right: auto;
+  margin-right: -6px;
+  border-color: transparent;
+  background: transparent;
 }
 .tw-header button:last-child {
   margin-left: auto;
-}
-.tw-header progress {
-  width: 14vw;
-  height: 9px;
-  accent-color: #33d397;
+  font-size: 12px;
 }
 .tw-tag {
-  color: #55dfb6;
-  background: #11332e;
-  border-radius: 7px;
-  padding: 6px 10px;
+  color: #50e4b7;
+  font-size: 12px;
   font-weight: 600;
 }
-.tw-body {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) clamp(320px, 27vw, 435px);
-  gap: 16px;
-  padding: 16px;
-  flex: 1;
-  min-height: 542px;
-  width: 100%;
-  max-width: 1800px;
-  margin: auto;
-}
-.tw-body section {
-  border: 1px solid #273342;
-  border-radius: 15px;
-  background: #121a25;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
 .tw-quote {
-  padding: 14px 18px;
-  border-bottom: 1px solid #273342;
+  min-width: 0;
+  font-weight: 550;
+  gap: 7px;
+  margin-left: 5px;
+  padding-left: 16px;
+  border-left: 1px solid #394659;
 }
 .tw-quote strong {
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
 }
-.tw-quote b {
-  font-size: 24px;
+.tw-quote-values { gap: 9px; }
+.tw-quote b { font-size: 19px; }
+.tw-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
 }
-.tw-quote small {
-  margin-left: auto;
-}
-.tw .gain {
-  color: #36d99c;
-}
-.tw .loss {
-  color: #ff7482;
-}
+.tw-chart,
 .tw .training-indicator-chart {
   display: flex;
-  flex: 1;
-  min-height: 0;
   flex-direction: column;
-  padding: 10px 12px 0;
+  min-height: 0;
+  min-width: 0;
 }
-.tw .training-indicator-controls {
-  display: flex;
-  gap: 5px;
-  flex-wrap: wrap;
-}
-.tw .training-indicator-controls .ant-select {
+.tw .training-indicator-chart {
   flex: 1;
-  min-width: 88px;
-  max-width: 180px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
 }
-.tw .training-indicator-controls button {
+.tw .training-indicator-chart > * { flex-shrink: 0; }
+.tw .tw-canvas {
+  flex: 1 1 0;
+  min-height: var(--single-pane-height, 160px);
+}
+.tw-menu-slot {
+  flex: none;
+  position: relative;
+  min-height: 32px;
+  padding: 0 9px 0 12px;
+  gap: 6px;
   font-size: 12px;
-  padding: 5px 9px;
-  background: transparent;
 }
-.tw button[aria-pressed='true'] {
-  color: #63e2b9;
-  background: #14332e;
-  border-color: #21564b;
-}
+.tw-menu-slot:empty { display: none; }
 .tw .training-indicator-legend,
 .tw .training-indicator-values {
   flex-wrap: nowrap;
   white-space: nowrap;
 }
 .tw .training-indicator-legend {
+  margin: 0;
   overflow: auto;
   scrollbar-width: thin;
 }
-.tw .tw-canvas {
-  flex: 1 1 0;
-  min-height: 0;
+.tw .training-indicator-values { gap: 9px; }
+.tw .training-indicator-values > span::before {
+  content: '';
+  display: inline-block;
+  width: 10px;
+  height: 2px;
+  margin-right: 4px;
+  vertical-align: middle;
+  background: currentColor;
+  border-radius: 1px;
 }
-.tw-foot {
-  border-top: 1px solid #273342;
-  padding: 9px 14px;
-  color: #adc0d4;
-  font-size: 13px;
+.tw-compact {
+  gap: 6px;
+  margin-left: auto;
 }
-.tw-foot button {
-  border: 0;
-  background: transparent;
-  color: #59e4b2;
-  white-space: nowrap;
-}
-.tw-side {
-  padding: clamp(14px, 1.5vw, 26px);
-  justify-content: space-between;
-  gap: 14px;
-}
-.tw-account {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: clamp(8px, 1.6vh, 22px);
-}
-.tw-account b {
-  display: block;
-  font-size: 17px;
-}
-.tw-pnl {
-  grid-column: span 2;
-  display: grid;
-  grid-template-columns: auto auto;
+.tw .tw-compact > button {
+  display: flex;
   align-items: center;
+  gap: 4px;
 }
-.tw-pnl b {
-  grid-row: 1;
-  grid-column: 2;
-  text-align: right;
+.tw-badge { color: #80bbff; }
+.tw-menu-arrow { font-size: 10px; }
+.tw-shortcuts {
+  border-right: 1px solid #293749;
+  padding-right: 5px;
 }
-.tw-pnl strong {
-  grid-column: span 2;
-  font-size: 32px;
+.tw-shortcuts button {
+  min-width: 28px;
+  background: transparent;
+  border-color: transparent;
+  padding: 0 5px;
+  color: #c6d4e6;
 }
-.tw-actions {
-  display: grid;
-  gap: 12px;
-  border-top: 1px solid #273342;
-  padding-top: 16px;
-}
-.tw-row b {
-  white-space: nowrap;
-}
-.tw-row small {
-  text-align: right;
-}
-.tw-quick {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 9px;
-}
-.tw-quick button {
-  padding: clamp(6px, 1.25vh, 15px) 0;
-}
-.tw-quick small {
-  display: block;
-  color: inherit;
-  font-weight: 400;
-}
-button.tw-buy {
-  color: #51e3b0;
-  background: #12342f;
-  border-color: #245b4d;
-}
-button.tw-sell {
-  color: #ff8996;
-  background: #39212c;
-  border-color: #683541;
-}
-.tw-pair {
-  gap: 8px;
-}
-.tw-pair button {
-  flex: 1;
-  white-space: nowrap;
-  padding: 11px 4px;
-}
-.tw button.tw-custom {
-  color: #75e9c4;
-  border-color: #38cda0;
-  background: #112d2a;
-}
-.tw button.tw-next {
-  background: #29d298;
-  color: #06231c;
-  border-color: #29d298;
-  flex: 1.23;
-}
-.tw-actions > small {
-  text-align: center;
+.tw .training-indicator-controls {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
   font-size: 12px;
 }
+.tw .training-indicator-controls .ant-select {
+  flex: 1;
+  min-width: 110px;
+  max-width: 180px;
+  font-size: 12px;
+}
+.tw .ql-controls { margin: 0; }
+.tw .ql-board { padding: 3px 10px; }
+.tw .ql-board .ql-row button { min-height: 24px; }
+.tw .ql-board dl { margin: 3px 0; }
+.tw .ql-board dd { overflow-wrap: anywhere; }
+.tw button[aria-pressed='true'],
+.tw-compact > button[aria-expanded='true'] {
+  background: #1b3b3a;
+  color: #57edbf;
+  border-color: #267865;
+}
+.tw-popover {
+  position: absolute;
+  inset: 100% 5px auto auto;
+  z-index: 12;
+  width: min(430px, calc(100% - 10px));
+  max-height: min(58dvh, 390px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 12px;
+  background: #172435;
+  border: 1px solid #3b4e65;
+  border-radius: 12px;
+  box-shadow: 0 10px 25px #080f19b0;
+}
+.tw .tw-popover .ql-board { border: 0; background: transparent; padding: 0; }
+.tw .tw-popover .ql-board dl { margin: 10px 0; }
+.tw .tw-popover .ql-board dd { margin-top: 4px; }
+.tw .tw-popover .ql-controls { margin-top: 10px; gap: 4px; }
+.tw-chart-credit {
+  display: inline-block;
+  margin-top: 10px;
+  font-size: 12px;
+  color: #a1b2c7;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.tw-side {
+  background: #141e2b;
+  display: grid;
+  gap: 5px;
+  padding: 0 10px;
+  min-width: 0;
+  border-top: 1px solid #354356;
+}
+.tw-account,
+.tw-account > div,
+.tw-pnl > div {
+  display: flex;
+  gap: 5px;
+  align-items: baseline;
+  flex-wrap: wrap;
+}
+.tw-account {
+  align-items: center;
+  min-height: 30px;
+  justify-content: space-between;
+}
+.tw-quick,
+.tw-pair {
+  display: grid;
+  gap: 6px;
+}
+.tw-quick { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.tw-pair { grid-template-columns: 1fr 1.25fr; }
+.tw-quick button,
+.tw-side .tw-pair button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0;
+  font-weight: 600;
+}
+.tw-quick small {
+  color: inherit;
+  font-weight: 450;
+}
+button.tw-buy {
+  color: #57e6b9;
+  background: #103831;
+  border-color: #206353;
+}
+button.tw-sell {
+  color: #ff98a8;
+  background: #402431;
+  border-color: #784153;
+}
+.tw-side .tw-pair button {
+  min-height: 38px;
+  font-size: 14px;
+}
+.tw button.tw-custom {
+  color: #68ebbf;
+  border-color: #26a885;
+  background: #132e2e;
+}
+.tw button.tw-next {
+  background: #2bd39e;
+  color: #06231b;
+  border-color: #2bd39e;
+}
+.tw-foot {
+  gap: 2px 8px;
+  margin-top: -3px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+}
+.tw-foot button {
+  padding: 0 1px;
+  min-height: 26px;
+  font-size: 12px;
+  color: #67e5bc;
+  border: 0;
+  background: transparent;
+  margin-left: auto;
+}
+.tw-recent { margin-left: auto; }
+.tw-recent + button { margin-left: 0; }
 .tw-form {
   border: 0;
   padding: 0;
@@ -298,203 +342,113 @@ button.tw-sell {
   color: inherit;
   padding: 10px;
 }
-.tw-form button {
-  font-size: 13px;
-}
-.tw-form [role='alert'] {
-  color: #ff8792;
-}
-@media (max-width: 840px) {
-  .tw .tw-wide,
-  .tw-account > div:nth-child(n + 5) {
-    display: none;
-  }
-  .tw-header {
-    padding: 6px 10px;
-    justify-content: space-between;
-    gap: 5px;
-    font-size: 12px;
-  }
-  .tw-header button {
-    padding: 7px 9px;
-  }
-  .tw-header button:last-child {
-    margin: 0;
-  }
+.tw-form .tw-pair { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.tw-form button,
+.tw-cancel { padding: 10px 4px; }
+.tw-form [role='alert'] { color: #ff8792; }
+@media (min-width: 841px) {
   .tw-body {
-    grid-template-columns: 100%;
-    grid-template-rows: minmax(0, 1fr) auto;
-    gap: 6px;
-    padding: 6px;
-    min-height: 550px;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr) clamp(280px, 26vw, 360px);
   }
-  .tw-quote {
-    padding: 5px 12px;
-    font-size: 13px;
-  }
-  .tw-quote b {
-    font-size: 19px;
-  }
-  .tw .training-indicator-chart {
-    padding: 5px 7px 0;
-  }
-  .tw .training-indicator-controls {
-    gap: 4px;
-  }
-  .tw .training-indicator-controls button {
-    padding: 4px 6px;
-  }
-  .tw .training-indicator-controls .ant-select {
-    font-size: 12px;
-    height: 28px;
-  }
-  .tw .training-indicator-legend {
-    margin: 5px 0;
-    font-size: 11px;
-  }
-  .tw-foot {
-    padding: 3px 8px;
-    font-size: 11px;
-    gap: 4px;
-  }
-  .tw-foot button {
-    padding: 6px 2px;
+  .tw-header { min-height: 46px; gap: 17px; }
+  .tw-menu-slot { min-height: 39px; }
+  .tw .ql-board dl:first-of-type {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
   .tw-side {
-    padding: 9px 10px;
-    gap: 7px;
+    overflow-y: auto;
+    border-top: none;
+    border-left: 1px solid #293749;
+    gap: 14px;
+    padding: 16px;
   }
   .tw-account {
-    display: flex;
-    justify-content: space-between;
-    gap: 3px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    row-gap: 10px;
+    border-bottom: 1px solid #293749;
+    padding-bottom: 14px;
   }
-  .tw-account b,
-  .tw-pnl strong {
-    font-size: 13px;
-  }
-  .tw small {
-    font-size: 11px;
-  }
-  .tw-pnl {
-    display: block;
-  }
-  .tw-pnl small {
-    display: block;
-  }
-  .tw-pnl b {
-    display: inline;
-    font-size: 11px;
-    margin-left: 4px;
-  }
-  .tw-actions {
-    gap: 7px;
-    padding-top: 7px;
-    font-size: 13px;
-  }
-  .tw-quick {
-    grid-template-columns: repeat(4, 1fr);
-    gap: 5px;
-  }
+  .tw-account > div { flex-direction: column; }
+  .tw-account b { font-size: 16px; }
+  .tw-pnl { grid-column: span 2; }
+  .tw-pnl > div { justify-content: space-between; width: 100%; font-size: 16px; }
+  .tw-pnl b { font-size: 26px; }
+  .tw-quick { grid-template-columns: 1fr 1fr; gap: 8px; }
   .tw-quick button {
-    padding: 6px 0;
+    min-height: 54px;
+    flex-direction: column;
+    gap: 3px;
+    font-size: 14px;
   }
+  .tw-side .tw-pair { grid-template-columns: 1fr; gap: 8px; }
+  .tw-side .tw-pair button { min-height: 40px; }
+  .tw-foot { font-size: 12px; }
+  .tw-foot > :first-child,
+  .tw-limits { width: 100%; }
+  .tw-recent { margin-left: 0; }
+  .tw-foot button { margin-left: auto; }
 }
-@media (max-width: 440px) {
-  .tw .training-indicator-controls .ant-select {
-    order: -1;
-    min-width: 45%;
-    max-width: none;
-  }
-  .tw .training-indicator-controls button {
-    flex: auto;
-  }
-  .tw-pnl b {
-    display: block;
-    text-align: left;
+@media (max-width: 840px) {
+  .tw-account > div:nth-child(n+6) { display: none; }
+}
+@media (max-width: 680px), (min-width: 841px) and (max-width: 920px) {
+  .tw .training-indicator-legend { font-size: 11.5px; gap: 7px; }
+  .tw .training-indicator-values { gap: 6px; }
+  .tw .training-indicator-values:has(> span:nth-child(3)) > span::before { display: none; }
+}
+@media (max-width: 600px), (min-width: 841px) and (max-width: 875px) {
+  .tw-shortcuts { display: none; }
+}
+@media (max-width: 570px) {
+  .tw-header { min-height: 36px; gap: 9px; padding: 0 8px 0 4px; }
+  .tw-header button:first-child { margin-right: 0; }
+  .tw-quote {
+    position: absolute;
+    top: 100%;
+    height: 35px;
+    left: 10px;
+    max-width: calc(100% - 155px);
     margin: 0;
-  }
-  .tw-form button {
+    border: 0;
+    padding: 0;
+    gap: 5px;
     font-size: 12px;
   }
-}
-
-.tw .training-indicator-chart { overflow-y:auto; }
-.tw .training-indicator-chart > * { flex-shrink:0; }
-.tw .training-indicator-chart .tw-canvas { min-height: var(--single-pane-height, 160px); }
-.tw .ql-controls { flex-wrap:nowrap; overflow-x:auto; white-space:nowrap; }
-.tw .ql-controls button { flex-shrink:0; }
-
-.tw .ql-board {padding:0 4px;line-height:1.25;}
-.tw .ql-board dl {margin:2px 0;}
-.tw .ql-board dl:first-of-type > div {display:flex;flex-wrap:wrap;gap:0 4px;}
-.tw .ql-board dd {overflow-wrap:anywhere;}
-.tw .ql-board .ql-row button {min-height:24px;}
-.tw .ql-controls {margin:0;}
-
-/* Mobile training with one indicator. Keep both menus out of chart sizing. */
-.tw-menu-slot:empty { display: none; }
-.tw-menu-slot { margin-left: auto; }
-.tw-compact { display: flex; gap: 6px; }
-.tw .tw-compact > button {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 5px 8px;
-  color: #a8caff;
-  background: #1a293c;
-  font-size: 12px;
-  white-space: nowrap;
-}
-.tw-compact > button[aria-expanded=true] { border-color: #78aeff; }
-.tw-popover {
-  position: absolute;
-  inset: 100% 3px auto;
-  z-index: 12;
-  max-height: min(45dvh, 360px);
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: 10px;
-  background: #182534;
-  border: 1px solid #35475b;
-  border-radius: 10px;
-  box-shadow: 0 10px 25px #080f19b0;
-  font-size: 12px;
-  font-weight: 400;
-  white-space: normal;
-}
-.tw .tw-popover .ql-board { border: 0; background: transparent; padding: 0; }
-.tw .tw-popover .ql-board dl { margin: 10px 0; }
-.tw .tw-popover .ql-board dl:first-of-type > div { display: block; }
-.tw .tw-popover .ql-board dd { margin-top: 4px; }
-.tw .tw-popover .ql-controls { margin-top: 10px; flex-wrap: wrap; gap: 4px; }
-.tw .tw-popover .training-indicator-controls .ant-select { min-width: 110px; }
-
-.tw:has(.tw-compact) {
-  .tw-quote { position: relative; padding: 3px 8px; gap: 7px; min-height: 42px; flex-shrink: 0; }
-  .tw-quote > strong { font-size: 12px; }
-  .tw-quote > b { font-size: 17px; }
-  .training-indicator-chart { padding: 0 7px; }
-  .training-indicator-legend { margin: 0; min-height: 27px; }
-  .training-indicator-values { gap: 8px; }
-  .tw-foot { padding-block: 0; }
-  .tw-side { padding-block: 12px; gap: 9px; }
-  .tw-actions { gap: 9px; padding-top: 9px; }
-  .tw-quick button { padding-block: 8px; }
-  .tw-pair button { padding-block: 9px; }
-}
-@media (max-height: 780px) {
-  .tw:has(.tw-compact) {
-    .tw-body { gap: 5px; padding: 5px; }
-    .tw-header { padding-block: 4px; }
-    .tw-quote { min-height: 37px; }
-    .training-indicator-legend { min-height: 24px; }
-    .tw-side { gap: 5px; padding: 7px 8px; }
-    .tw-actions { gap: 5px; padding-top: 5px; }
-    .tw-quick button { padding-block: 5px; }
-    .tw-account b, .tw-pnl strong { font-size: 12px; }
-    .tw-pnl b { display: inline; font-size: 11px; margin-left: 3px; }
-    .tw-pnl b::before { content: '('; }
-    .tw-pnl b::after { content: ')'; }
+  .tw-quote b { font-size: 17px; }
+  .tw-quote-values { gap: 5px; }
+  .tw-menu-slot {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    min-height: 59px;
+    padding: 0 8px 3px 10px;
+    gap: 0;
+    justify-content: space-between;
   }
+  .tw-menu-slot:empty { display: block; min-height: 35px; }
+  .tw-compact { height: 35px; gap: 4px; }
+  .tw .tw-compact > button { padding: 0 5px; gap: 3px; }
+  .tw .training-indicator-legend { font-size: 11px; }
+  .tw-side { padding: 0 7px; }
+  .tw-account { min-height: 44px; gap: 3px; }
+  .tw-account > div { flex-direction: column; gap: 2px; font-size: 12px; }
+  .tw small, .tw-pnl span { font-size: 11px; }
+  .tw-quick { gap: 4px; }
+  .tw-quick button {
+    min-height: 44px;
+    flex-direction: column;
+    gap: 1px;
+    font-size: 12.5px;
+  }
+  .tw-side .tw-pair button { font-size: 13px; }
+  .tw-foot { font-size: 10.5px; }
+  .tw-foot button { font-size: 11px; margin-left: auto; }
+  .tw-recent { display: none; }
+  .tw-limits { order: 1; flex-basis: 100%; padding-bottom: 3px; }
+}
+@media (max-width: 410px) {
+  .tw .tw-tool-icon,
+  .tw .training-indicator-values > span::before { display: none; }
+  .tw-quote { max-width: calc(100% - 121px); }
 }

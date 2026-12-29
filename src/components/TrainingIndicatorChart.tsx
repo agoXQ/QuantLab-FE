@@ -1,9 +1,16 @@
+import { createPortal } from 'react-dom';
+import { inspect, trainingQuotes, type InspectEvent, type Inspection } from './trainingQuote';
 import ChartWorkspace from './ChartWorkspace';
-import { useRef, useEffect, useId, useMemo, useState, type ComponentProps } from 'react';
+import { useCallback, useRef, useEffect, useId, useMemo, useState, type ComponentProps } from 'react';
 import { Select } from 'antd';
 import {
-  averageTrueRangeIndicator, calculateIndicator, mainIndicators, movingAverageIndicator,
-  secondaryIndicators, williamsRIndicator, type IndicatorSeries,
+  averageTrueRangeIndicator,
+  calculateIndicator,
+  mainIndicators,
+  movingAverageIndicator,
+  secondaryIndicators,
+  williamsRIndicator,
+  type IndicatorSeries,
 } from '@/indicators/stockIndicators';
 import TrainingKLineChart, { type ChartControls } from './TrainingKLineChart';
 import './trainingIndicatorChart.css';
@@ -24,12 +31,22 @@ const secondaryPresets = {
 type MainPreset = keyof typeof mainPresets;
 type SecondaryPreset = keyof typeof secondaryPresets;
 type Preferences = { main: MainPreset; secondary: SecondaryPreset };
-type Props = {sessionId?:string; chartMenu?: HTMLDivElement | null} & Omit<ComponentProps<typeof TrainingKLineChart>,
-  'mainIndicators' | 'secondaryIndicators' | 'keepVolume' | 'onCrosshairDateChange'>;
+type Props = {
+  sessionId?: string;
+  chartMenu?: HTMLDivElement | null;
+  quoteHost?: HTMLSpanElement | null;
+} & Omit<
+  ComponentProps<typeof TrainingKLineChart>,
+  'mainIndicators' | 'secondaryIndicators' | 'keepVolume' | 'onCrosshairDateChange' | 'onInspect'
+>;
 
+const priceFormat = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const preferenceKey = 'quantlab-training-chart-indicators';
 const defaults: Preferences = { main: 'ma', secondary: 'macd' };
-const mainOptions = Object.entries(mainPresets).map(([value, indicator]) => ({ value: value as MainPreset, label: indicator.title }));
+const mainOptions = Object.entries(mainPresets).map(([value, indicator]) => ({
+  value: value as MainPreset,
+  label: indicator.title,
+}));
 const compact = new Intl.NumberFormat('zh-CN', { notation: 'compact', maximumFractionDigits: 2 });
 
 function readPreferences(): Preferences {
@@ -37,7 +54,10 @@ function readPreferences(): Preferences {
     const saved: Partial<Preferences> | null = JSON.parse(localStorage.getItem(preferenceKey) ?? 'null');
     return {
       main: saved?.main && Object.hasOwn(mainPresets, saved.main) ? saved.main : defaults.main,
-      secondary: saved?.secondary && Object.hasOwn(secondaryPresets, saved.secondary) ? saved.secondary : defaults.secondary,
+      secondary:
+        saved?.secondary && Object.hasOwn(secondaryPresets, saved.secondary)
+          ? saved.secondary
+          : defaults.secondary,
     };
   } catch {
     return defaults;
@@ -52,7 +72,8 @@ function IndicatorReadout({ series, barIndex }: { series: IndicatorSeries[]; bar
         const value = barIndex == null ? undefined : indicator.values.get(barIndex);
         return (
           <span key={indicator.label} style={{ color: indicator.color }}>
-            {indicator.label} {value == null ? '—' : indicator.kind === 'volume' ? compact.format(value) : value.toFixed(2)}
+            {indicator.label}{' '}
+            {value == null ? '—' : indicator.kind === 'volume' ? compact.format(value) : value.toFixed(2)}
           </span>
         );
       })}
@@ -60,13 +81,34 @@ function IndicatorReadout({ series, barIndex }: { series: IndicatorSeries[]; bar
   );
 }
 
-export default function TrainingIndicatorChart({ sessionId,bars, height = 420, workspace, costPrice, chartMenu, ...props }: Props) {
+export default function TrainingIndicatorChart({
+  sessionId,
+  bars,
+  height = 420,
+  workspace,
+  costPrice,
+  chartMenu,
+  quoteHost,
+  ...props
+}: Props) {
   const controls = useRef<ChartControls>(null);
   const [cost, setCost] = useState(true);
   const chartId = useId();
   const [preferences, setPreferences] = useState(readPreferences);
-  const [cursor,setCursor]=useState<{sessionId?:string;index?:number}>({});
-  const hoveredBarIndex=cursor.sessionId===sessionId?cursor.index:undefined;
+  const last = bars.at(-1);
+  const scope = workspace ? JSON.stringify([sessionId, last?.bar_index, last?.partial]) : (sessionId ?? '');
+  const [cursor, setCursor] = useState<Inspection>({ scope });
+  const onInspect = useCallback(
+    (event: InspectEvent) => {
+      setCursor((old) => inspect(old, scope, event));
+    },
+    [scope],
+  );
+  const hover = cursor.scope === scope ? cursor.hover : undefined;
+  const selected = hover ?? (cursor.scope === scope ? cursor.pin : undefined);
+  const readQuote = useMemo(() => (workspace ? trainingQuotes(bars) : undefined), [bars, workspace]);
+  const quote = readQuote?.(hover);
+  const change = quote?.changePct;
   useEffect(() => {
     try {
       localStorage.setItem(preferenceKey, JSON.stringify(preferences));
@@ -75,22 +117,41 @@ export default function TrainingIndicatorChart({ sessionId,bars, height = 420, w
     }
   }, [preferences]);
 
-  const closedBars = useMemo(() => bars.flatMap((bar) => {
-    const { close, high, low, volume, bar_index } = bar;
-    if (bar.partial || close == null || high == null || low == null) return [];
-    if (![close, high, low].every((price) => Number.isFinite(price) && price > 0)) return [];
-    return [{ bar_index, close, high, low, volume }];
-  }).sort((a, b) => a.bar_index - b.bar_index), [bars]);
-  const main = useMemo(() => calculateIndicator(mainPresets[preferences.main], closedBars), [preferences.main, closedBars]);
+  const closedBars = useMemo(
+    () =>
+      bars
+        .flatMap((bar) => {
+          const { close, high, low, volume, bar_index } = bar;
+          if (bar.partial || close == null || high == null || low == null) return [];
+          if (![close, high, low].every((price) => Number.isFinite(price) && price > 0)) return [];
+          return [{ bar_index, close, high, low, volume }];
+        })
+        .sort((a, b) => a.bar_index - b.bar_index),
+    [bars],
+  );
+  const main = useMemo(
+    () => calculateIndicator(mainPresets[preferences.main], closedBars),
+    [preferences.main, closedBars],
+  );
   const volume = useMemo(() => calculateIndicator(secondaryIndicators.volume, closedBars), [closedBars]);
   const lastClosedIndex = closedBars.at(-1)?.bar_index;
-  const isHoveredClosed = hoveredBarIndex != null && volume[0].values.has(hoveredBarIndex);
-  const readoutIndex = isHoveredClosed ? hoveredBarIndex : lastClosedIndex;
+  const isHoveredClosed = selected != null && volume[0].values.has(selected);
+  const readoutIndex = isHoveredClosed ? selected : lastClosedIndex;
   const showingPreviousClose = !isHoveredClosed && bars.at(-1)?.partial;
-  const insufficientHistory = lastClosedIndex != null && main.some(
-    ({ values }) => values.get(lastClosedIndex) == null,
-  );
+  const insufficientHistory =
+    lastClosedIndex != null && main.some(({ values }) => values.get(lastClosedIndex) == null);
 
+  const zoom = (
+    <>
+      <button aria-label="缩小" onClick={() => controls.current?.zoom(1.3)}>
+        −
+      </button>
+      <button aria-label="放大" onClick={() => controls.current?.zoom(0.75)}>
+        ＋
+      </button>
+      <button onClick={() => controls.current?.zoom(0)}>还原</button>
+    </>
+  );
   const toolbar = (
     <div className="training-indicator-controls" role="group" aria-label="训练图表指标">
       {workspace && (
@@ -98,13 +159,7 @@ export default function TrainingIndicatorChart({ sessionId,bars, height = 420, w
           <button disabled={!costPrice} aria-pressed={cost && !!costPrice} onClick={() => setCost(!cost)}>
             成本线
           </button>
-          <button aria-label="缩小" onClick={() => controls.current?.zoom(1.3)}>
-            −
-          </button>
-          <button aria-label="放大" onClick={() => controls.current?.zoom(0.75)}>
-            ＋
-          </button>
-          <button onClick={() => controls.current?.zoom(0)}>还原</button>
+          {zoom}
         </>
       )}
       {!workspace && <label htmlFor={`${chartId}-main`}>主图</label>}
@@ -130,7 +185,20 @@ export default function TrainingIndicatorChart({ sessionId,bars, height = 420, w
   );
   return (
     <div className="training-indicator-chart">
+      {quoteHost &&
+        quote &&
+        createPortal(
+          <>
+            <b>{quote.price == null ? '—' : priceFormat.format(quote.price)}</b>
+            <span className={change == null || change === 0 ? '' : change > 0 ? 'gain' : 'loss'}>
+              {change == null ? '—' : (change > 0 ? '+' : '') + priceFormat.format(change) + '%'}
+            </span>
+          </>,
+          quoteHost,
+        )}
       <ChartWorkspace
+        shortcuts={workspace ? zoom : null}
+        narrow={props.narrow}
         toolbar={toolbar}
         legend={legend}
         menuHost={chartMenu}
@@ -139,7 +207,7 @@ export default function TrainingIndicatorChart({ sessionId,bars, height = 420, w
         session={sessionId}
         bars={bars}
         training
-        selected={hoveredBarIndex}
+        selected={selected}
       >
         {(layout, legacy) => (
           <TrainingKLineChart
@@ -153,10 +221,12 @@ export default function TrainingIndicatorChart({ sessionId,bars, height = 420, w
             bars={bars}
             height={height}
             mainIndicators={main}
-            onCrosshairDateChange={(_, barIndex) =>
-              setCursor((old) =>
-                old.sessionId === sessionId && old.index === barIndex ? old : { sessionId, index: barIndex },
-              )
+            onInspect={workspace ? onInspect : undefined}
+            onCrosshairDateChange={
+              workspace
+                ? undefined
+                : (_, barIndex) =>
+                    onInspect(barIndex == null ? { kind: 'leave' } : { kind: 'move', barIndex })
             }
           />
         )}

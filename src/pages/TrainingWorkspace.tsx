@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { App, Drawer, Modal, Table, type TableColumnsType } from 'antd';
-import { ArrowLeftOutlined, ArrowRightOutlined, ControlOutlined, LineChartOutlined } from '@ant-design/icons';
+import { ArrowLeftOutlined, ArrowRightOutlined, ControlOutlined } from '@ant-design/icons';
 import TrainingIndicatorChart from '@/components/TrainingIndicatorChart';
 import { trainingApi } from '@/api/training';
 import type { TrainingOrder, TrainingResult, TrainingSession, TrainingTrade } from '@/types';
@@ -19,7 +19,8 @@ type Props = {
   orderColumns: TableColumnsType<TrainingOrder>;
   tradeColumns: TableColumnsType<TrainingTrade>;
 };
-const number = (n: number) => n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const number = (n: number) =>
+  n.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const signed = (n: number) => (n > 0 ? '+' : '') + number(n);
 const tone = (n: number) => (n > 0 ? 'gain' : n < 0 ? 'loss' : '');
 const pending = (o: TrainingOrder) => o.status === 'PENDING' || o.status === 1;
@@ -99,7 +100,13 @@ function OrderTicket({
       )}
       <label>
         手数
-        <input type="number" min="1" inputMode="numeric" value={qty} onChange={(e) => setQty(e.target.value)} />
+        <input
+          type="number"
+          min="1"
+          inputMode="numeric"
+          value={qty}
+          onChange={(e) => setQty(e.target.value)}
+        />
       </label>
       <div className="tw-pair">
         {!conditional && (
@@ -165,6 +172,7 @@ export default function TrainingWorkspace({
   const mounted = useRef(true);
   const id = session.session_id;
   const [chartMenu, setChartMenu] = useState<HTMLDivElement | null>(null);
+  const [quoteHost, setQuoteHost] = useState<HTMLSpanElement | null>(null);
   const [narrow, setNarrow] = useState(window.innerWidth <= 840);
   useEffect(() => {
     mounted.current = true;
@@ -212,7 +220,8 @@ export default function TrainingWorkspace({
     const latest = await trainingApi.getSession(id);
     apply(latest);
     const unchanged =
-      latest.current_stage === session.current_stage && latest.current_bar_index === session.current_bar_index;
+      latest.current_stage === session.current_stage &&
+      latest.current_bar_index === session.current_bar_index;
     if (!unchanged) awaitingAdvance.current = false;
     setRecovery(awaitingAdvance.current ? 'advance' : undefined);
     if (terminal(latest)) await onFinish(id);
@@ -299,7 +308,6 @@ export default function TrainingWorkspace({
     () => (session.blind_mode ? bars.map((b) => ({ ...b, trade_date: undefined })) : bars),
     [bars, session.blind_mode],
   );
-  const previous = bars.at(-2)?.close;
   const pos = session.position;
   const shares = pos?.total_quantity ?? 0;
   const sell = Math.floor((pos?.available_quantity ?? 0) / 100);
@@ -319,9 +327,12 @@ export default function TrainingWorkspace({
     ['可用资金', number(session.current_cash ?? 0)],
     [
       '仓位',
-      session.current_asset ? Math.round((100 * (pos?.market_value ?? 0)) / session.current_asset) + '%' : '—',
+      session.current_asset
+        ? Math.round((100 * (pos?.market_value ?? 0)) / session.current_asset) + '%'
+        : '—',
     ],
     ['持仓', shares / 100 + ' 手'],
+    ['可卖', sell + ' 手'],
     ['持仓成本', shares ? number(pos?.avg_cost_price ?? 0) : '—'],
     ['账户总值', number(session.current_asset ?? 0)],
     ['浮动盈亏', signed(pos?.unrealized_pnl ?? 0)],
@@ -329,34 +340,48 @@ export default function TrainingWorkspace({
   const panelClose = () => {
     if (!busy) setPanel(undefined);
   };
+  const limits = [
+    pos?.today_buy_quantity && pos.today_buy_quantity + ' 股次日可卖',
+    pos?.frozen_quantity && '冻结 ' + pos.frozen_quantity + ' 股',
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const recentLabel = recent
+    ? '最近' +
+      (recent.side === 'SELL' || recent.side === 2 ? '卖出' : '买入') +
+      ' ' +
+      recent.quantity +
+      ' 股 @ ' +
+      number(recent.price)
+    : '暂无成交';
   return createPortal(
     <div className="tw">
       <div className="tw-header">
         <button aria-label="返回训练看板" disabled={busy} onClick={onBack}>
-          <ArrowLeftOutlined /> <span className="tw-wide">训练看板</span>
+          <ArrowLeftOutlined />
         </button>
-        <strong className="tw-wide">
-          <LineChartOutlined /> K 线训练
-        </strong>
         <b>
           第 {day ?? '—'} / {session.bar_count || '—'} 天
         </b>
-        <progress className="tw-wide" value={day ?? 0} max={session.bar_count || 1} />
         <span className="tw-tag">● {stage}</span>
+        <div className="tw-quote">
+          <strong>{session.display_name || '盲练'}</strong>
+          <span className="tw-period">· 日 K</span>
+          <span className="tw-quote-values" ref={setQuoteHost} />
+        </div>
         <button onClick={() => setPanel('end')} disabled={blocked}>
           结束训练
         </button>
       </div>
       <div className="tw-body">
         <section className="tw-chart">
-          <div className="tw-quote">
-            <strong>{session.display_name || '盲练'} · 日 K</strong>
-            <b>{number(price)}</b>
-            {!!previous && <span className={tone(price - previous)}>{signed(100 * (price / previous - 1))}%</span>}
-            {narrow && <div className="tw-menu-slot" ref={setChartMenu} />}
-          </div>
-          <TrainingIndicatorChart sessionId={session.session_id}
-            workspace narrow={narrow} chartMenu={chartMenu}
+          <div className="tw-menu-slot" ref={setChartMenu} />
+          <TrainingIndicatorChart
+            sessionId={session.session_id}
+            workspace
+            narrow={narrow}
+            chartMenu={chartMenu}
+            quoteHost={quoteHost}
             blind={session.blind_mode}
             bars={chartBars}
             trades={session.trades}
@@ -367,28 +392,15 @@ export default function TrainingWorkspace({
             loadingHistory={loading}
             onLoadEarlier={loadHistory}
           />
-          <div className="tw-foot">
-            <span aria-live="polite">
-              {recent
-                ? '最近' +
-                  (recent.side === 'SELL' || recent.side === 2 ? '卖出' : '买入') +
-                  ' ' +
-                  recent.quantity +
-                  ' 股 @ ' +
-                  number(recent.price)
-                : '暂无成交'}
-            </span>
-            <button onClick={() => setPanel('orders')}>
-              委托与成交{count ? ' · ' + count + ' 待成交' : ''} ›
-            </button>
-          </div>
         </section>
         <section className="tw-side">
           <div className="tw-account">
             <div className="tw-pnl">
-              <small>本局收益 (¥)</small>
-              <strong className={tone(profit)}>{signed(profit)}</strong>
-              <b className={tone(profit)}>{rate}</b>
+              <small>本局收益</small>
+              <div className={tone(profit)}>
+                <b>{signed(profit)}</b>
+                <span>{rate}</span>
+              </div>
             </div>
             {stats.map(([label, value]) => (
               <div key={label}>
@@ -397,56 +409,49 @@ export default function TrainingWorkspace({
               </div>
             ))}
           </div>
-          <div className="tw-actions">
-            <div className="tw-row">
-              <b>快捷交易</b>
-              <small>
-                可卖 {sell} 手{!!pos?.today_buy_quantity && ' · ' + pos.today_buy_quantity + ' 股次日可卖'}
-                {!!pos?.frozen_quantity && ' · 冻结 ' + pos.frozen_quantity + ' 股'}
-              </small>
-            </div>
-            <div className="tw-quick">
-              {['半仓买入', '全仓买入', '半仓卖出', '全部卖出'].map((label, i) => (
-                <button
-                  key={label}
-                  disabled={blocked || quick[i] < 1}
-                  className={i < 2 ? 'tw-buy' : 'tw-sell'}
-                  onClick={() =>
-                    act({
-                      side: i < 2 ? 'BUY' : 'SELL',
-                      order_type: 'MARKET',
-                      hand_count: quick[i],
-                      time_in_force: 'STAGE',
-                    })
-                  }
-                >
-                  {label}
-                  <small>{quick[i]} 手</small>
-                </button>
-              ))}
-            </div>
-            <div className="tw-pair">
-              <button className="tw-custom" disabled={blocked} onClick={() => setPanel('ticket')}>
-                <ControlOutlined /> 自定义委托
-              </button>
+          <div className="tw-quick">
+            {['半仓买入', '全仓买入', '半仓卖出', '全部卖出'].map((label, i) => (
               <button
-                className="tw-next"
-                disabled={busy}
-                onClick={() => act(recovery === 'refresh' ? 'refresh' : 'advance')}
+                key={label}
+                disabled={blocked || quick[i] < 1}
+                className={i < 2 ? 'tw-buy' : 'tw-sell'}
+                onClick={() =>
+                  act({
+                    side: i < 2 ? 'BUY' : 'SELL',
+                    order_type: 'MARKET',
+                    hand_count: quick[i],
+                    time_in_force: 'STAGE',
+                  })
+                }
               >
-                {terminal(session)
-                  ? '查看结算'
-                  : recovery === 'refresh'
-                    ? '刷新状态'
-                    : recovery === 'advance'
-                      ? '继续推进'
-                      : last
-                        ? '结束并结算'
-                        : '观望至' + target}{' '}
-                <ArrowRightOutlined />
+                {label}
+                <small>{quick[i]} 手</small>
               </button>
-            </div>
-            <small role="status">
+            ))}
+          </div>
+          <div className="tw-pair">
+            <button className="tw-custom" disabled={blocked} onClick={() => setPanel('ticket')}>
+              <ControlOutlined /> 自定义委托
+            </button>
+            <button
+              className="tw-next"
+              disabled={busy}
+              onClick={() => act(recovery === 'refresh' ? 'refresh' : 'advance')}
+            >
+              {terminal(session)
+                ? '查看结算'
+                : recovery === 'refresh'
+                  ? '刷新状态'
+                  : recovery === 'advance'
+                    ? '继续推进'
+                    : last
+                      ? '结束并结算'
+                      : '观望至' + target}{' '}
+              <ArrowRightOutlined />
+            </button>
+          </div>
+          <div className="tw-foot">
+            <span role="status">
               {recovery === 'refresh'
                 ? '状态未确认，请刷新后核对委托'
                 : recovery === 'advance'
@@ -454,7 +459,14 @@ export default function TrainingWorkspace({
                   : busy
                     ? '正在同步训练状态…'
                     : '委托成功后自动进入' + target + ' · 买入已计费用'}
-            </small>
+            </span>
+            {limits && <span className="tw-limits">{limits}</span>}
+            <span className="tw-recent" aria-live="polite">
+              {recentLabel}
+            </span>
+            <button onClick={() => setPanel('orders')}>
+              委托与成交{count ? ' · ' + count + ' 待成交' : ''} ›
+            </button>
           </div>
         </section>
       </div>
@@ -476,6 +488,7 @@ export default function TrainingWorkspace({
         )}
         {panel === 'orders' && (
           <>
+            <p>{recentLabel}</p>
             <h3>本局委托</h3>
             <Table
               rowKey="order_id"
@@ -489,7 +502,11 @@ export default function TrainingWorkspace({
                   fixed: 'left',
                   render: (_, o: TrainingOrder) =>
                     pending(o) ? (
-                      <button className="tw-cancel" disabled={blocked} onClick={() => act({ cancel: o.order_id })}>
+                      <button
+                        className="tw-cancel"
+                        disabled={blocked}
+                        onClick={() => act({ cancel: o.order_id })}
+                      >
                         撤单
                       </button>
                     ) : null,
