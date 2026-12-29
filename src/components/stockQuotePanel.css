@@ -126,6 +126,8 @@
 .stock-quote .quote-error { flex-wrap: wrap; color: #ffcc91; }
 .stock-quote .quote-error .ant-empty { flex-basis: 100%; }
 .stock-quote .stock-quote-note button { color: #83bcff; }
+.stock-quote .stock-quote-legend .stock-quote-note { line-height: inherit; font-size: inherit; }
+.stock-quote .stock-quote-legend .stock-quote-note button { min-height: 24px; }
 .stock-quote .ql-board { padding: 2px 7px 5px; border-color: var(--quote-border); }
 .stock-quote .ql-board > .ql-row { justify-content: flex-start; gap: 2px 8px; }
 .stock-quote .ql-board > .ql-row > button { margin-left: auto; }

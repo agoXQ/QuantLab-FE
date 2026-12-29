@@ -99,6 +99,8 @@ export default function StockQuotePanel({ code, asOfDate, navigation }: Props) {
                   const v = item.values.get(viewed.bar_index);
                   return <span key={item.label} style={{color: item.color}}>{item.label} {v == null ? '—' : price.format(v)}</span>;
                 })}
+                {main.lowHistory && <span className="stock-quote-note" role="status">历史不足{q.hasMore &&
+                  <button disabled={q.loadingEarlier} onClick={q.loadEarlier}>加载更早行情</button>}</span>}
               </div>
             </div>
             {editing && <StockMainEditor config={main.config} onApply={main.apply} onClose={() => {
@@ -106,8 +108,6 @@ export default function StockQuotePanel({ code, asOfDate, navigation }: Props) {
               settings.current?.focus();
             }} />}
             {main.warning && <p className="stock-quote-note" role="status">{main.warning}</p>}
-            {main.lowHistory && <p className="stock-quote-note">部分指标需要更多历史数据。{q.hasMore &&
-              <button disabled={q.loadingEarlier} onClick={q.loadEarlier}>加载更早行情</button>}</p>}
             <ChartWorkspace key={q.viewKey} code={q.isDaoShare ? code : undefined} version={q.version}
               quoteView={{period: q.period, adjusted: q.adjustment !== 'none', asOf: q.effectiveTo}}
               reloadHistory={q.reload} bars={q.displayed} selected={viewed.bar_index} quote={q.detailQuote}>

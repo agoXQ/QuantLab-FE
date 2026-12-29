@@ -353,6 +353,15 @@ test('2.1 equal desktop panels and accessible chart panes', async (t) => {
     await chart.evaluate((el) => {
       el.scrollTop = el.scrollHeight;
     });
+    // After scrolling, a stationary pointer can land on a historical candle.
+    // Insufficient history should not push the plots or the footer out of view.
+    if (panes === 4) {
+      const canvas = await p.locator('.stock-chart-plot').boundingBox();
+      const top = (await chart.boundingBox()).y;
+      await p.mouse.move(canvas.x + 100, top + 80);
+      await p.locator('.stock-quote-legend').filter({hasText: 'MA60 —'}).waitFor();
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    }
     assert.ok(
       await chart.evaluate(
         (el) =>
