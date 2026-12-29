@@ -93,6 +93,7 @@ test('scope, exclusions and mobile', async (t) => {
 });
 test('independent trend lines', async (t) => {
   const p = await open(t);
+  await p.getByLabel('显示 MA20').waitFor();
   assert.equal(await p.getByLabel('显示 MA20').count(), 1);
   await p.getByLabel('显示 MA20').uncheck();
   assert.ok(await p.getByLabel('显示 MA60').isChecked());
