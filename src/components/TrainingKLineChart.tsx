@@ -373,6 +373,8 @@ export default function TrainingKLineChart({
         background: { type: ColorType.Solid, color: 'transparent' },
         textColor: '#8b949e',
         fontSize: 11,
+        // The active indicator menu carries the TradingView link for both charts.
+        attributionLogo: !(workspace && multi),
         panes: { enableResize: !workspace },
       },
       localization: {

@@ -75,6 +75,17 @@ async function fixture(browser, width, height, ids, dpr = 1, closed = false, con
   await page.locator('.tw-canvas canvas').first().waitFor();
   await page.mouse.move(1, 1);
   await stable(page);
+  // The empty primary row is overlaid with a separate chart. Even labels
+  // attached to the primary can cover data if their stacking order is higher.
+  const covered = await page.locator('.tw-pane-scroll').evaluate((scroll) => {
+    const box = scroll.getBoundingClientRect();
+    return [...document.querySelectorAll('.tw-canvas a')].some((link) => {
+      const rect = link.getBoundingClientRect();
+      return rect.width && rect.top < box.bottom && rect.bottom > box.top &&
+        link.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+    });
+  });
+  assert.equal(covered, false, 'floating chart link obscures indicator data');
   return { page, errors };
 }
 
