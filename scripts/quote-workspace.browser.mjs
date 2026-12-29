@@ -346,3 +346,22 @@ test('2.5 daily context conflict only refreshes the series on demand', async t =
   await p.locator('.ql-pane').filter({hasText:'5日% 55.00'}).waitFor();
   assert.equal(historyCount(),initial+1);
 });
+
+test('2.4 initial and reset windows use about sixty bars independent of width', async t => {
+  for (const width of [1366,360]) {
+    const {p,button} = await fixture(t,width,768);
+    const range = () => p.evaluate(() => window.quoteChart.timeScale().getVisibleLogicalRange());
+    const check = async () => {
+      await frames(p);
+      const {from,to} = await range();
+      assert.ok(Math.abs(to-from-59)<1 && Math.abs(to-(days.length-1))<1, JSON.stringify({width,from,to}));
+    };
+    await check();
+    await button('放大').click();
+    await frames(p);
+    const zoomed = await range();
+    assert.ok(zoomed.to - zoomed.from < 50);
+    await button('回到最新').click();
+    await check();
+  }
+});

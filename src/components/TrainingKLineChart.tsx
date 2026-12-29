@@ -871,7 +871,9 @@ export default function TrainingKLineChart({
         const el = p.getHTMLElement();
         if (el) observer.observe(el);
       });
-      if (range) chart.timeScale().setVisibleLogicalRange(range);
+      // The candle effect already queued the quote range (initial, restored
+      // or prepended). Reading it before the next frame yields the old scale.
+      if (range && !quotePlot) chart.timeScale().setVisibleLogicalRange(range);
       measure();
     }
     if (keepVolume) chart.panes()[2]?.setStretchFactor(1.4);
