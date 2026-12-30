@@ -307,7 +307,23 @@ for (const signedIn of [false, true])
     const path = '/formulas/screener?pool=' + (signedIn ? 'watchlist' : 'guest-watchlist');
     assert.equal(await action.getAttribute('href'), path);
     await action.click();
+    if (!signedIn) {
+      // Formula screening requires sign-in. Verify the return destination and the imported local pool.
+      await p.waitForURL((url) => url.pathname === '/login');
+      assert.equal(new URL(p.url()).searchParams.get('next'), path);
+      await p.route('**/api/v1/users/login', (route) =>
+        route.fulfill({
+          json: { code: 0, data: { user_id: 12, access_token: 'fixture', refresh_token: 'fixture' } },
+        }),
+      );
+      await p.getByLabel('邮箱').fill('guest@example.test');
+      await p.getByLabel('密码', { exact: true }).fill('local-fixture');
+      await p.locator('form button[type=submit]').click();
+    }
     await p.waitForURL('**' + path);
+    const pool = p.getByPlaceholder(/也可批量粘贴股票代码/);
+    await pool.waitFor();
+    assert.equal(await pool.inputValue(), '600693 000620 002654');
   });
 
 test('2.5 phone drawer keeps a complete row and reachable pager at minimal height', async (t) => {
