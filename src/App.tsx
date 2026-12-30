@@ -81,7 +81,7 @@ function BrowseLayout() {
 function PageFallback() {
   return (
     <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', minHeight: 320 }}>
-      <Spin />
+      <div role="status"><Spin /> QuantLab · 正在加载页面…</div>
     </div>
   );
 }
@@ -193,7 +193,8 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ConfigProvider theme={quantlabTheme} locale={zhCN}>
         <AntdApp>
-          <RouterProvider router={router} />
+          {/* Switch to the fallback when navigation is accepted, not while a draft is blocking it. */}
+          <RouterProvider router={router} useTransitions={false} />
         </AntdApp>
       </ConfigProvider>
     </QueryClientProvider>

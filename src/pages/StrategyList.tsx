@@ -1,8 +1,9 @@
+import LoadState from '@/components/LoadState';
 import DeleteMenu from '@/features/research/DeleteMenu';
 import RunDialog, { type Target } from '@/features/research/RunDialog';
 import { uniqueKey } from '@/features/research/hub';
 import { useState } from 'react';
-import { Alert, App, Button, Dropdown, Empty, Input, Select, Skeleton, Tag } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Input, Select, Tag } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useLoginPath } from '@/utils/loginRedirect';
@@ -134,16 +135,8 @@ export default function StrategyList() {
               />
             )}
           </div>
-          {query.isLoading ? (
-            <Skeleton active />
-          ) : query.isError ? (
-            <Alert
-              type="error"
-              title="列表加载失败"
-              action={<Button onClick={() => query.refetch()}>重试</Button>}
-            />
-          ) : (
-            data && (
+          <LoadState query={query} hasContent={!!data?.items.length} label="列表">
+            {data && (
               <>
                 {!!data.warnings?.length && (
                   <Alert
@@ -260,8 +253,8 @@ export default function StrategyList() {
                   </div>
                 )}
               </>
-            )
-          )}
+            )}
+          </LoadState>
         </>
       )}
       {target && <RunDialog target={target} onClose={() => open(undefined)} />}

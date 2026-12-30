@@ -66,6 +66,12 @@ function Editor({ uid }: { uid: number }) {
   const [adding, setAdding] = useState(false);
   const [metadata, setMetadata] = useState(false);
   const launch = (v: Settings) => {
+    if (studio && !rules.formula_text?.trim()) {
+      go(0);
+      focus('formula_text');
+      setProblem('请填写选股公式，可手写、从公式库引用或使用示例');
+      return;
+    }
     setProblem('');
     setPage(0);
     setOptions({ ...v });
@@ -605,6 +611,8 @@ function Editor({ uid }: { uid: number }) {
       key={rt.type}
       onFocus={() => setCurrent(rt.field)}
       onDiagnostic={(text, problem) => check(rt.field, text, problem)}
+      selectionExample={!!studio && rt.field === 'formula_text'}
+      disabled={submitting || draft.blocked || !!studio?.unsupported}
       def={studio ? { ...rt, required: true } : rt}
       value={rules[rt.field] ?? ''}
       profile={draftProfile}

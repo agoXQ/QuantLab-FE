@@ -1,7 +1,6 @@
-import type { Snapshot } from './session';
-import type { Completed } from './useScreen';
+import type { Completed, Session, Snapshot } from './session';
 
-type ScreenVisit = {
+type ScreenVisit = Session & {
   userId: number | null;
   source: string;
   key: string;
@@ -9,7 +8,6 @@ type ScreenVisit = {
   draft: Snapshot;
   page: number;
   savedBatch?: number;
-  error: string;
 };
 
 // Keep one visit in this tab. Browser Back resolves by history key, explicit links by run ID.

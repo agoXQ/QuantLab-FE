@@ -487,10 +487,8 @@ check('missing-selection', async (x) => {
   await x.p.goto('/strategies/new');
   await x.p.locator('#title').fill('空规则');
   await x.btn('策略回测').click();
-  await x.btn('运行回测').click();
-  await x.p.waitForFunction(
-    () => document.querySelector('.ant-modal-confirm') || !document.querySelector('.wb-config'),
-  );
+  await x.see(/请填写选股公式.*使用示例/);
+  assert.equal(await x.btn('运行回测').count(), 0);
   assert.equal(await x.btn('保存并运行').count(), 0);
   await x.p.locator('#rule-formula_text .cm-content').waitFor();
   assert.equal(posts.length + x.count('/versions'), 0);

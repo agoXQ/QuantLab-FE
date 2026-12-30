@@ -73,6 +73,9 @@ try {
       formula_profile: 'tdx_daily_v1',
     };
     if (path === '/research/assets') {
+      if (q.get('cursor') === '') {
+        return route.fulfill({ status: 400, json: { code: 10001, message: '游标无效' } });
+      }
       const all =
         q.get('kind') === 'strategy' ? items : [{ ...items[0], kind: 'portfolio', name: '组合A' }, ...items];
       const start = Number(q.get('cursor')),

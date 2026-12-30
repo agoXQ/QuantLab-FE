@@ -1,3 +1,4 @@
+import { RefreshNotice } from '@/components/LoadState';
 import { recall, subscribeScreen } from '@/features/research/screening/navigation';
 import { useSidebar } from './useSidebar';
 import StockPager from './StockPager';
@@ -91,8 +92,10 @@ function useStockList(origin: ReturnType<typeof stockListOrigin>) {
     enabled: view === 'market',
     staleTime: 300_000,
   });
-  const searching = view === 'market' ? securities.isLoading || search.trim() !== keyword : watchlist.loading;
   const items = view === 'watchlist' ? filters.filtered : uniqueSecurities(securities.data?.pages ?? []);
+  const searching = view === 'market'
+    ? search.trim() !== keyword || securities.isPending || (!items.length && securities.fetchStatus !== 'idle')
+    : watchlist.loading;
   return { ...filters, securities, searching, items };
 }
 
@@ -237,6 +240,12 @@ function StockList({
           </>
         )}
       </div>
+      {!batch && !!items.length && !searching && (
+        view === 'watchlist' && watchlist.account ? <RefreshNotice query={watchlist.account} /> :
+        view === 'market' && 'isFetchingNextPage' in securities &&
+          !securities.isFetchingNextPage && !securities.isFetchNextPageError &&
+          <RefreshNotice query={securities} />
+      )}
       <div className="stock-sidebar-scroll" ref={scroll}>
         {batch && !batch.length ? (
           <Empty description="选股结果已失效，请返回公式选股重新执行。" />

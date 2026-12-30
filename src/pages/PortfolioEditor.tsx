@@ -1,5 +1,5 @@
 import { uniqueKey } from '@/features/research/hub';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { App, Alert, Button, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
@@ -127,31 +127,42 @@ function PlanEditor({ initial }: { initial: Plan }) {
     nav = useNavigate(),
     qc = useQueryClient();
   const [request, reset] = useState(() => uniqueKey());
+  const pickerOpen = useRef(false);
   const choices = useQuery({
     queryKey: ['member-options', uid, q],
     enabled: step === 0,
+    retry: false,
     queryFn: async () => {
       const pages = (
         await Promise.all(
           ['mine', 'square'].map(async (scope) => {
             const all = [];
-            let cursor = '';
+            let cursor = '0';
             do {
               const page = await research.assets({ scope, kind: 'strategy', q, limit: 100, cursor });
-              all.push(page);
-              if (!page.next_cursor || cursor === page.next_cursor) break;
+              if (page.warnings?.some((w) => w === '单策略' || w === '版本')) throw Error('候选未加载完整');
+              all.push(...page.items);
+              if (page.next_cursor === '') break;
+              if (!/^\d+$/.test(page.next_cursor) || Number(page.next_cursor) <= Number(cursor))
+                throw Error('候选分页异常');
               cursor = page.next_cursor;
             } while (cursor);
             return all;
           }),
         )
       ).flat();
-      if (pages.some((p) => p.warnings?.includes('单策略'))) throw Error('加载失败');
-      return Array.from(new Map(pages.flatMap((p) => p.items).map((a) => [a.id, a])).values());
+      const valid = pages.filter((a) => a.kind === 'strategy' && a.id > 0 && a.version_id > 0 && a.version?.trim());
+      return Array.from(new Map(valid.map((a) => [a.id, a])).values());
     },
   });
   const rows = plan.members,
     total = rows.reduce((x, m) => x + m.weight_units, 0);
+  const available = choices.isSuccess && !choices.isFetching
+    ? choices.data.filter((a) => !rows.some((m) => m.strategy_id === a.id))
+    : [];
+  const emptyMessage = q.trim() ? '未找到匹配策略'
+    : choices.data?.length ? '所有可用策略均已选取'
+    : '尚无可用版本，请先保存单策略或选用已公开策略';
   const patch = (values: Partial<Plan>) => {
     fail('');
     reset(uniqueKey());
@@ -243,22 +254,35 @@ function PlanEditor({ initial }: { initial: Plan }) {
                 <p>选择已保存的单策略，版本仅在手动切换后更新。</p>
                 <Select
                   style={{ width: '100%', marginTop: 12 }}
-                  showSearch={{ filterOption: false, onSearch: search }}
+                  aria-label="搜索我的策略或公开策略"
+                  onOpenChange={(open) => { pickerOpen.current = open; }}
+                  showSearch={{
+                    filterOption: false,
+                    searchValue: q,
+                    // Ant Design emits an empty search on close, including when focusing Retry.
+                    onSearch: (value) => { if (value || pickerOpen.current) search(value); },
+                  }}
                   loading={choices.isFetching}
+                  notFoundContent={choices.isFetching ? '正在加载候选…' : choices.isError ? null : emptyMessage}
                   placeholder="＋ 搜索我的策略或公开策略"
                   value={null}
-                  options={choices.data
-                    ?.filter((x) => x.version_id && !rows.some((m) => m.strategy_id === x.id))
-                    .map((x) => ({ value: x.id, label: x.name + ' · ' + (x.version || '#' + x.version_id) }))}
+                  options={available.map((x) => ({ value: x.id, label: x.name + ' · ' + x.version }))}
                   onChange={(id) => {
-                    const a = choices.data?.find((x) => x.id === Number(id));
-                    if (a)
-                      patch({
-                        members: [...rows, { strategy_id: a.id, version_id: a.version_id, weight_units: 0 }],
-                      });
+                    const a = available.find((x) => x.id === Number(id));
+                    if (!a) return;
+                    search('');
+                    patch({
+                      members: [...rows, { strategy_id: a.id, version_id: a.version_id, weight_units: 0 }],
+                    });
                   }}
                 />
-                {choices.isError && <Button onClick={() => choices.refetch()}>加载失败，重试</Button>}
+                {choices.isError && !choices.isFetching && (
+                  <Alert
+                    type="error"
+                    title="候选未加载完整"
+                    action={<Button aria-label="重试加载候选" onClick={() => choices.refetch()}>重试</Button>}
+                  />
+                )}
               </>
             )}
             {rows.map((m) => (

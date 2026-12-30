@@ -20,12 +20,11 @@ import {
   ArrowLeftOutlined,
   CommentOutlined,
   DeleteOutlined,
-  HeartOutlined,
-  LikeOutlined,
   UserOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { stockPredictionApi } from '@/api/marketDashboard';
+import CommunityReactions, { useReactionPages } from '@/components/CommunityReactions';
 import { communityApi } from '@/api/community';
 import { ApiError } from '@/api/client';
 import { stockQuotePath } from '@/utils/stocks';
@@ -105,15 +104,7 @@ export default function CommunityDetail() {
     [commentsQuery.data],
   );
 
-  const actionMutation = useMutation({
-    mutationFn: (action: 'like' | 'favorite') =>
-      action === 'like' ? communityApi.like(contentId) : communityApi.favorite(contentId),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['community-content', contentId] });
-      qc.invalidateQueries({ queryKey: ['community-feed'] });
-    },
-    onError: (e) => message.error(e instanceof ApiError ? e.message : '操作失败'),
-  });
+  const reactions = useReactionPages(hasContent ? [[contentId]] : []);
 
   const commentMutation = useMutation({
     mutationFn: () => communityApi.createComment(contentId, { body }),
@@ -178,20 +169,7 @@ export default function CommunityDetail() {
           </div>
 
           <Space wrap>
-            <Button
-              icon={<LikeOutlined />}
-              loading={actionMutation.isPending}
-              onClick={() => meId ? actionMutation.mutate('like') : navigate(login)}
-            >
-              {meId ? '点赞' : '登录后点赞'} {content.like_count}
-            </Button>
-            <Button
-              icon={<HeartOutlined />}
-              loading={actionMutation.isPending}
-              onClick={() => meId ? actionMutation.mutate('favorite') : navigate(login)}
-            >
-              {meId ? '收藏' : '登录后收藏'} {content.favorite_count}
-            </Button>
+            <CommunityReactions content={content} query={reactions(contentId)} login={login} />
             <Button icon={<CommentOutlined />} onClick={() => commentsSection.current?.scrollIntoView({ block: 'start' })}>评论 {content.comment_count}</Button>
           </Space>
         </Space>

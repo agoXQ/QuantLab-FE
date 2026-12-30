@@ -4,6 +4,7 @@ import { closeCompletion } from '@codemirror/autocomplete';
 import { EditorView } from '@codemirror/view';
 import { lintGutter, setDiagnostics, type Diagnostic } from '@codemirror/lint';
 import { Typography } from 'antd';
+import { diagnosticRange, diagnosticMessage } from '@/dsl/diagnostic';
 import { dslExtensions } from '@/dsl/language';
 import { buildCompletionExtension } from '@/dsl/completion';
 import { formulaApi, type FunctionDefinition } from '@/api/formula';
@@ -31,17 +32,8 @@ interface Props {
   height?: string;
   /** Disable live validation (e.g. while the formula is intentionally partial). */
   validate?: boolean;
+  executionError?: string;
   onDiagnostic?: (text: string, problem: string) => void;
-}
-
-function diagnosticRange(text: string, message: string) {
-  const match = message.match(/pos:(\d+)/);
-  if (!match) return { from: 0, to: text.length };
-  // Lexer positions are UTF-8 byte offsets. CodeMirror uses UTF-16 positions.
-  const bytes = new TextEncoder().encode(text);
-  const from = new TextDecoder().decode(bytes.subarray(0, Number(match[1]))).length;
-  const size = (text.codePointAt(from) ?? 0) > 0xffff ? 2 : 1;
-  return { from, to: Math.min(from + size, text.length) };
 }
 
 export default function FormulaEditor({
@@ -52,6 +44,7 @@ export default function FormulaEditor({
   height = '120px',
   validate = true,
   onDiagnostic,
+  executionError,
 }: Props) {
   const editorRef = useRef<ReactCodeMirrorRef>(null);
   const report = useRef(onDiagnostic);
@@ -115,7 +108,9 @@ export default function FormulaEditor({
       if (controller.signal.aborted || view.state.doc.toString() !== value) return;
       report.current?.(value, issue?.message ?? '');
       if (!issue) return;
-      view.dispatch(setDiagnostics(view.state, [{ ...diagnosticRange(value, issue.message), ...issue }]));
+      const range = diagnosticRange(value, issue.message);
+      issue.message = diagnosticMessage(value, issue.message);
+      if (range) view.dispatch(setDiagnostics(view.state, [{ ...range, ...issue }]));
       setNotice({ value, profile, ...issue });
     }, 600);
 
@@ -138,7 +133,7 @@ export default function FormulaEditor({
         basicSetup={editorSetup}
         style={{ border: '1px solid #21262d', borderRadius: 6, overflow: 'hidden' }}
       />
-      {validate && notice?.profile === profile && notice.value === value && (
+      {validate && notice?.profile === profile && notice.value === value && notice.message !== executionError && (
         <Typography.Text
           role="status"
           type={notice.severity === 'error' ? 'danger' : 'warning'}

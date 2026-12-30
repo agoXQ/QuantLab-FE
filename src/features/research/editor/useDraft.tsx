@@ -111,7 +111,7 @@ export function useDraft(
     if (!ready || started.current) return;
     let alive = true;
     Promise.all([preferences(uid), listDrafts(uid)])
-      .then(([pref, rows]) => {
+      .then(async ([pref, rows]) => {
         if (!alive) return;
         epoch.current = pref.epoch;
         started.current = true;
@@ -158,15 +158,14 @@ export function useDraft(
             change(d.fields, d.rules);
           }
         };
-        if (id && !conflict) apply();
-        else
-          modal.confirm({
+        const shouldRestore = (id && !conflict) ||
+          await modal.confirm({
             title: conflict ? '服务器版本已变化' : '发现本机草稿',
             content: (d.fields.title || '未命名策略') + ' · ' + new Date(d.updatedAt).toLocaleString(),
             okText: '恢复本机草稿',
             cancelText: sid ? '查看服务器版本' : '从空白开始',
-            onOk: apply,
           });
+        if (shouldRestore) apply();
       })
       .catch(() => {
         if (alive) setNote('本机暂存不可用，请保存版本或复制内容');

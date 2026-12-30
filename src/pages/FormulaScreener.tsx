@@ -216,7 +216,8 @@ function Screener() {
       snapshot({
         formula: expr,
         profile,
-        date: asOf?.format('YYYY-MM-DD') ?? '',
+        // DatePicker retains its last parsed value while the user edits invalid text.
+        date: trading.valid && asOf ? asOf.format('YYYY-MM-DD') : '',
         mode,
         limit: maxUniverse,
         manual: manualCodes,
@@ -225,18 +226,25 @@ function Screener() {
         strategy: sourceStrategyId,
         version: sourceVersionId,
       }),
-    [expr, profile, asOf, mode, maxUniverse, manualCodes, exchange, industry, sourceStrategyId, sourceVersionId],
+    [
+      expr, profile, asOf, trading.valid, mode, maxUniverse, manualCodes, exchange, industry,
+      sourceStrategyId, sourceVersionId,
+    ],
   );
   const universe = input.codes;
-  const session = useScreen(input, restored);
+  const session = useScreen(input, expr, restored);
   const last = session.last;
   useLayoutEffect(() => {
     if (!last) return;
     remember({
-      userId, source, key, last, page, savedBatch, error: session.error,
+      userId, source, key, last, page, savedBatch,
+      error: session.error, phase: session.phase, modified: session.modified,
       draft: { ...input, formula: expr, manual: manualCodes, exchange, industry },
     });
-  }, [userId, source, key, last, page, savedBatch, session.error, input, expr, manualCodes, exchange, industry]);
+  }, [
+    userId, source, key, last, page, savedBatch, session.error, session.phase, session.modified,
+    input, expr, manualCodes, exchange, industry,
+  ]);
   const quoteState = { stockQuoteReturn: source, screenerRunId: last?.runId };
   const runScreen = () => {
     if (!sourceReady) {
@@ -266,9 +274,9 @@ function Screener() {
   useEffect(() => {
     if (compact && session.last && session.active) resultsRef.current?.scrollIntoView({ block: 'start' });
   }, [session.last?.id]);
-  const result = session.last?.data;
+  const result = sourceReady ? session.last?.data : undefined;
   const rows = useMemo(() => buildRows(result), [result]);
-  const executed = session.last?.input;
+  const executed = sourceReady ? session.last?.input : undefined;
   function restore() {
     if (!executed) return;
     setExpr(executed.formula);
@@ -279,22 +287,18 @@ function Screener() {
     setManualCodes(executed.manual);
     setAsOf(dayjs(executed.date));
   }
-  const phase = session.pending
-    ? '正在选股'
-    : session.error
-      ? '本次未完成'
-      : !executed
-        ? '尚未执行'
-        : session.diff.length
-          ? '条件已修改 · ' + session.diff.join('、')
-          : rows.length
-            ? '执行完成'
-            : '本次返回 0 只，可放宽条件';
+  const phase = {
+    idle: '尚未执行',
+    running: '正在选股',
+    failed: '本次未完成',
+    modified: session.modified ? session.modified + '已修改，尚未重新选股' : '请重新选股',
+    success: rows.length ? '执行完成' : '本次返回 0 只，可放宽条件',
+  }[session.phase];
   const selectedDate = executed?.date || input.date;
   const ownedStrategy =
     !!userId && sourceStrategy?.author_id === userId && sourceVersion?.strategy_id === sourceStrategyId;
   const originalFormula = sourceVersion?.formula_text?.trim();
-  const active = session.active && sourceReady;
+  const active = session.active && sourceReady && trading.valid;
   const runId = session.last?.id;
   const validRun = useRef<number | undefined>(undefined);
   const confirmRef = useRef<{ destroy: () => void } | undefined>(undefined);
@@ -551,6 +555,7 @@ function Screener() {
               )}
               <FormulaEditor
                 value={expr}
+                executionError={session.error}
                 profile={profile}
                 onChange={setExpr}
                 height="160px"
@@ -708,14 +713,16 @@ function Screener() {
         {executed && result && (
           <div style={{ padding: '12px 16px' }}>
             <Text>
-              {active ? '本次' : '上次 · 只读'} · {executed.date} ·{' '}
+              {active ? '本次' : <Text strong type="warning">上次结果 · 只读</Text>} · {executed.date} ·{' '}
               {executed.mode === 'manual'
                 ? '手动池 ' + executed.codes.length + ' 只'
                 : [executed.exchange || '全部交易所', executed.industry].filter(Boolean).join(' / ')}{' '}
               · 返回 {rows.length} 只 {rows.length >= executed.limit ? '已达返回上限' : ''}
             </Text>
             <details>
-              <summary>执行详情</summary>
+              <summary>
+                执行详情{session.diff.length > 0 && '（条件已修改 · ' + session.diff.join('、') + '）'}
+              </summary>
               <pre style={{ whiteSpace: 'pre-wrap' }}>{executed.formula}</pre>
               {executed.profile} · 版本 {executed.version || '—'} · 数据 {result.data_version} ·{' '}
               {result.formula_hash}

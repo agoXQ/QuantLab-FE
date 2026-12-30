@@ -67,9 +67,8 @@ check('2.2', async ({ p, count }) => {
 check('2.3', async ({ p, btn }) => {
   await write(p);
   await p.reload();
-  await name(p).waitFor();
-  await p.waitForTimeout(500);
-  assert.ok(await btn('恢复本机草稿').count());
+  await btn('恢复本机草稿').waitFor();
+  assert.equal(await p.locator('#rule-formula_text').count(), 0, '草稿决定前不开放空白编辑区');
   await btn('恢复本机草稿').click();
   assert.equal(await name(p).inputValue(), '研究甲');
 });

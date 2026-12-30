@@ -1,3 +1,4 @@
+import type { ScreenResult } from '@/api/formula';
 import { parseStockCodes } from '../../../utils/stocks.ts';
 import type { FormulaProfile } from '../../../dsl/profile';
 type Conditions = {
@@ -46,4 +47,39 @@ export function changes(a: Snapshot, b: Snapshot) {
     limit: '上限',
   };
   return (Object.keys(labels) as Array<keyof typeof labels>).filter((k) => a[k] !== b[k]).map((k) => labels[k]);
+}
+
+export type Completed = { runId: string; id: number; input: Snapshot; data: ScreenResult };
+export type Session = {
+  last?: Completed;
+  phase: 'idle' | 'running' | 'modified' | 'failed' | 'success';
+  error: string;
+  modified?: '公式' | '条件';
+};
+type Event =
+  | { type: 'edit'; field: '公式' | '条件' }
+  | { type: 'run' }
+  | { type: 'complete'; result: Completed }
+  | { type: 'fail'; error: string };
+
+export function restoreSession(restored?: Session): Session {
+  if (!restored) return { phase: 'idle', error: '' };
+  const { last, phase, error, modified } = restored;
+  if (phase === 'failed' || phase === 'success' || phase === 'modified') return { last, phase, error, modified };
+  // An unfinished run cannot resume after leaving the page.
+  return { last, phase: 'modified', error: '' };
+}
+
+export function reduceScreen(state: Session, event: Event): Session {
+  const { last } = state;
+  switch (event.type) {
+    case 'edit':
+      return state.phase === 'idle' ? state : { last, phase: 'modified', error: '', modified: event.field };
+    case 'run':
+      return { last, phase: 'running', error: '' };
+    case 'complete':
+      return { last: event.result, phase: 'success', error: '' };
+    case 'fail':
+      return { last, phase: 'failed', error: event.error };
+  }
 }

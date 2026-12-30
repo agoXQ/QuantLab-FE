@@ -67,9 +67,8 @@ check('2.2', async ({ p, count }) => {
 check('2.3', async ({ p, btn }) => {
   await write(p);
   await p.reload();
-  await name(p).waitFor();
-  await p.waitForTimeout(500);
-  assert.ok(await btn('恢复本机草稿').count());
+  await btn('恢复本机草稿').waitFor();
+  assert.equal(await p.locator('#rule-formula_text').count(), 0, '草稿决定前不开放空白编辑区');
   await btn('恢复本机草稿').click();
   assert.equal(await name(p).inputValue(), '研究甲');
 });
@@ -399,6 +398,9 @@ check('storageExit', async ({ p, btn }) => {
 });
 check('inflight', async ({ p, btn, see, state, count }) => {
   await p.goto(screen);
+  await btn('开始选股').click();
+  await see('样本0');
+  state.items = 2;
   let release;
   const barrier = new Promise((r) => {
     release = r;
@@ -409,9 +411,13 @@ check('inflight', async ({ p, btn, see, state, count }) => {
   });
   await btn('开始选股').click();
   await btn('套用主力资金示例').click();
+  const response = p.waitForResponse('**/formulas/screen');
   release();
+  await (await response).finished();
   await see('样本0');
-  assert.equal(count('/screen'), 1);
+  await see(/上次结果 · 只读/);
+  assert.equal(count('/screen'), 2);
+  assert.equal(await p.getByText('样本1').count(), 0, 'late result must not replace the first success');
   assert.ok(await p.getByText(/全部加入自选/).isDisabled());
   state.plan = 'SIGNAL';
   await btn('开始选股').click();

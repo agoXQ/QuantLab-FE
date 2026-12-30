@@ -1,7 +1,6 @@
 import { type ReactNode, useMemo, useState } from 'react';
-import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery } from '@tanstack/react-query';
 import {
-  App,
   Alert,
   Button,
   Card,
@@ -16,18 +15,16 @@ import {
   CommentOutlined,
   ExperimentOutlined,
   FunctionOutlined,
-  HeartOutlined,
-  LikeOutlined,
   PlusOutlined,
   ReloadOutlined,
   RocketOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router-dom';
+import CommunityReactions, { useReactionPages } from '@/components/CommunityReactions';
 import { communityApi } from '@/api/community';
 import { useTokenStore } from '@/store/auth';
 import { loginPath, useLoginPath } from '@/utils/loginRedirect';
-import { ApiError } from '@/api/client';
 import CommunityPublishModal from '@/components/CommunityPublishModal';
 import type { CommunityContent, CommunityFeedItem } from '@/types';
 
@@ -143,8 +140,6 @@ export default function Community() {
   const navigate = useNavigate();
   const meId = useTokenStore((state) => state.userId);
   const login = useLoginPath();
-  const qc = useQueryClient();
-  const { message } = App.useApp();
   const [publishOpen, setPublishOpen] = useState(false);
 
   const feedQuery = useInfiniteQuery({
@@ -163,14 +158,7 @@ export default function Community() {
     ? '暂时无法加载社区内容'
     : '暂无公开内容';
 
-  const actionMutation = useMutation({
-    mutationFn: ({ id, action }: { id: number; action: 'like' | 'favorite' }) =>
-      action === 'like' ? communityApi.like(id) : communityApi.favorite(id),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['community-feed'] });
-    },
-    onError: (e) => message.error(e instanceof ApiError ? e.message : '操作失败'),
-  });
+  const reactions = useReactionPages(feedQuery.data?.pages.map(page => page.items.map(item => item.content.id)) ?? []);
 
   const renderItem = (item: CommunityFeedItem) => {
     const content = item.content;
@@ -219,32 +207,7 @@ export default function Community() {
             </div>
 
             <Space split={<span style={{ color: '#30363d' }}>|</span>} wrap>
-              <Button
-                type="text"
-                size="small"
-                aria-label={meId ? "点赞" : "登录后点赞"}
-                icon={<LikeOutlined />}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (meId) actionMutation.mutate({ id: content.id, action: 'like' });
-                  else navigate(loginToPost);
-                }}
-              >
-                {content.like_count}
-              </Button>
-              <Button
-                type="text"
-                size="small"
-                aria-label={meId ? "收藏" : "登录后收藏"}
-                icon={<HeartOutlined />}
-                onClick={(event) => {
-                  event.stopPropagation();
-                  if (meId) actionMutation.mutate({ id: content.id, action: 'favorite' });
-                  else navigate(loginToPost);
-                }}
-              >
-                {content.favorite_count}
-              </Button>
+              <CommunityReactions compact content={content} query={reactions(content.id)} login={loginToPost} />
               <Button type="text" size="small" icon={<CommentOutlined />} aria-label="查看评论" onClick={(event) => { event.stopPropagation(); navigate(detail + '#comments'); }}>
                 {content.comment_count}
               </Button>

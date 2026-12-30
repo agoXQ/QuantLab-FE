@@ -1,4 +1,4 @@
-import { Space, Tag, Typography } from 'antd';
+import { Button, Space, Tag, Typography } from 'antd';
 import FormulaEditor from '@/components/FormulaEditor';
 import FormulaExplainPanel from '@/components/FormulaExplainPanel';
 import type { RULE_TYPES } from '@/dsl/ruleTypes';
@@ -11,6 +11,8 @@ export function RuleSlot({
   value,
   profile,
   onChange,
+  selectionExample,
+  disabled,
 }: {
   onFocus: () => void;
   onDiagnostic: (text: string, problem: string) => void;
@@ -18,6 +20,8 @@ export function RuleSlot({
   value: string;
   profile: FormulaProfile;
   onChange: (val: string) => void;
+  selectionExample: boolean;
+  disabled: boolean;
 }) {
   return (
     <div onFocus={onFocus} id={'rule-' + def.field} style={{ marginBottom: 16 }}>
@@ -37,12 +41,28 @@ export function RuleSlot({
           )}
         </Space>
       </div>
+      {selectionExample && !value.trim() && (
+        <div className="st-note st-line">
+          <div>
+            <strong>示例，尚未应用</strong>
+            <div style={{ overflowWrap: 'anywhere' }}><code>{def.example}</code></div>
+          </div>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              if (!disabled && !value.trim()) onChange(def.example);
+            }}
+          >
+            使用此公式
+          </Button>
+        </div>
+      )}
       <FormulaEditor
         onDiagnostic={onDiagnostic}
         value={value}
         profile={profile}
         onChange={onChange}
-        placeholder={def.example}
+        placeholder={selectionExample ? '请输入选股公式' : def.example}
         height="155px"
         validate={!!value}
       />

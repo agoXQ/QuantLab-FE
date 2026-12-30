@@ -71,7 +71,10 @@ export default function StockQuotePanel({ code, asOfDate, navigation }: Props) {
         </p>}
         {mode !== 'k' ? (
           mode === 'single' && !viewed ? (q.loading ? <Skeleton active /> :
-            <p role="status">暂无可用交易日。<Button size="small" onClick={q.retry}>重试</Button></p>) :
+            <p role={q.empty ? 'status' : 'alert'}>
+              {q.empty ? '暂无可用交易日。' : q.error || '交易日加载失败。'}
+              <Button size="small" onClick={q.retry}>重试</Button>
+            </p>) :
             <StockIntradayView key={[identity,code,requestedDate,mode].join(':')} identity={identity}
               code={code} mode={mode} date={viewed?.trade_date} to={requestedDate} />
         ) : <>

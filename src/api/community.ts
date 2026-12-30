@@ -1,5 +1,42 @@
 import { apiClient } from './client';
 import type { CommunityComment, CommunityContent, CommunityFeedItem, CommunityProfile, Cursor, Page } from '@/types';
+import { useTokenStore } from '@/store/auth';
+
+export type Reaction =
+  | { content_id: number; available: false }
+  | { content_id: number; available: true; liked: boolean; favorited: boolean; like_count: number; favorite_count: number };
+
+function parseReactions(ids: number[], items: Reaction[]) {
+  const remaining = new Set(ids);
+  if (!Array.isArray(items) || items.length !== ids.length) throw new Error('互动状态不完整');
+  for (const item of items) {
+    if (!remaining.delete(item?.content_id) || typeof item.available !== 'boolean') throw new Error('互动状态异常');
+    if (item.available && (
+      typeof item.liked !== 'boolean' || typeof item.favorited !== 'boolean' ||
+      !Number.isSafeInteger(item.like_count) || item.like_count < 0 ||
+      !Number.isSafeInteger(item.favorite_count) || item.favorite_count < 0
+    )) throw new Error('互动状态异常');
+  }
+  return items;
+}
+
+// The existing token renewal interceptor reuses the same request signal on a 401 retry.
+async function asViewer<T>(viewer: number, send: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal) {
+  const session = new AbortController();
+  const signal = parent ? AbortSignal.any([parent, session.signal]) : session.signal;
+  const unsubscribe = useTokenStore.subscribe(({ userId }) => {
+    if (userId !== viewer) session.abort();
+  });
+  try {
+    if (useTokenStore.getState().userId !== viewer) session.abort();
+    signal.throwIfAborted();
+    const result = await send(signal);
+    signal.throwIfAborted();
+    return result;
+  } finally {
+    unsubscribe();
+  }
+}
 
 type AxiosWithMeta<T> = {
   data: T;
@@ -63,10 +100,17 @@ export const communityApi = {
         const page = withCursor<CommunityFeedItem>(r as AxiosWithMeta<{ items?: CommunityFeedItem[] }>);
         return { ...page, items: page.items.map(normalizeFeedItem) };
       }),
-  like: (id: number) => apiClient.post(`/community/contents/${id}/likes`).then((r) => r.data),
-  unlike: (id: number) => apiClient.delete(`/community/contents/${id}/likes`).then((r) => r.data),
-  favorite: (id: number) => apiClient.post(`/community/contents/${id}/favorites`).then((r) => r.data),
-  unfavorite: (id: number) => apiClient.delete(`/community/contents/${id}/favorites`).then((r) => r.data),
+  reactions: (viewer: number, ids: number[], signal: AbortSignal) =>
+    asViewer(viewer, async (requestSignal) => {
+      const response = await apiClient.get<{ items: Reaction[] }>('/community/reactions', {
+        params: { ids: ids.join(',') }, signal: requestSignal,
+      });
+      return parseReactions(ids, response.data.items);
+    }, signal),
+  like: (id: number, viewer: number) => asViewer(viewer, signal => apiClient.post(`/community/contents/${id}/likes`, undefined, { signal })),
+  unlike: (id: number, viewer: number) => asViewer(viewer, signal => apiClient.delete(`/community/contents/${id}/likes`, { signal })),
+  favorite: (id: number, viewer: number) => asViewer(viewer, signal => apiClient.post(`/community/contents/${id}/favorites`, undefined, { signal })),
+  unfavorite: (id: number, viewer: number) => asViewer(viewer, signal => apiClient.delete(`/community/contents/${id}/favorites`, { signal })),
   createComment: (contentId: number, data: { parent_id?: number; body: string }) =>
     apiClient.post<{ comment_id: number }>(`/community/contents/${contentId}/comments`, data).then((r) => r.data.comment_id),
   listComments: (contentId: number, params?: { limit?: number; cursor?: string }) =>

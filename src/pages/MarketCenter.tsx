@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
+import LoadState, { RefreshNotice } from '@/components/LoadState';
 import MarketBreadth from "@/components/MarketBreadth";
 import { useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Input, Popconfirm, Select, Skeleton, Table } from 'antd';
+import { Alert, App, Button, Empty, Input, Popconfirm, Select, Table } from 'antd';
 import { Link, Navigate, NavLink, useLocation, useParams, useSearchParams } from 'react-router-dom';
 import { marketDashboardApi, type ETFQuote, type Overview, type Quote, type SectorQuote } from '@/api/marketDashboard';
 import MarketHeatmap from '@/components/MarketHeatmap';
@@ -50,14 +51,6 @@ function datedPath(path: string, date?: string | null) {
 
 function Panel({ title, extra, children }: { title: string; extra?: ReactNode; children: ReactNode }) {
   return <section className="market-panel"><header><h2>{title}</h2>{extra}</header>{children}</section>;
-}
-
-function LoadState({ loading, failed, retry, children }: {
-  loading: boolean; failed: boolean; retry: () => void; children: ReactNode;
-}) {
-  if (loading) return <div className="market-panel"><Skeleton active paragraph={{ rows: 5 }} /></div>;
-  if (failed) return <Alert type="error" showIcon title="行情数据加载失败" action={<Button onClick={retry}>重试</Button>} />;
-  return children;
 }
 
 function StockLink({ quote, date }: { quote: Pick<Quote, 'name' | 'code'>; date?: string | null }) {
@@ -159,7 +152,7 @@ function OverviewTurnover({ date, page, onPage }: { date: string; page: number; 
   const data = query.data;
   const items = data?.items.slice(offset, offset + overviewRankSize) ?? [];
   return <Panel title="成交额排行榜" extra={<Link to={datedPath('/markets?ranking=turnover', date)}>完整榜单</Link>}>
-    <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+    <LoadState query={query} hasContent={!!items.length}>
       {items.length > 0 ? <div className="market-mini-list market-overview-turnover">
         {items.map((quote, i) => <div key={quote.code}>
           <span className="market-muted">{start + i + 1}</span>
@@ -188,7 +181,7 @@ function MarketOverview({ date, renderPage, page, onPage, sectorPage, onSectorPa
   const lastSectorPage = Math.max(1, Math.ceil(leaders.length / overviewRankSize));
   const shownSectorPage = Math.min(sectorPage, lastSectorPage);
   const sectorStart = (shownSectorPage - 1) * overviewRankSize;
-  return renderPage(snapshotDate, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(snapshotDate, <LoadState query={query} hasContent={!!data?.breadth}>
     {!data?.breadth ? <Panel title="收盘快照"><SnapshotStamp date={data?.date} /><Empty description="该交易日暂无市场快照" /></Panel> : <>
       {data.status === 'stale' && <Alert type="warning" showIcon title="最近一次刷新未完成，以下为该日上一次成功同步的数据。" />}
       <div className="market-indices" aria-label="主要指数">
@@ -209,7 +202,7 @@ function MarketOverview({ date, renderPage, page, onPage, sectorPage, onSectorPa
       {import.meta.env.VITE_MARKET_BREADTH === "true" && snapshotDate && <MarketBreadth key={snapshotDate} date={snapshotDate} sectors={sectors.data?.items ?? []} />}
       <div className="market-split lower">
         <Panel title="领涨板块" extra={<Link to={datedPath('/markets/sectors', data.date)}>查看全部</Link>}>
-          <LoadState loading={sectors.isPending} failed={sectors.isError} retry={sectors.refetch}>
+          <LoadState query={sectors} hasContent={!!leaders.length}>
             <div className="market-mini-list">
               {leaders.slice(sectorStart, sectorStart + overviewRankSize).map((item) => <Link key={item.code} to={datedPath(`/markets/sectors/${item.code}`, data.date)}>
                 <span>{item.name}<small>{item.category}</small></span><Change value={item.pct_chg} />
@@ -235,12 +228,12 @@ function TurnoverRanking({ date, renderPage, page, onPage }: MarketPageProps & {
   const displayedDate = data?.date ?? date;
   return renderPage(data?.date, <div className="market-turnover" ref={list}>
     <Panel title="个股成交额排行" extra={<Link to={datedPath('/markets', displayedDate)}>返回市场全景</Link>}>
-      <div className="market-turnover-meta">
-        <SnapshotStamp date={displayedDate} updated={data?.updated_at} />
-        {data?.total ? <span className="market-muted">共 {integer.format(data.total)} 只</span> : null}
-      </div>
-      {data?.status === 'stale' && <Alert type="warning" showIcon title="显示该交易日上次成功同步的行情" />}
-      <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+      <LoadState query={query} hasContent={!!data?.items.length}>
+        <div className="market-turnover-meta">
+          <SnapshotStamp date={data?.date} updated={data?.updated_at} />
+          {data?.total ? <span className="market-muted">共 {integer.format(data.total)} 只</span> : null}
+        </div>
+        {data?.status === 'stale' && <Alert type="warning" showIcon title="显示该交易日上次成功同步的行情" />}
         <Table size="small" rowKey="code" tableLayout="fixed" dataSource={data?.items ?? []}
           pagination={data && data.total > data.page_size ? {
             current: page, pageSize: data.page_size, total: data.total, showLessItems: true, showSizeChanger: false,
@@ -270,7 +263,7 @@ function Sectors({ date, renderPage }: MarketPageProps) {
   const categories = [...new Set(data?.items.flatMap((item) => item.category ? [item.category] : []) ?? [])];
   const category = selectedCategory ?? (categories.includes('行业板块') ? '行业板块' : '');
   const items = data?.items.filter((item) => (!category || item.category === category) && (item.name + item.code).toLowerCase().includes(keyword.trim().toLowerCase())) ?? [];
-  return renderPage(data?.date, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(data?.date, <LoadState query={query} hasContent={!!items.length}>
     <Panel title="板块热力图" extra={<SnapshotStamp date={data?.date} updated={data?.updated_at} />}>
       <div className="market-filters">
         <Select aria-label="板块分类" value={category} onChange={setCategory} options={[
@@ -318,7 +311,7 @@ function Sector({ date, code, renderPage }: MarketPageProps & { code: string }) 
     ? state.sectorReturn : undefined;
   const query = useQuery({ queryKey: ['market-sector', code, date], queryFn: () => marketDashboardApi.sector(code, date) });
   const data = query.data;
-  return renderPage(data?.date, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(data?.date, <LoadState query={query} hasContent={!!data?.sector}>
     <Panel title={data?.sector?.name ?? code} extra={<Link to={fundsReturn ?? datedPath('/markets/sectors', data?.date ?? date)}>{fundsReturn ? '返回资金流向' : '返回板块排行'}</Link>}>
       <div className="market-trend-label"><SnapshotStamp date={data?.date} /><Change value={data?.sector?.pct_chg} /></div>
       <Trend label="板块收盘指数" points={data?.history ?? []} />
@@ -347,7 +340,7 @@ function Watchlist({ date, renderPage }: MarketPageProps) {
   const codes = [...new Set(watch.items.map(({ stock_code }) => stock_code))];
   const quoteDate = watch.date ?? date;
   const query = useQuery({
-    queryKey: ['market-watchlist', quoteDate, codes], enabled: codes.length > 0,
+    queryKey: ['market-watchlist', userId, quoteDate, codes], enabled: codes.length > 0,
     queryFn: async () => {
       const first = await marketDashboardApi.quotes(codes.slice(0, 100), quoteDate);
       const rest = await Promise.all(Array.from({ length: Math.ceil(codes.length / 100) - 1 },
@@ -378,9 +371,9 @@ function Watchlist({ date, renderPage }: MarketPageProps) {
           message.error(error instanceof Error ? error.message : '导入未完成，请重试');
         }
       }}>导入本机自选</Button>} />}
-    <LoadState loading={watch.loading} failed={watch.error} retry={watch.refresh}>
+    <LoadState query={watch.account} hasContent={!!watch.items.length}>
       <Panel title={watch.items.length ? '我的自选 · ' + watch.items.length + ' 只' : '我的自选'}
-        extra={<SnapshotStamp date={query.data?.date ?? quoteDate} />}>
+        extra={(query.data || watch.date) && <SnapshotStamp date={query.data?.date ?? watch.date} />}>
         {watch.items.length === 0 ? <Empty description="自选列表为空">
           <Link to={datedPath('/markets/stocks', date)}>浏览股票并添加自选</Link>
         </Empty> : <>
@@ -400,7 +393,11 @@ function Watchlist({ date, renderPage }: MarketPageProps) {
             </div>
             <p className="market-muted">以加入后的第一个可用收盘价为基准。统计该基准日之后第 {horizon} 个有行情交易日的收益，未满观察期或缺行情的股票不计入上涨比例。收益按除权昨收衔接，不含交易成本。</p>
           </>}
-          {query.isError && <Alert type="warning" title="当日报价暂不可用" action={<Button size="small" onClick={() => query.refetch()}>重试报价</Button>} />}
+          {query.data?.items.length ? <RefreshNotice query={query} /> :
+            query.isPaused ? <p role="status">等待网络恢复</p> :
+            query.isFetching ? <p role="status">正在加载自选报价…</p> :
+            query.isError ? <Alert type="warning" title="当日报价暂不可用" action={<Button size="small" onClick={() => query.refetch()}>重试报价</Button>} /> :
+            <p role="status">该交易日暂无报价</p>}
           <StockTable items={rows} date={query.data?.date ?? quoteDate} track={watch.signedIn} horizon={horizon} remove={async (code) => {
             try {
               await watch.removeAsync(code);
@@ -432,7 +429,7 @@ function ETFs({ date, renderPage }: MarketPageProps) {
       })} options={[{ label: '所有跟踪指数', value: '' }, ...(data?.indices ?? []).map((item) => ({ label: item.name, value: item.code }))]} />
       <Input aria-label="搜索 ETF" placeholder="搜索 ETF 名称或代码" value={keyword} onChange={(e) => setKeyword(e.target.value)} allowClear />
     </div>
-    <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+    <LoadState query={query} hasContent={!!rows.length}>
       {data?.shares_status !== 'complete' && rows.length > 0 && <p className="market-muted">当日份额数据尚未全部同步</p>}
       <Table size="small" rowKey="code" dataSource={rows} scroll={{ x: 760 }} pagination={{ pageSize: 16, showSizeChanger: false }}
         locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无符合条件的 ETF" /> }}
@@ -459,7 +456,7 @@ function ETFHistory({ code, date, renderPage }: MarketPageProps & { code: string
   const backParams = new URLSearchParams();
   if (date) backParams.set('date', date);
   if (typeof location.state?.etfIndex === 'string' && location.state.etfIndex) backParams.set('index', location.state.etfIndex);
-  return renderPage(actualDate, <LoadState loading={query.isPending} failed={query.isError} retry={query.refetch}>
+  return renderPage(actualDate, <LoadState query={query} hasContent={!!items.length}>
     <Panel title={query.data?.instrument?.name ?? code} extra={<Link to={`/markets/etfs${backParams.size ? '?' + backParams : ''}`}>返回 ETF 雷达</Link>}>
       <div className="market-trend-label"><span>{code} {query.data?.instrument?.index_name}</span><SnapshotStamp date={actualDate} /></div>
       {date && actualDate && date !== actualDate && <p className="market-muted">所选交易日无该 ETF 行情，显示此前最近记录。</p>}

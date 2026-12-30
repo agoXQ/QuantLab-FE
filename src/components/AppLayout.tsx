@@ -267,7 +267,12 @@ export default function AppLayout() {
           </Dropdown>
         </Header>
         <Content className="app-content">
-          <Suspense fallback={<Skeleton active paragraph={{ rows: 6 }} />}>
+          <Suspense fallback={
+            <div role="status">
+              <p>正在加载{section}…</p>
+              <Skeleton active paragraph={{ rows: 6 }} />
+            </div>
+          }>
             <Outlet />
           </Suspense>
         </Content>

@@ -1,3 +1,5 @@
+import LoadState, { RefreshNotice } from '@/components/LoadState';
+import { queryDisplay } from '@/utils/queryDisplay';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Empty, Segmented, Skeleton, Table } from 'antd';
@@ -68,7 +70,8 @@ function FundRanking({ date, kind, direction }: {
     setPage(pages);
   }, [beyondLast, pages, client, date, category, direction]);
 
-  if (query.isError) return <section className="market-panel">
+  const display = queryDisplay(query, !!data?.items.length);
+  if (display === 'failed') return <section className="market-panel">
     <header><h2>{title}</h2></header>
     <Alert type="error" showIcon title={`第 ${page} 页加载失败`} action={
       <Button size="small" onClick={() => query.refetch()}>重试</Button>
@@ -77,8 +80,8 @@ function FundRanking({ date, kind, direction }: {
       <Button size="small" onClick={() => setPage(page - 1)}>上一页</Button>
     </div>}
   </section>;
-  if (!data || beyondLast) return <section className="market-panel">
-    <header><h2>{title}</h2><span className="market-muted" role="status">正在加载第 {page} 页</span></header>
+  if (!data || beyondLast || display === 'loading' || display === 'paused') return <section className="market-panel">
+    <header><h2>{title}</h2><span className="market-muted" role="status">{display === 'paused' ? '等待网络恢复' : `正在加载第 ${page} 页`}</span></header>
     <Skeleton active title={false} paragraph={{ rows: 10 }} />
   </section>;
 
@@ -88,6 +91,7 @@ function FundRanking({ date, kind, direction }: {
       <h2>{title}</h2>
       {(complete || data.total > 0) && <span className="market-muted">共 {data.total} 条</span>}
     </header>
+    <RefreshNotice query={query} />
     {!complete && data.total > 0 && <span className="market-muted">显示该交易日上次同步的数据</span>}
     <Table<FundRank> size="small" tableLayout="fixed" rowKey="code" dataSource={data.items} pagination={false}
       locale={{ emptyText: <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={complete ? `当日无${directions[direction]}记录` : '当日资金数据尚未同步'} /> }}
@@ -116,11 +120,9 @@ export default function MarketFunds({ date, onDate, renderPage }: MarketPageProp
   const [kind, setKind] = useState<keyof typeof groups>('行业');
   const query = useQuery({ queryKey: ['market-funds', date], queryFn: () => marketDashboardApi.funds(date), staleTime: 60_000 });
   const data = query.data;
-  if (query.isPending) return renderPage(undefined, <section className="market-panel"><Skeleton active paragraph={{ rows: 7 }} /></section>);
-  if (query.isError) return renderPage(undefined, <Alert type="error" showIcon title="资金数据加载失败" action={<Button onClick={() => query.refetch()}>重试</Button>} />);
   const market = data?.market;
   const tradeDate = data?.date;
-  return renderPage(tradeDate, <>
+  return renderPage(tradeDate, <LoadState query={query} hasContent={!!market} label="资金数据">
     <section className="market-panel fund-summary">
       <header><h2>大盘主力资金</h2><span className="market-muted">{data?.date ? `${data.date} 收盘` : '暂无已同步交易日'}</span></header>
       {market ? <>
@@ -149,5 +151,5 @@ export default function MarketFunds({ date, onDate, renderPage }: MarketPageProp
         <FundRanking key={`${tradeDate}-${kind}-${direction}`} date={tradeDate} kind={kind} direction={direction} />
       ) : <span className="market-muted">当日资金数据尚未同步</span>}
     </div>
-  </>);
+  </LoadState>);
 }
