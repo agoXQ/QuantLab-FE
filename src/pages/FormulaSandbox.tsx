@@ -30,10 +30,9 @@ import FormulaEditor from '@/components/FormulaEditor';
 import FormulaDataNotices from '@/components/FormulaDataNotices';
 import { formulaApi, type EvaluateResult } from '@/api/formula';
 import { strategyApi } from '@/api/strategy';
-import { TDX_DAILY_PROFILE, isAvailableSavedFormula, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { marketApi, type Security } from '@/api/market';
-import { useFormulaStore } from '@/store/formula';
-import { RULE_TYPES } from '@/dsl/ruleTypes';
+import { useFormulaChoices } from '@/features/research/formulaLibrary';
 import { ApiError } from '@/api/client';
 
 const { Title, Text, Paragraph } = Typography;
@@ -41,22 +40,16 @@ const { Title, Text, Paragraph } = Typography;
 export default function FormulaSandbox() {
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const formulaStore = useFormulaStore();
 
   const [params] = useSearchParams();const uid=useTokenStore(s=>s.userId);const seed=useLocation().state?.formulaSeed;
   const sourceVersionId = Number(params.get('version_id') || 0);
   const sourceVersion = useQuery({
-    queryKey: ['strategy-formula-version', sourceVersionId],
+    queryKey: ['strategy-formula-version', uid, sourceVersionId],
     queryFn: () => strategyApi.getVersion(sourceVersionId),
     enabled: sourceVersionId > 0,
   });
-  const { data: remoteFormulas = [] } = useQuery({
-    queryKey: ['saved-formulas', 'mine',uid],
-    queryFn: () => formulaApi.listMine(),
-    enabled: !sourceVersionId,
-    retry: false,
-  });
-  const savedFormulas = (remoteFormulas.length > 0 ? remoteFormulas : formulaStore.formulas).filter(isAvailableSavedFormula);
+  const library = useFormulaChoices(undefined, !sourceVersionId);
+  const savedFormulas = library.rows;
   const window = maWindows.find((days) => String(days) === params.get('window')) ?? 20;
   const [expr, setExpr] = useState<string>(() => seed?.uid===uid&&typeof seed?.text==='string'?seed.text:params.get('example') === 'ma' ? maExpression(window) : '');
   const [loadedVersionId, setLoadedVersionId] = useState(0);
@@ -119,7 +112,11 @@ export default function FormulaSandbox() {
   };
 
   const pickPresetFormula = (formulaId: string) => {
-    const f = savedFormulas.find((x) => x.id === formulaId);
+    if (!formulaId) {
+      setPresetFormula(undefined);
+      return;
+    }
+    const f = savedFormulas.find((x) => x.key === formulaId);
     if (f) {
       setExpr(f.expression);
 
@@ -171,14 +168,12 @@ export default function FormulaSandbox() {
                   size="small"
                   placeholder="选择已保存的公式…"
                   style={{ width: '100%', maxWidth: 260 }}
-                  value={presetFormula}
+                  value={savedFormulas.find((f) => f.key === presetFormula)?.key}
                   onChange={pickPresetFormula}
-                  options={savedFormulas.map((f) => ({
-                    label: `${f.name}（${RULE_TYPES.find((r) => r.type === f.rule_type)?.label ?? f.rule_type}）`,
-                    value: f.id,
-                  }))}
+                  options={library.options}
                   allowClear
                 />
+                {library.notices}
               </div>}
               <FormulaEditor
                 value={expr}

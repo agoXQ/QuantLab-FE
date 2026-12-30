@@ -32,13 +32,14 @@ import { ArrowLeftOutlined, SaveOutlined, PlayCircleOutlined } from '@ant-design
 import { strategyApi } from '@/api/strategy';
 import type { StrategyVersion } from '@/types';
 import { formulaApi, type FormulaExample } from '@/api/formula';
-import { useFormulaStore, type SavedFormula } from '@/store/formula';
+import { sourceName } from '@/store/formula';
+import { useFormulaChoices } from '@/features/research/formulaLibrary';
 import { RULE_TYPES } from '@/dsl/ruleTypes';
 import { ApiError } from '@/api/client';
 import { RuleSlot } from '@/features/research/editor/RuleSlot';
 import DslReferencePanel from '@/components/DslReferencePanel';
 
-import { isAvailableSavedFormula, TDX_DAILY_PROFILE } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE } from '@/dsl/profile';
 
 const { Title, Text } = Typography;
 
@@ -122,7 +123,6 @@ function Editor({ uid }: { uid: number }) {
   const [rules, setRules] = useState<Record<string, string>>({});
   const [initializedId, setInitializedId] = useState<number>();
   const draftProfile = TDX_DAILY_PROFILE;
-  const formulaStore = useFormulaStore();
 
   const mine = useQuery({
     queryKey: ['strategies', 'workbench', uid],
@@ -141,15 +141,8 @@ function Editor({ uid }: { uid: number }) {
     enabled: isEdit,
   });
 
-  const { data: remoteFormulas = [] } = useQuery({
-    queryKey: ['saved-formulas', 'mine', uid],
-    queryFn: () => formulaApi.listMine(),
-    retry: false,
-  });
-
-  const savedFormulas: SavedFormula[] = (
-    remoteFormulas.length > 0 ? remoteFormulas : formulaStore.formulas.filter((f) => f.id.startsWith('seed-'))
-  ).filter(isAvailableSavedFormula);
+  const library = useFormulaChoices();
+  const savedFormulas = library.rows;
   const strategy = strategyQuery.data;
   const versions = versionQuery.data;
 
@@ -621,7 +614,9 @@ function Editor({ uid }: { uid: number }) {
   );
 
   const category = RULE_TYPES.find((rt) => rt.field === current) ?? RULE_TYPES[0];
-  const formulas = savedFormulas.filter((f) => f.rule_type === category.type);
+  const formulas = savedFormulas
+    .filter((f) => f.rule_type === category.type && !(f.source === 'example' && f.expression === category.example))
+    .map((f) => ({ ...f, name: f.name + ' · ' + sourceName(f) }));
   const preview = (name: string, expression: string) =>
     modal.confirm({
       title: category.label + ' · ' + name,
@@ -719,8 +714,9 @@ function Editor({ uid }: { uid: number }) {
                 ＋ 新增
               </button>
             </div>
+            {library.notices}
             {formulas.map((f) => (
-              <button className="wb-preview" key={f.id} onClick={() => preview(f.name, f.expression)}>
+              <button className="wb-preview" key={f.key} title={f.expression} onClick={() => preview(f.name, f.expression)}>
                 ƒx {f.name}
               </button>
             ))}

@@ -40,13 +40,12 @@ import { useScreenDate } from '@/features/research/screening/useScreenDate';
 import FormulaEditor from '@/components/FormulaEditor';
 import FormulaDataNotices from '@/components/FormulaDataNotices';
 import { formulaApi, type ScreenResult } from '@/api/formula';
-import { TDX_DAILY_PROFILE, formulaProfileLabel, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
+import { TDX_DAILY_PROFILE, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { marketApi, type MarketBar } from '@/api/market';
 import { strategyApi } from '@/api/strategy';
 import { researchApi } from '@/api/research';
 import { useTokenStore } from '@/store/auth';
-import { useFormulaStore } from '@/store/formula';
-import { ApiError } from '@/api/client';
+import { requireAccount, stashOnFailure, useFormulaChoices } from '@/features/research/formulaLibrary';
 import { preferences, putDraft, transfer, type Draft } from '@/features/research/editor/draftDb';
 import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { exchangeNames, parseStockCodes, stockQuotePath } from '@/utils/stocks';
@@ -93,7 +92,8 @@ function Screener() {
   const [searchParams] = useSearchParams();
   const sourceStrategyId = Number(searchParams.get('strategy_id') || 0);
   const sourceVersionId = Number(searchParams.get('version_id') || 0);
-  const formulaStore = useFormulaStore();
+  const [saving, setSaving] = useState(false);
+  const saveLock = useRef(false);
   const watchlist = useWatchlist();
   const guestList = useWatchlistStore((state) => state.lists[guestWatchlistScope]);
   const pool = searchParams.get('pool');
@@ -165,11 +165,7 @@ function Screener() {
     staleTime: 300_000,
   });
 
-  const { data: remoteFormulas = [] } = useQuery({
-    queryKey: ['saved-formulas', 'mine', 'stock_select'],
-    queryFn: () => formulaApi.listMine('stock_select'),
-    retry: false,
-  });
+  const library = useFormulaChoices('stock_select', !hasStrategySource);
 
   const { data: sourceStrategy, refetch: reloadStrategy } = useQuery({
     queryKey: ['screener-source-strategy', userId, sourceStrategyId],
@@ -207,8 +203,7 @@ function Screener() {
     setLoadedVersionId(sourceVersionId);
   }, [matches, message, sourceVersion, loadedVersionId, sourceVersionId]);
 
-  const savedStockSelectFormulas =
-    remoteFormulas.length > 0 ? remoteFormulas : formulaStore.getByType('stock_select');
+  const savedStockSelectFormulas = library.rows;
 
   const exchanges = useMemo(() => uniqueSorted(exchangeOptions), [exchangeOptions]);
   const industries = useMemo(() => uniqueSorted(industryOptions), [industryOptions]);
@@ -458,33 +453,34 @@ function Screener() {
       message.error('请输入选股公式');
       return;
     }
+    if (saveLock.current || !userId) return;
+    saveLock.current = true;
+    setSaving(true);
+    const data = {
+      name: values.name, description: values.description, expression: expr,
+      rule_type: 'stock_select', formula_profile: profile,
+    } as const;
     try {
-      await formulaApi.createSaved({
-        name: values.name,
-        description: values.description,
-        expression: expr,
-        rule_type: 'stock_select',
-        formula_profile: profile,
-      });
-      qc.invalidateQueries({ queryKey: ['saved-formulas'] });
-    } catch (e) {
-      formulaStore.add({
-        name: values.name,
-        description: values.description,
-        expression: expr,
-        rule_type: 'stock_select',
-        formula_profile: profile,
-      });
-      message.warning(
-        e instanceof ApiError ? `后端保存失败，已暂存本地：${e.message}` : '后端保存失败，已暂存本地',
-      );
+      const validation = await formulaApi.validate(expr, profile);
+      if (!validation.valid || resolveFormulaProfile(validation.formula_profile) !== profile)
+        throw new Error(validation.error || '选股公式校验失败');
+      requireAccount(userId);
+      try {
+        await formulaApi.createSaved(data);
+        requireAccount(userId);
+        void qc.invalidateQueries({ queryKey: ['saved-formulas'] });
+        message.success('选股公式已保存');
+      } catch (error) {
+        message.warning(await stashOnFailure(userId, data, error));
+      }
       setSaveOpen(false);
       form.resetFields();
-      return;
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '保存失败，请重试');
+    } finally {
+      saveLock.current = false;
+      setSaving(false);
     }
-    setSaveOpen(false);
-    form.resetFields();
-    message.success('选股公式已保存');
   };
 
   return (
@@ -544,17 +540,15 @@ function Screener() {
                   style={{ width: '100%', maxWidth: 320 }}
                   allowClear
                   suffixIcon={<AppstoreOutlined />}
-                  options={savedStockSelectFormulas.map((f) => ({
-                    label: `${f.name} · ${formulaProfileLabel(f.formula_profile)}`,
-                    value: f.id,
-                  }))}
+                  options={library.options}
                   onChange={(id) => {
-                    const formula = savedStockSelectFormulas.find((f) => f.id === id);
+                    const formula = savedStockSelectFormulas.find((f) => f.key === id);
                     if (!formula) return;
                     setExpr(formula.expression);
                   }}
                 />
               )}
+              {library.notices}
               <FormulaEditor
                 value={expr}
                 executionError={session.error}
@@ -915,8 +909,9 @@ function Screener() {
       <Modal
         title="保存选股公式"
         open={saveOpen}
-        onCancel={() => setSaveOpen(false)}
+        onCancel={() => { if (!saveLock.current) setSaveOpen(false) }}
         onOk={handleSaveFormula}
+        confirmLoading={saving}
         okText="保存"
         destroyOnHidden
       >

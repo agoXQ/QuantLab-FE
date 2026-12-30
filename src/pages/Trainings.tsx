@@ -43,7 +43,8 @@ import { ProfitValue } from '@/components/MetricValue';
 import CommunityPublishModal, { type CommunityPublishTarget } from '@/components/CommunityPublishModal';
 import TrainingIndicatorChart from '@/components/TrainingIndicatorChart';
 import { useTokenStore } from '@/store/auth';
-import { useFormulaStore } from '@/store/formula';
+import { currentFormula, useFormulaChoices } from '@/features/research/formulaLibrary';
+import type { Entry } from '@/store/formula';
 import type { KLineBar, TrainingHeatmapItem, TrainingOpportunity, TrainingOrder, TrainingResult, TrainingSession, TrainingTrade } from '@/types';
 
 const { Title, Text, Paragraph } = Typography;
@@ -54,7 +55,7 @@ const emptyHeatmap: TrainingHeatmapItem[] = [];
 type CreateForm = {
   mode: 'BLIND_RANDOM' | 'SPECIFIED_DATE';
   formula_id?: string;
-  formula_text?: string;
+  formulaKey?: string;
   exchange?: string;
   selected_date?: dayjs.Dayjs;
   adjustment_type: string;
@@ -448,16 +449,14 @@ function TrainingPage({ userId }: { userId: number }) {
   const [setupOpen, setSetupOpen] = useState(hasStrategySource);
   const pendingQuickBatch = useRef<(Awaited<ReturnType<typeof trainingApi.create>> & { opportunityId: string }) | null>(null);
   const quickStartInFlight = useRef(false);
-  const formulas = useFormulaStore((state) => state.formulas);
-  const formulaOptions = useMemo(
-    () => formulas
-      .filter((formula) => formula.rule_type === 'stock_select')
-      .map((formula) => ({
-        label: formula.name,
-        value: formula.expression,
-      })),
-    [formulas],
-  );
+  const library = useFormulaChoices('stock_select', setupOpen && !hasStrategySource);
+  const picked = useRef<Entry | undefined>(undefined);
+  useEffect(() => {
+    if (picked.current) {
+      picked.current = undefined;
+      form.setFieldValue('formulaKey', undefined);
+    }
+  }, [form, userId, sourceVersionId]);
   const [lastTrainingPayload, setLastTrainingPayload] = useState<CreateTrainingPayload | null>(null);
   const [batchId, setBatchId] = useState('');
   const [opportunities, setOpportunities] = useState<TrainingOpportunity[]>([]);
@@ -502,7 +501,7 @@ function TrainingPage({ userId }: { userId: number }) {
     setSetupOpen(true);
     form.setFieldsValue({
       formula_id: String(sourceVersionId),
-      formula_text: undefined,
+      formulaKey: undefined,
     });
   }, [form, hasStrategySource, sourceVersionId]);
 
@@ -614,10 +613,14 @@ function TrainingPage({ userId }: { userId: number }) {
   const createMutation = useMutation({
     mutationFn: async (values: CreateForm) => {
       if (!canLoadTraining) throw new Error('请先登录后再创建训练');
+      const selection = picked.current?.key === values.formulaKey ? picked.current : undefined;
+      const selected = !hasStrategySource && values.formulaKey
+        ? currentFormula(library.rows, selection, userId ?? 0)
+        : undefined;
       const payload: CreateTrainingPayload = {
         ...trainingPayload(values),
-        formula_id: values.formula_text ? undefined : hasStrategySource ? String(sourceVersionId) : values.formula_id,
-        formula_text: values.formula_text,
+        formula_id: selected ? undefined : hasStrategySource ? String(sourceVersionId) : values.formula_id,
+        formula_text: selected,
         source_strategy_id: hasStrategySource ? sourceStrategyId : undefined,
         source_version_id: hasStrategySource ? sourceVersionId : undefined,
       };
@@ -1125,23 +1128,26 @@ function TrainingPage({ userId }: { userId: number }) {
               <Form.Item name="mode" label="训练模式">
                 <Select options={[{ label: '随机行情（隐藏标的）', value: 'BLIND_RANDOM' }, { label: '指定日期', value: 'SPECIFIED_DATE' }]} />
               </Form.Item>
-              <Form.Item name="formula_text" label="选择本地选股公式">
+              <Form.Item name="formulaKey" label="选择选股公式">
                 <Select
                   allowClear
                   showSearch
                   disabled={hasStrategySource}
                   optionFilterProp="label"
                   placeholder={hasStrategySource ? '已使用策略版本中的选股公式' : '可选，留空则随机选择标的'}
-                  options={formulaOptions}
-                  notFoundContent="暂无本地选股公式"
+                  options={library.options}
+                  onChange={(key) => { picked.current = library.rows.find((f) => f.key === key) }}
+                  labelRender={({ label }) => label ?? '公式已变化，请重新选择'}
+                  notFoundContent="暂无可用选股公式"
                 />
               </Form.Item>
+              {library.notices}
               <Form.Item
                 name="formula_id"
                 label={hasStrategySource ? '来源策略版本ID' : '或输入策略版本ID'}
                 extra={hasStrategySource ? '后端会按该策略版本的选股公式执行选股。' : undefined}
               >
-                <Input disabled={hasStrategySource} placeholder="可选；未选择本地公式时由后端解析" />
+                <Input disabled={hasStrategySource} placeholder="可选；未选择公式时由后端解析" />
               </Form.Item>
               <Space.Compact style={{ width: '100%' }}>
                 <Form.Item name="exchange" label="交易所" style={{ width: '50%' }}>
