@@ -6,7 +6,9 @@ import { strategyApi } from '@/api/strategy';
 import { formulaApi } from '@/api/formula';
 import { trainingApi } from '@/api/training';
 import { ApiError } from '@/api/client';
-import { useFormulaStore, type SavedFormula } from '@/store/formula';
+import type { SavedFormula } from '@/store/formula';
+import { useLocalFormulas } from '@/features/research/formulaLibrary';
+import { useTokenStore } from '@/store/auth';
 import type { Strategy, TrainingResult } from '@/types';
 
 const { Text } = Typography;
@@ -113,7 +115,8 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
   const { message, modal } = App.useApp();
   const [search, setSearch] = useState('');
   const [selectedObject, setSelectedObject] = useState<CommunityObjectOption | undefined>();
-  const localFormulas = useFormulaStore((state) => state.formulas);
+  const uid = useTokenStore((s) => s.userId) ?? 0;
+  const localFormulas = useLocalFormulas(0).legacy;
   const contentType = Form.useWatch('content_type', form) ?? initialTarget?.contentType ?? 'post';
 
   const strategiesQuery = useQuery({
@@ -124,7 +127,7 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
   });
 
   const formulasQuery = useQuery({
-    queryKey: ['community-publish-formulas'],
+    queryKey: ['community-publish-formulas', uid],
     queryFn: () => formulaApi.listSaved({ limit: 200 }),
     enabled: open && contentType === 'formula',
     retry: false,

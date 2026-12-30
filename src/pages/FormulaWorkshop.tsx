@@ -1,11 +1,10 @@
 import { uniqueKey } from '@/features/research/hub';
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTokenStore } from '@/store/auth';
 import { pageSlice, pageSize } from '@/features/research/hub';
 import '@/features/research/hub.css';
 import RouteButton from '@/components/RouteButton';
 import { TDX_DAILY_PROFILE, formulaProfileLabel, resolveFormulaProfile } from '@/dsl/profile';
-import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
@@ -30,7 +29,14 @@ import {
   ShareAltOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
-import { type SavedFormula } from '@/store/formula';
+import { entry, sourceName, type Entry, type SavedFormula } from '@/store/formula';
+import {
+  LocalErrors,
+  requireAccount,
+  stashOnFailure,
+  useLocalFormulas,
+  writeLocal,
+} from '@/features/research/formulaLibrary';
 import { useNavigate } from 'react-router-dom';
 import { RULE_TYPES, RULE_TYPE_MAP, type RuleType } from '@/dsl/ruleTypes';
 import FormulaEditor from '@/components/FormulaEditor';
@@ -60,7 +66,7 @@ function Library({ uid }: { uid: number }) {
   const { message } = App.useApp();
   const [scope, setScope] = useState<'square' | 'mine'>('mine');
   const [filter, setFilter] = useState<string>('all');
-  const [editing, setEditing] = useState<SavedFormula | null>(null);
+  const [editing, setEditing] = useState<Entry | null>(null);
   const [creating, setCreating] = useState(false);
   const [publishTarget, setPublishTarget] = useState<CommunityPublishTarget | null>(null);
   const [form] = Form.useForm<EditForm>();
@@ -73,18 +79,11 @@ function Library({ uid }: { uid: number }) {
     [q, setQ] = useState(''),
     [page, setPage] = useState(1);
   const [reference, setReference] = useState(false);
-  const localKey = 'ql-formula-drafts-' + uid;
-  const [temporary, setTemporary] = useState<SavedFormula[]>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(localKey) || '[]');
-    } catch {
-      return [];
-    }
-  });
-  function stash(rows: SavedFormula[]) {
-    localStorage.setItem(localKey, JSON.stringify(rows));
-    setTemporary(rows);
-  }
+  const local = useLocalFormulas(uid);
+  const [source, setSource] = useState<'all' | 'cloud' | 'local'>('all');
+  const confirming = useRef<Entry | null>(null);
+  const busy = useRef(false);
+  const [saving, setSaving] = useState(false);
   useEffect(() => {
     if (input.trim() === q) return;
     const timer = setTimeout(() => {
@@ -94,7 +93,9 @@ function Library({ uid }: { uid: number }) {
     return () => clearTimeout(timer);
   }, [input, q]);
   const square = scope === 'square';
+  const localOnly = !square && source === 'local';
   const remote = useQuery({
+    enabled: !localOnly,
     queryKey: ['saved-formulas', 'paged', uid, scope, filter, q, page],
     queryFn: ({ signal }) =>
       formulaApi.pageSaved(
@@ -135,20 +136,38 @@ function Library({ uid }: { uid: number }) {
           formula_profile: profile,
         }) as SavedFormula,
     );
-  const extra = (square ? examples : temporary).filter(match);
-  const total = remote.data?.total ?? 0;
+  const extra = (
+    square ? examples.map((f) => entry(f, 'example', uid)) : source === 'cloud' ? [] : local.rows
+  ).filter(match);
+  const paused = !localOnly && remote.isPaused;
+  const waiting =
+    input.trim() !== q ||
+    (!localOnly && remote.isPending) ||
+    (square && (samples.isLoading || catalogue.isLoading));
+  const remoteFailed = !localOnly && remote.isError;
+  const denied = remoteFailed && remote.error instanceof ApiError && [401, 403].includes(remote.error.status);
+  const partial = !localOnly && (remoteFailed || remote.isPending);
+  const data = localOnly || partial ? undefined : remote.data;
+  const total = data?.total ?? data?.items.length ?? 0;
   const slice = pageSlice(page, total, extra);
-  const waiting = remote.isLoading || (square && (samples.isLoading || catalogue.isLoading));
+  const complete =
+    !waiting &&
+    !remoteFailed &&
+    (square ? samples.isSuccess && catalogue.isSuccess : source === 'cloud' || !local.errors.length);
   useEffect(() => {
-    if (!waiting && page !== slice.page) setPage(slice.page);
-  }, [waiting, remote.isSuccess, page, slice.page]);
-  const shown = [...(remote.data?.items ?? []), ...slice.examples];
+    if (!partial && !waiting && page !== slice.page) setPage(slice.page);
+  }, [waiting, partial, page, slice.page]);
+  const shown = [
+    ...(data?.items ?? []).map((f) => entry(f, 'cloud', uid)),
+    ...(partial ? extra : page === slice.page ? slice.examples : []),
+  ];
+  const filtered = !!q.trim() || filter !== 'all';
   function turn(n: number) {
     setPage(n);
     document.getElementById('formula-results')?.scrollIntoView({ block: 'nearest' });
   }
   const pager =
-    slice.pages > 1 && !waiting ? (
+    slice.pages > 1 && !waiting && !remoteFailed ? (
       <div className="pager">
         <Button aria-label="上一页" disabled={slice.page <= 1} onClick={() => turn(page - 1)}>
           ‹
@@ -191,7 +210,7 @@ function Library({ uid }: { uid: number }) {
     form.setFieldsValue({ rule_type: filter === 'all' ? 'stock_select' : (filter as RuleType) });
   };
 
-  const openEdit = (f: SavedFormula) => {
+  const openEdit = (f: Entry) => {
     setEditing(f);
     setCreating(false);
     setExpr(f.expression);
@@ -223,6 +242,7 @@ function Library({ uid }: { uid: number }) {
       message.error('请输入公式表达式');
       return;
     }
+    requireAccount(uid);
     const validation = await formulaApi.validate(expr, profile);
     if (resolveFormulaProfile(validation.formula_profile) !== profile) {
       message.error('校验返回的口径与所选口径不一致');
@@ -239,48 +259,33 @@ function Library({ uid }: { uid: number }) {
       formula_profile: TDX_DAILY_PROFILE as typeof TDX_DAILY_PROFILE,
       description: v.description,
     };
-    if (editing) {
-      if (editing.id.startsWith('temp-')) {
-        await saveFormula.mutateAsync(payload);
-        stash(temporary.filter((t) => t.id !== editing.id));
-      } else {
-        await saveFormula.mutateAsync({ ...payload, id: editing.id });
-      }
+    requireAccount(uid);
+    let nextSource: 'all' | 'local' = 'all';
+    if (editing?.source === 'cloud') {
+      await saveFormula.mutateAsync({ ...payload, id: editing.id });
       message.success('公式已更新');
     } else {
       try {
         await saveFormula.mutateAsync(payload);
-      } catch (e) {
-        if (e instanceof ApiError && e.status >= 400 && e.status < 500) {
-          message.error(e.message);
-          return;
-        }
-        stash([
-          {
-            ...payload,
-            description: payload.description || '',
-            id: 'temp-' + uniqueKey(),
-            visibility: 1,
-            created_at: Date.now(),
-            updated_at: Date.now(),
-          },
-          ...temporary,
-        ]);
-        setScope('mine');
-        setFilter('all');
-        setInput('');
-        setQ('');
-        setPage(1);
-        message.warning(
-          e instanceof ApiError ? `后端保存失败，已暂存本地：${e.message}` : '后端保存失败，已暂存本地',
-        );
-        setEditing(null);
-        setCreating(false);
-        return;
+      } catch (error) {
+        if (editing) throw error;
+        message.warning(await stashOnFailure(uid, payload, error));
+        nextSource = 'local';
       }
-      message.success('公式已保存');
+      if (nextSource === 'all') {
+        requireAccount(uid);
+        if (editing?.source === 'draft') {
+          try {
+            await writeLocal(uid, { remove: editing, snapshot: JSON.stringify(editing) });
+            message.success('公式已保存');
+          } catch {
+            message.warning('已保存到云端，本机暂存未清理，请核对后再删除');
+          }
+        } else message.success('公式已保存');
+      }
     }
     setScope('mine');
+    setSource(nextSource);
     setPage(1);
     setFilter('all');
     setInput('');
@@ -288,6 +293,33 @@ function Library({ uid }: { uid: number }) {
     setEditing(null);
     setCreating(false);
   };
+
+  async function save() {
+    if (busy.current) return;
+    busy.current = true;
+    setSaving(true);
+    try {
+      await handleSave();
+    } catch (error) {
+      if (error instanceof Error) message.error(error.message);
+    } finally {
+      busy.current = false;
+      setSaving(false);
+    }
+  }
+  async function remove(f: Entry) {
+    const target = confirming.current;
+    confirming.current = null;
+    if (!target || target.key !== f.key) return;
+    try {
+      requireAccount(uid);
+      if (target.source === 'cloud') await deleteFormula.mutateAsync(target.id);
+      else await writeLocal(uid, { remove: target, snapshot: JSON.stringify(target) });
+      message.success('已删除');
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : '删除失败，请重试');
+    }
+  }
 
   const currentType = Form.useWatch('rule_type', form) as RuleType | undefined;
   const typeDef = currentType ? RULE_TYPE_MAP[currentType] : undefined;
@@ -315,6 +347,23 @@ function Library({ uid }: { uid: number }) {
         ))}
       </div>
       <div className="toolbar">
+        {!square && (
+          <div className="choices" role="group" aria-label="公式来源">
+            {(['all', 'cloud', 'local'] as const).map((s, i) => (
+              <button
+                key={s}
+                className="choice"
+                aria-pressed={source === s}
+                onClick={() => {
+                  setSource(s);
+                  setPage(1);
+                }}
+              >
+                {['全部来源', '云端', '本地'][i]}
+              </button>
+            ))}
+          </div>
+        )}
         <Input
           className="search"
           allowClear
@@ -347,7 +396,13 @@ function Library({ uid }: { uid: number }) {
       <div className="spread" id="formula-results">
         <div className="flow">
           <small aria-live="polite">
-            {waiting ? '加载中' : remote.isError ? '本机条目' : total + extra.length + ' 个公式'}
+            {paused
+              ? '等待网络恢复'
+              : waiting
+                ? '加载中'
+                : complete
+                  ? total + extra.length + ' 个公式'
+                  : '仅显示已读取的条目'}
           </small>
           {pager}
         </div>
@@ -360,11 +415,22 @@ function Library({ uid }: { uid: number }) {
           </RouteButton>
         </div>
       </div>
-      {remote.isError && (
+      {!square && source !== 'cloud' && <LocalErrors local={local} />}
+      {remoteFailed && (
         <Alert
           type="warning"
-          title="公式加载失败，请重试"
-          action={<Button onClick={() => remote.refetch()}>重试</Button>}
+          title={
+            denied
+              ? '无权读取云端公式，请核对账号'
+              : (square ? '公式广场' : '我的公式') +
+                '加载失败，' +
+                (remote.data ? '上次结果未更新，请重试' : '请重试')
+          }
+          action={
+            <Button aria-label="重试" onClick={() => remote.refetch()}>
+              重试
+            </Button>
+          }
         />
       )}
       {square && (samples.isError || catalogue.isError) && (
@@ -383,71 +449,100 @@ function Library({ uid }: { uid: number }) {
           }
         />
       )}
-      {!waiting && !shown.length && !remote.isError && (
-        <Empty description="没有匹配的公式">
-          <Button
-            onClick={() => {
-              setInput('');
-              setFilter('all');
-              setPage(1);
-            }}
-          >
-            清空筛选
-          </Button>
+      {complete && !shown.length && total + extra.length === 0 && (
+        <Empty
+          description={
+            filtered
+              ? '没有匹配的公式'
+              : square
+                ? '暂无公开公式或可用示例'
+                : localOnly
+                  ? '还没有本地公式'
+                  : source === 'cloud'
+                    ? '还没有云端公式'
+                    : '还没有公式'
+          }
+        >
+          {filtered ? (
+            <Button
+              onClick={() => {
+                setInput('');
+                setFilter('all');
+                setPage(1);
+              }}
+            >
+              清空筛选
+            </Button>
+          ) : (
+            !square &&
+            source !== 'all' && (
+              <Button
+                onClick={() => {
+                  setSource('all');
+                  setPage(1);
+                }}
+              >
+                查看全部
+              </Button>
+            )
+          )}
         </Empty>
       )}
-      {!waiting &&
-        shown.map((f) => {
-          const example = f.id.startsWith('example-'),
-            temp = f.id.startsWith('temp-');
-          const def = RULE_TYPE_MAP[f.rule_type],
-            disabled = !def || !!f.validation_error || resolveFormulaProfile(f.formula_profile) !== profile;
-          return (
-            <article className="entry" key={f.id}>
-              <div>
-                <h3>
-                  {f.name} <Tag color="blue">{def?.label.replace('规则', '')}</Tag>
-                </h3>
-                <p className="sub">{f.description}</p>
-                <small>
-                  {def?.returnType} ·{' '}
-                  {example ? '平台示例' : temp ? '本机暂存' : f.visibility === 2 ? '公开' : '私有'} ·{' '}
-                  {formulaProfileLabel(f.formula_profile)}{' '}
-                  {f.updated_at ? dayjs(f.updated_at).format('MM-DD') : ''}
-                </small>
-                {disabled && (
-                  <div>
-                    <Text type="warning">{f.validation_error || '请核对原口径后重新保存'}</Text>
-                  </div>
-                )}
-              </div>
-              <code>{f.expression}</code>
-              <div className="flow">
-                {square ? (
-                  <Button
-                    onClick={() => {
-                      openCreate();
-                      setExpr(f.expression);
-                      form.setFieldsValue({
-                        name: f.name,
-                        rule_type: f.rule_type,
-                        description: f.description,
-                      });
-                    }}
-                  >
-                    {example ? '套用' : '复用'}
-                  </Button>
-                ) : (
-                  <Button icon={<EditOutlined />} onClick={() => openEdit(f)}>
-                    编辑
-                  </Button>
-                )}
-                <Button disabled={disabled} onClick={() => openTool(f, '/formulas/sandbox')}>
-                  试算
+      {shown.map((f) => {
+        const example = f.source === 'example',
+          shared = f.source === 'shared';
+        const def = RULE_TYPE_MAP[f.rule_type],
+          disabled =
+            !def ||
+            !f.expression.trim() ||
+            !!f.validation_error ||
+            resolveFormulaProfile(f.formula_profile) !== profile;
+        return (
+          <article className="entry" key={f.key}>
+            <div>
+              <h3>
+                {f.name} <Tag color="blue">{def?.label?.replace('规则', '') ?? '未知类型'}</Tag>
+              </h3>
+              <p className="sub">{f.description}</p>
+              <small>
+                {def?.returnType} · {example ? '平台示例' : sourceName(f)} ·{' '}
+                {formulaProfileLabel(f.formula_profile)}{' '}
+                {f.updated_at ? dayjs(f.updated_at).format('MM-DD') : ''}
+              </small>
+              {disabled && (
+                <div>
+                  <Text type="warning">{f.validation_error || '请核对原口径后重新保存'}</Text>
+                </div>
+              )}
+            </div>
+            <code>{f.expression}</code>
+            <div className="flow">
+              {square ? (
+                <Button
+                  onClick={() => {
+                    openCreate();
+                    setExpr(f.expression);
+                    form.setFieldsValue({
+                      name: f.name,
+                      rule_type: f.rule_type,
+                      description: f.description,
+                    });
+                  }}
+                >
+                  {example ? '套用' : '复用'}
                 </Button>
-                <Button disabled={disabled} className="accent" onClick={() => openTool(f, '/strategies/new')}>
-                  用于新策略
+              ) : (
+                <Button icon={<EditOutlined />} onClick={() => openEdit(f)}>
+                  {shared ? '另存到我的云端' : '编辑'}
                 </Button>
+              )}
+              <Button disabled={disabled} onClick={() => openTool(f, '/formulas/sandbox')}>
+                试算
+              </Button>
+              <Button disabled={disabled} className="accent" onClick={() => openTool(f, '/strategies/new')}>
+                用于新策略
+              </Button>
+              {!shared && (
                 <Button
                   aria-label="分享公式"
                   icon={<ShareAltOutlined />}
@@ -463,29 +558,36 @@ function Library({ uid }: { uid: number }) {
                     })
                   }
                 />
-                {!square && (
-                  <Popconfirm
-                    title="删除该公式？"
-                    onConfirm={async () => {
-                      if (temp) stash(temporary.filter((t) => t.id !== f.id));
-                      else {
-                        try {
-                          await deleteFormula.mutateAsync(f.id);
-                        } catch {
-                          message.error('删除失败，请重试');
-                          return;
-                        }
-                      }
-                      message.success('已删除');
-                    }}
-                  >
-                    <Button aria-label="删除公式" danger icon={<DeleteOutlined />} />
-                  </Popconfirm>
-                )}
-              </div>
-            </article>
-          );
-        })}
+              )}
+              {!square && (
+                <Popconfirm
+                  title={'删除「' + f.name + '」？'}
+                  description={
+                    <div style={{ maxWidth: 240, overflowWrap: 'anywhere' }}>
+                      <div>
+                        {sourceName(f)} · {f.expression.slice(0, 80)}
+                      </div>
+                      {shared && '删除后，同一浏览器的其他账号也无法再使用这条本地公式。云端副本不受影响。'}
+                    </div>
+                  }
+                  onOpenChange={(open) => {
+                    if (open) confirming.current = f;
+                  }}
+                  onCancel={() => {
+                    confirming.current = null;
+                  }}
+                  onConfirm={() => remove(f)}
+                  okText="删除"
+                >
+                  <Button aria-label="删除公式" danger icon={<DeleteOutlined />}>
+                    {f.source === 'cloud' ? null : '删除'}
+                  </Button>
+                </Popconfirm>
+              )}
+            </div>
+          </article>
+        );
+      })}
       {pager}
       <Modal title="函数参考" open={reference} onCancel={() => setReference(false)} footer={null} width={850}>
         <DslReferencePanel
@@ -497,23 +599,20 @@ function Library({ uid }: { uid: number }) {
         />
       </Modal>
       <Modal
-        title={editing ? '编辑公式' : '新建公式'}
+        title={editing?.source === 'shared' ? '另存到我的云端' : editing ? '编辑公式' : '新建公式'}
         open={creating || !!editing}
         onCancel={() => {
+          if (busy.current) return;
           setCreating(false);
           setEditing(null);
         }}
-        onOk={() =>
-          handleSave().catch((e) => {
-            if (e instanceof Error) message.error(e.message);
-          })
-        }
-        confirmLoading={saveFormula.isPending}
+        onOk={save}
+        confirmLoading={saving}
         okText="保存"
         width={640}
         forceRender
       >
-        <Form form={form} layout="vertical" requiredMark>
+        <Form form={form} layout="vertical" requiredMark disabled={saving}>
           <Form.Item
             name="name"
             label="公式名称"
