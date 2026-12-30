@@ -1,5 +1,5 @@
 import DeleteMenu from '@/features/research/DeleteMenu';
-import { failureText, jobPercent, phaseText, previewLink, quotaText } from '@/utils/jobDiagnostic';
+import { isDelistedHolding, failureText, jobPercent, phaseText, previewLink, quotaText } from '@/utils/jobDiagnostic';
 import { queueText } from '@/utils/queueText';
 import { Alert, Button, Empty, Skeleton, Tag } from 'antd';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -244,7 +244,7 @@ export default function Backtests({ compare, open }: { compare: boolean; open: (
               </div>
               <div className="flow">
                 {j.status === 'FAILED' && j.requires_new_preview && !!j.strategy_id && !!j.version_id && <Button href={previewLink(j)}>重新预检</Button>}
-                {!historic && (active(j.status) || (!j.mcp_charged && !j.requires_new_preview && j.retryable !== false && ['FAILED', 'CANCELLED'].includes(j.status))) && (
+                {!historic && (active(j.status) || (!isDelistedHolding(j) && !j.mcp_charged && !j.requires_new_preview && j.retryable !== false && ['FAILED', 'CANCELLED'].includes(j.status))) && (
                   <Button
                     disabled={mutation.isPending}
                     onClick={() => mutation.mutate({ id: j.id, cancel: active(j.status) })}

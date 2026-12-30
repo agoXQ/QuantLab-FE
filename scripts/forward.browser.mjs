@@ -69,7 +69,7 @@ for (const [name, path] of [
       calls.push(k);
       let data = { items: [] };
       if (k === '/strategies/1') data.strategy = { id: 1, title: a.title, author_id: 71, tags: [] };
-      if (k === '/strategies') data.items = [{ id: 1, title: a.title, author_id: 71 }];
+      if (k === '/strategies') data.items = [{ id: 1, title: a.title, author_id: 71 },{id:9,title:'已归档测试',status:3,author_id:71}];
       if (k === '/strategies/1/versions')
         data.items = [
           { id: 2, version_no: 'V3' },
@@ -114,10 +114,11 @@ for (const [name, path] of [
           digest: 'verified',
           first_close: a.first_close,
           earliest_open: '2026-12-21T09:30:00+08:00',
-          rules: '佣金万三',
+          rules: '佣金万三',filter_mode:'run_start_v1',filter_start:'2026-12-18',
         };
       if (k === '/forward/accounts' && req.method() === 'POST') {
         if (!attempts++) return r.fulfill({ status: 409, json: { code: 409, message: '请重新预览' } });
+        if (attempts === 2) return r.fulfill({ status: 409, json: { code: 46006, message: '报名已截止，请选择开放赛季' } });
         data = a;
       }
       if (k === '/forward/seasons')
@@ -158,7 +159,7 @@ for (const [name, path] of [
         };
       if (k.endsWith('/entries/8'))
         data = { display_name: '云岭动量', curve: [{ date: '2026-12-18', nav: '1.1' }] };
-      return r.fulfill({ json: { code: 0, data } });
+      return r.fulfill({ json: { code: 0, data,meta:{forward_filtered:url.searchParams.get('purpose')==='forward'} } });
     });
     const see = (t) => page.getByText(t).first().waitFor();
     const click = (t) => page.getByRole('button', { name: t }).first().click();
@@ -218,12 +219,16 @@ for (const [name, path] of [
         assert(await page.getByRole('button', { name: '预览规则' }).isDisabled());
         await click('私密跟踪');
         await click('预览规则');
-        await see('佣金万三');
+        await see('佣金万三');await see(/FILTER.*2026-12-18/);
+        assert.equal(await page.locator('option[value="9"]').count(),0,'archived strategy visible');
         await page.getByLabel('策略版本').selectOption('1');
         assert.equal(await page.getByText('佣金万三').count(), 0);
         await click('预览规则');
         await click('锁定版本并开启');
         await see(/请重新预览/);
+        await click('预览规则');
+        await click('锁定版本并开启');
+        await see(/报名已截止，请选择开放赛季/);
         assert.equal(await page.getByLabel('策略版本').inputValue(), '1');
         await click('预览规则');
         await click('锁定版本并开启');
@@ -241,3 +246,57 @@ for (const [name, path] of [
     }
   });
 }
+
+test('策略加载失败、分页、无权链接、删除后保留金额及安全重试',async()=>{
+  const page=await browser.newPage({baseURL});
+  page.setDefaultTimeout(5000);
+  try {
+    await page.addInitScript(()=>localStorage.setItem('quantlab-auth', JSON.stringify({state:{accessToken:'fixture',userId:71,isAuthenticated:true},version:0})));
+    let phase='error',result=46002;
+    const keys=[];
+    await page.route('**/api/v1/**',async route=>{
+      const req=route.request(),u=new URL(req.url());
+      const respond=(data,meta={})=>route.fulfill({json:{code:0,data,meta:{forward_filtered:u.searchParams.get('purpose')==='forward',...meta}}});
+      const fail=(status,code,message)=>route.fulfill({status,json:{code,message}});
+      if(u.pathname.endsWith('/strategies')){
+        if(phase==='error')return fail(503,46008,'列表加载失败');
+        if(phase==='empty')return respond({items:[]});
+        if(!u.searchParams.get('cursor'))return respond({items:[{id:8,title:'其他人',author_id:72}]},{has_more:true,next_cursor:'next'});
+        return respond({items:[{id:1,title:'可用策略',author_id:71}]});
+      }
+      if(u.pathname.endsWith('/99/versions'))return fail(404,46011,'不可用');
+      if(u.pathname.endsWith('/versions'))return respond({title:'可用策略',items:[{id:2,version_no:'V2'}]});
+      if(u.pathname.endsWith('/preview')){
+        if(result===46002)return fail(400,result,'初始金额精度错误');
+        return respond({digest:'x',version_no:'V2',first_close:'2026-12-28T15:00:00+08:00',earliest_open:'2026-12-29T09:30:00+08:00'});
+      }
+      if(u.pathname.endsWith('/accounts')&&req.method()==='POST'){
+        keys.push(req.headers()['idempotency-key']);
+        if(result===46008)return fail(503,result,'版本服务暂不可用');
+        return fail(404,46011,'已删除');
+      }
+      return respond({items:[]});
+    });
+    const click=name=>page.getByRole('button',{name}).click();
+    await page.goto('/forward/new');
+    await page.getByText('重新加载策略').waitFor();
+    phase='empty';await click('重新加载策略');
+    await page.getByText(/暂无可用策略/).waitFor();
+    phase='page';await page.goto('/forward/new?strategy=99&version=2');
+    await page.getByText(/策略已删除或不可用/).waitFor();
+    await click('加载更多策略');
+    await page.getByLabel('我的策略').selectOption('1');
+    assert.equal(await page.locator('option[value="8"]').count(),0);
+    await page.getByLabel('策略版本').selectOption('2');
+    const capital=page.locator('input[type=number]');
+    await capital.fill('8888');
+    await click('预览规则');await page.getByText('初始金额精度错误').waitFor();
+    result=46008;await click('预览规则');await click('锁定版本并开启');
+    await page.getByText('版本服务暂不可用').waitFor();
+    result=46011;await click('锁定版本并开启');
+    await page.getByText(/策略已删除或不可用/).waitFor();
+    assert.equal(await capital.inputValue(),'8888');
+    assert.equal(await page.getByLabel('我的策略').inputValue(),'');
+    assert.ok(keys[0]&&keys.length===2&&keys[0]===keys[1]);
+  }finally{await page.close()}
+});

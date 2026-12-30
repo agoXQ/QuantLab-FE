@@ -17,7 +17,7 @@ const actions: Record<string,string> = {
   backtest_compare:'比较回测结果', operation_get:'查询操作结果',
   'grant.create':'授权客户端', 'grant.revoke':'撤销授权',
 }
-const stateLabel: Record<string,string> = { ok:'成功', accepted:'已受理', awaiting_confirmation:'待确认', dispatching:'派发中', reconciling:'对账中', succeeded:'操作成功', charged:'已扣额', rejected:'已拒绝', pending:'处理中', failed:'失败', invalid_request:'请求无效', RATE_LIMITED:'已限流' }
+const stateLabel: Record<string,string> = { ok:'成功', accepted:'已受理', awaiting_confirmation:'待确认', dispatching:'派发中', reconciling:'对账中', succeeded:'操作成功', charged:'已扣额', consumed:'已扣额', released:'已释放', refunded:'已返还', rejected:'已拒绝', pending:'处理中', failed:'失败', invalid_request:'请求无效', RATE_LIMITED:'已限流' }
 
 export default function Settings() {
   const user = useTokenStore(s=>s.userId)
@@ -72,11 +72,11 @@ function Account({user}:{user:number|null}) {
             audit.data.items.map(r=><section key={r.request_id} className="qa-event">
               <div className="qa-event-head">
                 <strong>{Object.hasOwn(actions,r.action) ? actions[r.action] : r.action}</strong>
-                <Tag color={['charged','succeeded','ok'].includes(r.outcome)?'green':
+                <Tag color={['charged','consumed','succeeded','ok'].includes(r.outcome)?'green':
                   ['failed','rejected','invalid_request','RATE_LIMITED'].includes(r.outcome)?'red':'blue'}>
                   {Object.hasOwn(stateLabel,r.outcome) ? stateLabel[r.outcome] : r.outcome}
                 </Tag>
-                {!!r.usage_delta && <span className="qa-charge">消耗 {r.usage_delta} 次额度</span>}
+                {!!r.usage_delta && <span className="qa-charge">{r.usage_delta < 0 ? '返还' : '消耗'} {Math.abs(r.usage_delta)} 次额度</span>}
               </div>
               <div className="qa-note">{date(r.occurred_at)} · {clientLabel(r.client_id)}</div>
               <details><summary>技术详情</summary>工具 <code>{r.action}</code><br/>

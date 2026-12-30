@@ -110,6 +110,10 @@ export interface BacktestJob {
   mcp_charged?: boolean;
   quota_status?: string;
   replay_migration?: ReplayMigration;
+  settlement_version?: string;
+  filter_mode?: string;
+  filter_start?: string;
+  max_position_count?: number;
   formula_profile?: FormulaProfile | '';
   daily_snapshot_id?: string;
   account_snapshot_id?: string;
@@ -148,6 +152,8 @@ export interface PerformanceReport {
 }
 
 export interface Trade {
+  stamp_duty?: number;
+  slippage?: number;
   id: number;
   order_id: number;
   stock_code: string;
@@ -158,6 +164,27 @@ export interface Trade {
 }
 
 export interface BacktestOrder {
+  settlement?: {
+    version: string;
+    sequence?: number;
+    intent?: string;
+    available_before?: string;
+    available_after?: string;
+    budget_before?: string;
+    budget_after?: string;
+    cash_before: string;
+    cash_after: string;
+    shares_before?: number;
+    shares_after?: number;
+    sellable_before?: number;
+    sellable_after?: number;
+    slots_before?: number;
+    slots_after?: number;
+    gross?: string;
+    commission?: string;
+    stamp_duty?: string;
+    slippage?: string;
+  };
   id: number;
   job_id: number;
   stock_code: string;
@@ -355,6 +382,8 @@ export interface BacktestExplanationSignal {
 }
 
 export interface BacktestExplanationOrder {
+  order_id?: number;
+  filled_qty?: number;
   stock_code: string;
   side: string;
   quantity: number;

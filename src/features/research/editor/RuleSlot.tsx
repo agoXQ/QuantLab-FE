@@ -58,6 +58,7 @@ export function RuleSlot({
         </div>
       )}
       <FormulaEditor
+        backtest
         onDiagnostic={onDiagnostic}
         value={value}
         profile={profile}

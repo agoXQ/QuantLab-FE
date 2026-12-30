@@ -1,5 +1,6 @@
+import { FilterNote } from '../FilterNote';
 import { useState, useEffect, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { Alert, Button, Card, Empty, Modal, Space, Spin, Tabs, Tag } from 'antd';
 import { LockOutlined, PlusOutlined } from '@ant-design/icons';
@@ -156,6 +157,10 @@ function Curve({ rows }: { rows: Day[] }) {
   );
 }
 function Create() {
+  const owner = useTokenStore((s) => s.userId);
+  return <CreateForm key={owner} />;
+}
+function CreateForm() {
   const [params] = useSearchParams(),
     go = useNavigate();
   const owner = useTokenStore((s) => s.userId);
@@ -173,18 +178,50 @@ function Create() {
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const key = useRef('');
-  const strategies = useQuery({
-    queryKey: ['forward', owner, 'strategies'],
-    queryFn: () => strategyApi.list({ author_id: owner!, limit: 100 }),
+  const qc = useQueryClient();
+  const generation = useRef(0);
+  const strategies = useInfiniteQuery({
+    queryKey: ['forward', owner, 'picker', 'list'],
+    initialPageParam: '',
+    queryFn: ({ pageParam, signal }) => strategyApi.forwardList(owner!, pageParam, signal),
+    getNextPageParam: (page) => page.next,
+    enabled: !!owner, retry: false, gcTime: 0, refetchOnMount: 'always',
   });
   const versions = useQuery({
-    queryKey: ['forward', owner, 'versions', strategy],
-    queryFn: () => strategyApi.listVersions(Number(strategy)),
-    enabled: !!strategy,
+    queryKey: ['forward', owner, 'picker', 'versions', strategy],
+    queryFn: ({ signal }) => strategyApi.forwardVersions(strategy, signal),
+    enabled: !!owner && !!strategy, retry: false, gcTime: 0, refetchOnMount: 'always',
   });
+  const options = strategies.data?.pages.flatMap(p => p.items) ?? [];
+  const loading = strategies.isFetching || versions.isFetching;
+  const valid = versions.data?.items.some(v => String(v.id) === version && v.can_execute_strategy !== false);
+  const unavailable = versions.error instanceof ApiError && [403,404].includes(versions.error.status);
+  function clearStrategy() {
+    generation.current++;
+    setStrategy(''); setVersion(''); setPreview(undefined);
+    setError('策略已删除或不可用，请重新选择');
+    void qc.invalidateQueries({ queryKey: ['forward', owner, 'picker', 'list'] });
+  }
+  useEffect(() => {
+    if (strategy && unavailable) clearStrategy();
+    else if (version && versions.isSuccess && !loading && !valid) {
+      setVersion(''); setPreview(undefined); setError('版本不可用，请重新选择版本');
+    }
+  }, [strategy, unavailable, version, versions.isSuccess, loading, valid]);
+  useEffect(() => {
+    const removed = (e: StorageEvent) => {
+      if (e.key !== 'forward-removed-' + owner) return;
+      if (e.newValue === strategy) clearStrategy();
+      else void qc.invalidateQueries({ queryKey: ['forward', owner, 'picker', 'list'] });
+    };
+    window.addEventListener('storage', removed);
+    return () => window.removeEventListener('storage', removed);
+  }, [owner, strategy, qc]);
   const seasons = useData<Page<Season>>('seasons', contest);
   const chosen = seasons.data?.items.find((s) => s.season_id === season && s.status === 'scheduled');
   async function submit() {
+    if (!valid || loading || strategies.isError || versions.isError || busy) return;
+    const attempt = generation.current;
     setBusy(true);
     setError('');
     const body = {
@@ -203,16 +240,26 @@ function Create() {
     try {
       if (!preview) {
         const result = await send<Preview>('preview', body);
+        if (generation.current !== attempt) return;
         key.current = token();
         setPreview(result);
       } else {
         const a = await send<Account>('accounts', { ...body, digest: preview.digest }, key.current);
+        if (generation.current !== attempt) return;
         go('/forward?id=' + a.account_id, { replace: true });
       }
     } catch (e) {
-      if (e instanceof ApiError && e.status === 409) {
-        setPreview(undefined);
-        setError('请重新预览，确认生效时间和报名状态');
+      if (attempt !== generation.current) return;
+      if (e instanceof ApiError) {
+        if (e.code === 46011) { clearStrategy(); return; }
+        if (e.code === 46003) { setVersion(''); void versions.refetch(); }
+        if (e.code === 46006 && contest) { setSeason(''); void seasons.refetch(); }
+        if (e.status === 409 || e.status === 400) setPreview(undefined);
+        if (e.code === 46001 || e.code === 46002) {
+          const input = e.code === 46001 ? 'date' : 'number';
+          requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`.fw-create input[type="${input}"]`)?.focus());
+        }
+        setError(e.message + (e.requestId && e.code < 46001 ? '（请求号 ' + e.requestId + '）' : ''));
       } else setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -221,6 +268,14 @@ function Create() {
   return (
     <Card title="开启模拟盘" className="fw-create" extra={<Link to="/forward">取消</Link>}>
       <Issue error={strategies.error || versions.error || seasons.error} />
+      {(strategies.isError || versions.isError) && <Button onClick={() => {
+        void strategies.refetch();
+        if (strategy) void versions.refetch();
+      }}>重新加载策略</Button>}
+      {loading && <Spin />}
+      {strategies.isSuccess && !loading && !options.length && !strategies.hasNextPage && !strategy &&
+        <Link to="/strategies/new?blank=new">暂无可用策略，创建策略</Link>}
+      {strategies.hasNextPage && <Button disabled={loading} onClick={() => void strategies.fetchNextPage()}>加载更多策略</Button>}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -231,7 +286,7 @@ function Create() {
           setError('');
         }}
       >
-        <fieldset disabled={busy}>
+        <fieldset disabled={busy || loading || strategies.isError || versions.isError}>
           <Space>
             <Button
               type={!contest ? 'primary' : 'default'}
@@ -264,9 +319,9 @@ function Create() {
               }}
             >
               <option value="">选择策略</option>
-              {strategies.data?.items
-                .filter((x) => x.author_id === owner)
-                .map((x) => (
+              {!loading && !strategies.isError && versions.isSuccess && !options.some(x => String(x.id) === strategy) &&
+                <option value={strategy}>{versions.data.title}</option>}
+              {!loading && !strategies.isError && options.map((x) => (
                   <option value={x.id} key={x.id}>
                     {x.title}
                   </option>
@@ -277,7 +332,7 @@ function Create() {
             策略版本
             <select required value={version} onChange={(e) => setVersion(e.target.value)}>
               <option value="">选择锁定版本</option>
-              {versions.data?.map((v) => (
+              {versions.data?.items.map((v) => (
                 <option key={v.id} value={v.id} disabled={v.can_execute_strategy === false}>
                   {v.version_no}
                 </option>
@@ -349,6 +404,7 @@ function Create() {
               <br />
               最早模拟成交 {cnTime(preview.earliest_open)}
               <div>{preview.rules}</div>
+              <div><FilterNote mode={preview.filter_mode} start={preview.filter_start} /></div>
             </div>
           )}
           {error && <Alert type="error" title={error} />}
@@ -356,7 +412,7 @@ function Create() {
             htmlType="submit"
             type="primary"
             loading={busy}
-            disabled={!version || (contest && (!chosen || !consent))}
+            disabled={!valid || (contest && (!chosen || !consent))}
           >
             {preview ? (contest ? '锁定版本并报名' : '锁定版本并开启') : '预览规则'}
           </Button>
@@ -489,6 +545,7 @@ function Detail({ id }: { id: string }) {
       </div>
       <Issue error={account.error || history.error || orders.error} />
       {a.last_outcome === 'skipped' && <Alert type="warning" title="错过开盘执行时间，本轮已跳过，未补单" />}
+      <p className="fw-muted"><FilterNote mode={a.filter_mode} start={a.filter_start} /></p>
       {(a.stale || a.blocked_reason) && (
         <Alert type="warning" title={a.blocked_reason || '等待补数，保留最近结算结果'} />
       )}

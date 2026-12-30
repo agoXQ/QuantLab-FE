@@ -12,7 +12,7 @@ try {
  await p.route('**/api/v1/**',async route=>{
    const url=new URL(route.request().url())
    if (url.pathname.startsWith('/api/v1/users/')) return route.fulfill({json:{code:0,data:{user:{id:Number(url.pathname.split('/').pop()),username:'Fixture',status:1}}}})
-   if(!/^\/api\/v1\/(mcp\/(intents|consents|grants|audit)(\/|$)|strategies\/versions\/|backtests\/)/.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
+   if(!/^\/api\/v1\/(mcp\/(intents|consents|grants|audit)(\/|$)|strategies\/versions\/|backtests(\/|$))/.test(url.pathname))return route.fulfill({json:{code:0,data:{}}})
    const req=route.request()
    const response=await p.request.fetch(gateway+url.pathname+url.search,{
      method:req.method(),data:req.postData()??undefined,
@@ -52,9 +52,9 @@ try {
    await p.getByRole('button',{name:'确认保存'}).click()
    await p.getByText(/已受理/).waitFor()
  }else if(path.startsWith('/backtests/')){
-   await p.getByText(/已计入.*任务额度/).first().waitFor()
+   await p.getByText('已使用 1 次回测额度',{exact:true}).waitFor()
    if(process.argv[4]==='report'){
-     await p.getByText('年化收益',{exact:true}).first().waitFor()
+     await p.getByText('线性年化收益率',{exact:true}).first().waitFor()
      await p.getByText('最大回撤',{exact:true}).first().waitFor()
      await p.getByText(/交易记录/).first().waitFor()
    }else await p.getByText('CANCELLED',{exact:true}).first().waitFor()

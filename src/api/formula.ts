@@ -9,6 +9,8 @@ export interface FunctionParam {
 }
 
 export interface FunctionDefinition {
+  supports_backtest?: boolean;
+  backtest_hint?: string;
   name: string;
   category: string;
   return_type: string;
@@ -68,6 +70,8 @@ interface FunctionParamDTO {
 }
 
 interface FunctionDefinitionDTO {
+  supports_backtest?: boolean;
+  backtest_hint?: string;
   name: string;
   category: string;
   return_type: string;
@@ -190,6 +194,8 @@ function normalizeFunction(fn: FunctionDefinitionDTO): FunctionDefinition {
   const params = fn.params ?? fn.args ?? [];
   return {
     name: fn.name,
+    supports_backtest: fn.supports_backtest,
+    backtest_hint: fn.backtest_hint,
     category: fn.category,
     return_type: fn.return_type,
     description: fn.description,

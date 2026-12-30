@@ -14,6 +14,7 @@ import { Prec, type Extension } from '@codemirror/state';
 import { sortCategorizedItems } from '@/dsl/categories';
 import { DSL_KEYWORDS, catalogueVariables } from './language';
 import type { FunctionDefinition } from '@/api/formula';
+import { backtestFunctions, suggestNumbers } from './availability';
 import { numberedOptions } from './numberedFunctions';
 
 function signature(fn: FunctionDefinition) {
@@ -23,6 +24,7 @@ function signature(fn: FunctionDefinition) {
 function functionInfo(fn: FunctionDefinition) {
   return [
     fn.description,
+    fn.backtest_hint ? `回测 · ${fn.backtest_hint}` : '',
     ...fn.params.map(p => `${p.name} · ${p.param_type}`),
     fn.data_dependencies.length ? `数据依赖 · ${fn.data_dependencies.join('、')}` : '',
   ].filter(Boolean).join('\n');
@@ -34,9 +36,10 @@ function functionInfo(fn: FunctionDefinition) {
 // whatever the backend reports without re-fetching on every keystroke.
 export function buildCompletionSource(
   functions: FunctionDefinition[],
+  backtest = false,
 ) {
   const fnCompletions = sortCategorizedItems(functions).map((fn) => {
-    const choices = numberedOptions(fn.name, functions);
+    const choices = suggestNumbers(backtest, fn) ? numberedOptions(fn.name, functions) : [];
     const snippet = choices.length > 0
       ? fn.name + '(${1:' + choices[0].code + '})'
       : fn.params.length > 0
@@ -68,6 +71,8 @@ export function buildCompletionSource(
     const numbered = context.matchBefore(/\b(FINANCE|DYNAINFO)\s*\(\s*\d*/i);
     if (numbered) {
       const [name, input = ''] = numbered.text.split('(');
+      const fn = functions.find(f => f.name === name.trim().toUpperCase());
+      if (!suggestNumbers(backtest, fn)) return null;
       const choices = numberedOptions(name.trim(), functions);
       if (choices.length > 0) {
         const lineEnd = context.state.doc.lineAt(context.pos).to;
@@ -104,7 +109,7 @@ export function buildCompletionSource(
   };
 }
 
-export function buildCompletionExtension(functions: FunctionDefinition[]): Extension[] {
+export function buildCompletionExtension(functions: FunctionDefinition[], backtest = false): Extension[] {
   const byName = new Map(functions.map(fn => [fn.name.toUpperCase(), fn]));
   return [
     hoverTooltip((view, pos, side) => {
@@ -123,7 +128,7 @@ export function buildCompletionExtension(functions: FunctionDefinition[]): Exten
       };
     }),
     autocompletion({
-      override: [buildCompletionSource(functions)],
+      override: [buildCompletionSource(backtest ? backtestFunctions(functions) : functions, backtest)],
       activateOnTyping: true,
       interactionDelay: 0,
       closeOnBlur: true,

@@ -1,10 +1,11 @@
-import { failureText, jobPercent, phaseText, previewLink } from '@/utils/jobDiagnostic';
+import { FilterNote } from '@/features/FilterNote';
+import { isDelistedHolding, failureText, jobPercent, phaseText, previewLink } from '@/utils/jobDiagnostic';
 import { daily, jobColor, jobLabel, orderLabel, reason, sideColor, sideLabel, signalLabel } from '@/features/research/shared/backtestLabels';
 import { useState } from 'react';
 import { Select } from 'antd';
 import { queueText } from '@/utils/queueText';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Row,
   Col,
@@ -32,6 +33,7 @@ import MobileSection from '@/components/MobileSection';
 import MetricCard from '@/components/MetricCard';
 import MetricValue from '@/components/MetricValue';
 import EquityChart from '@/components/EquityChart';
+import { settlementSummary } from '@/utils/settlement';
 import type { BacktestOrder, Trade, Position, BacktestExplanation } from '@/types';
 
 const { Title, Text } = Typography;
@@ -86,12 +88,15 @@ export default function BacktestDetail() {
     enabled: !!jobId && jobBundle?.job.status === 'COMPLETED',
   });
 
-  const { data: ordersPage } = useQuery({
+  const orders = useInfiniteQuery({
     queryKey: ['backtest-orders', jobId],
-    queryFn: () => backtestApi.getOrders(jobId, { limit: 200 }),
+    initialPageParam: '0',
+    queryFn: ({ pageParam }) => backtestApi.getOrders(jobId, { limit: 100, cursor: pageParam }),
+    getNextPageParam: (page) => page.cursor?.has_more ? page.cursor.next_cursor : undefined,
     enabled: !!jobId && jobBundle?.job.status === 'COMPLETED',
   });
 
+  const orderItems = orders.data?.pages.flatMap((page) => page.items) ?? [];
   const { data: positions } = useQuery({
     queryKey: ['backtest-positions', jobId],
     queryFn: () => backtestApi.getPositions(jobId),
@@ -134,6 +139,7 @@ export default function BacktestDetail() {
   const historic = resolveFormulaProfile(job.formula_profile) === QUANTLAB_PROFILE;
   const done = job.status === 'COMPLETED';
   const running = job.status === 'RUNNING' || job.status === 'QUEUED';
+  const delisted = isDelistedHolding(job);
   const failed = job.status === 'FAILED' || job.status === 'CANCELLED';
   const progress = jobPercent(job);
   const executionMode = jobBundle?.config?.execution_mode === 'rebalance' ? '组合轮动/再平衡' : '交易型策略';
@@ -155,12 +161,13 @@ export default function BacktestDetail() {
       title: '状态',
       dataIndex: 'status',
       width: 110,
-      render: (v: string) => <Tag color={v === 'FILLED' ? 'green' : v === 'REJECTED' ? 'red' : v === 'PENDING' ? 'gold' : 'default'}>{orderLabel(v)}</Tag>,
+      render: (v: string, row: BacktestOrder) => <Tag color={v === 'FILLED' ? 'green' : v === 'REJECTED' ? 'red' : v === 'PENDING' ? 'gold' : 'default'}>{settlementSummary(row)?.status ?? orderLabel(v)}</Tag>,
     },
     { title: '成交价', dataIndex: 'filled_price', width: 100, align: 'right' as const, render: (v: number) => formatNumber(v) },
     { title: '成交数', dataIndex: 'filled_qty', width: 100, align: 'right' as const, render: formatInteger },
     { title: '成交时间', dataIndex: 'filled_at', width: 160, render: formatTimestamp },
-    { title: '原因', dataIndex: 'reason', render: reason },
+    { title: '原因与结算', dataIndex: 'reason', width: 320, render: (v: string, row: BacktestOrder) =>
+      <div style={{ whiteSpace: 'normal', overflowWrap: 'anywhere' }}>{settlementSummary(row)?.text ?? reason(v)}</div> },
   ];
 
   const positionColumns = [
@@ -193,6 +200,8 @@ export default function BacktestDetail() {
   ];
 
   const orderColumns = [
+    { title: '委托号', dataIndex: 'order_id', render: (id?: number) => id ?? '—' },
+    { title: '实成股数', dataIndex: 'filled_qty', render: (qty?: number) => qty ?? '—' },
     { title: '代码', dataIndex: 'stock_code', width: 110, render: (c: string) => <Text style={{ fontFamily: 'monospace' }}>{c || '—'}</Text> },
     { title: '方向', dataIndex: 'side', width: 80, render: (v: string) => <Tag color={sideColor(v)}>{sideLabel(v)}</Tag> },
     { title: '数量', dataIndex: 'quantity', width: 100, align: 'right' as const, render: formatInteger },
@@ -258,7 +267,7 @@ export default function BacktestDetail() {
               取消任务
             </Button>
           )}
-          {failed && !historic && !fromMcp && job.retryable !== false && !job.requires_new_preview && (
+          {failed && !historic && !delisted && !fromMcp && job.retryable !== false && !job.requires_new_preview && (
             <Button type="primary" size="small" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>
               重试任务
             </Button>
@@ -302,6 +311,10 @@ export default function BacktestDetail() {
           <Descriptions.Item label="公式口径">{formulaProfileLabel(job.formula_profile)}</Descriptions.Item>
           {job.daily_snapshot_id && <Descriptions.Item label="日线快照">{job.daily_snapshot_id}</Descriptions.Item>}
           {job.account_snapshot_id && <Descriptions.Item label="账户快照">{job.account_snapshot_id}</Descriptions.Item>}
+          {(job.filter_mode || /\bFILTER\s*\(/i.test(job.formula || '')) && (
+            <Descriptions.Item label="信号过滤"><FilterNote mode={job.filter_mode} start={job.filter_start} /></Descriptions.Item>
+          )}
+          {job.settlement_version === 'cash_v1' && <Descriptions.Item label="结算规则">先卖后买 · 最多持有 {job.max_position_count} 只 · 按可用资金整手缩量</Descriptions.Item>}
           <Descriptions.Item label="初始资金">{job.initial_capital?.toLocaleString() ?? '—'}</Descriptions.Item>
           <Descriptions.Item label="创建">{job.created_at ? dayjs.unix(job.created_at).format('YYYY-MM-DD HH:mm') : '—'}</Descriptions.Item>
         </Descriptions>
@@ -361,7 +374,7 @@ export default function BacktestDetail() {
                 showIcon
                 message="回测失败"
                 description={failureText(job)}
-                action={job.requires_new_preview && job.strategy_id && job.version_id
+                action={delisted ? undefined : job.requires_new_preview && job.strategy_id && job.version_id
                   ? <Button href={previewLink(job)}>重新预检</Button>
                   : !fromMcp && job.retryable !== false && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
                 style={{ margin: '16px 0' }}
@@ -372,7 +385,7 @@ export default function BacktestDetail() {
                 showIcon
                 message="回测已取消"
                 description={failureText(job)}
-                action={!fromMcp && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
+                action={!delisted && !fromMcp && <Button size="small" type="primary" loading={retryMutation.isPending} onClick={() => retryMutation.mutate()}>重试</Button>}
                 style={{ margin: '16px 0' }}
               />
             ) : (
@@ -405,11 +418,16 @@ export default function BacktestDetail() {
               },
               {
                 key: 'orders',
-                label: `订单流水 (${ordersPage?.items.length ?? 0})`,
+                label: `订单流水 (${orderItems.length}${orders.hasNextPage ? '+' : ''})`,
                 children: (
                   <Table
           scroll={{ x: 'max-content' }}
-                    dataSource={ordersPage?.items ?? []}
+                    dataSource={orderItems}
+                    footer={orders.isError || orders.hasNextPage ? () => (
+                      <Button loading={orders.isFetching} onClick={() => orders.isError && !orders.data ? orders.refetch() : orders.fetchNextPage()}>
+                        {orders.isError ? '读取失败，重试' : '加载更多订单'}
+                      </Button>
+                    ) : undefined}
                     columns={backtestOrderColumns}
                     rowKey={(r: BacktestOrder) => `${r.id}-${r.stock_code}`}
                     pagination={{ pageSize: 10, size: 'small' }}
