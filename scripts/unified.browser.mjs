@@ -215,11 +215,9 @@ try {
     const selector = p.locator('.box .ant-select').first();
     await selector.click();
     await selector.locator('[aria-expanded="true"]').waitFor({state:'attached'});
-    await p
-      .locator('.ant-select-item-option')
-      .filter({ hasText: '策略' + i + ' ·' })
-      .first()
-      .click();
+    // Clicking during the opening animation can scroll the virtual option out of the DOM.
+    await p.locator('.ant-select-dropdown:visible:not(.ant-slide-up) .ant-select-item-option')
+      .getByText('策略' + i + ' · v1', { exact: true }).click();
     await p.locator('.box .member').nth(i-1).waitFor();
     await p.locator('.ant-select-dropdown:visible').waitFor({state:'hidden'});
   }
@@ -229,6 +227,7 @@ try {
   await click('下一步');
   await click('保存版本');
   await p.waitForURL('**/portfolios/10');
+  assert.deepEqual(saved.members.map((m) => [m.strategy_id, m.version_id]), [[1, 11], [2, 12]]);
   assert.deepEqual(
     saved.members.map((m) => m.weight_units),
     [500000, 500000],
