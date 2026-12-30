@@ -399,6 +399,10 @@ function MultiChart({
       }),
     [panes, loaded, closed, rows, training],
   );
+  const missingValue = (pane: (typeof panes)[number]) =>
+    !failure && !loading && (daily || chartDefinitions[pane.id]) &&
+    pane.series.some(s => idx == null || s.values.get(idx) == null);
+  const missingNote = '— 历史不足、无事件或当前数据不可用';
   const headers = panes.map(({ id, series }, j) => {
     const i = paneKeys.indexOf(id);
     const eventReady = id === 'top' ? row?.top_ready : id === 'limit' && row?.limit_ready;
@@ -415,6 +419,7 @@ function MultiChart({
               {s.label} {fmt(idx == null ? null : s.values.get(idx))}
             </span>
           ))}
+          {quoteView && missingValue(panes[j]) && <span className="quote-pane-missing">{missingNote}</span>}
         </div>
         <button aria-label={'关闭 ' + names[i]} onClick={() => update(ids.filter((x) => x !== id))}>
           ×
@@ -567,11 +572,8 @@ function MultiChart({
           ))}
         </div>
       )}
-      {!failure &&
-        !loading &&
-        panes.some((p) => (daily || chartDefinitions[p.id]) && p.series.some((s) => idx == null || s.values.get(idx) == null)) && (
-          <div className="ql-note">— 历史不足、无事件或当前数据不可用</div>
-        )}
+      {/* Quote headers already carry the hint. A new row would shift all plots under the pointer. */}
+      {!quoteView && panes.some(missingValue) && <div className="ql-note">{missingNote}</div>}
       {daily && ids.some((x) => !chartDefinitions[x]) && (
         <div className="ql-note">
           {training ? '训练仅显示有当时可见证据的数据。' : ''}

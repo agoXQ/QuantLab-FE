@@ -144,6 +144,7 @@
 .stock-quote .ql-board b { display: block; margin: 7px 0 3px; }
 .stock-quote .ql-pane button { min-height: 26px; }
 .stock-quote .ql-pane div { font-size: 12px; }
+.stock-quote .ql-pane .quote-pane-missing { color: var(--quote-muted); white-space: normal; }
 .stock-quote .ql-pane button:last-child { margin-left: auto; }
 @container quote (min-width: 920px) {
   .stock-quote .ql-board dl { grid-template-columns: repeat(8,minmax(0,1fr)); }
