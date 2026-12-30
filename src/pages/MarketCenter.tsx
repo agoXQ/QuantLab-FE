@@ -420,7 +420,9 @@ function ETFs({ date, renderPage }: MarketPageProps) {
   const query = useQuery({ queryKey: ['market-etfs', date, index], queryFn: () => marketDashboardApi.etfs(date, index || undefined) });
   const data = query.data;
   const rows = data?.items.filter((item) => (item.name + item.code).toLowerCase().includes(keyword.trim().toLowerCase())) ?? [];
-  return renderPage(data?.date, <Panel title="ETF 产品对比" extra={<SnapshotStamp date={data?.date} updated={data?.updated_at} />}>
+  const stamp = data?.date || (query.isSuccess && query.fetchStatus === 'idle')
+    ? <SnapshotStamp date={data?.date} updated={data?.updated_at} /> : null;
+  return renderPage(data?.date, <Panel title="ETF 产品对比" extra={stamp}>
     <div className="market-filters">
       <Select aria-label="跟踪指数" showSearch={{ optionFilterProp: 'label' }} value={index} onChange={(value) => setParams((old) => {
         const next = new URLSearchParams(old);

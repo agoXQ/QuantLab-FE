@@ -128,6 +128,30 @@ check('quotes', async ({ p }) => {
   await p.getByText('报价样本').first().waitFor();
 });
 
+check('etf-date', async ({ p }) => {
+  const etfs = /\/api\/v1\/markets\/etfs(?:\?|$)/;
+  const stamp = p.getByText('暂无已同步交易日', { exact: true });
+  let fail = true;
+  await p.route(etfs, r => fail
+    ? r.fulfill({ status: 503, json: { message: 'unavailable' } })
+    : r.fulfill({ json: { code: 0, data: { items: [], indices: [] } } }));
+  const pause = await hold(p, etfs);
+  try {
+    await p.goto('/markets/etfs');
+    await pause.requested();
+    await p.getByText('正在加载行情数据…').waitFor();
+    assert.equal(await stamp.count(), 0, 'a pending ETF query has no confirmed trading date');
+  } finally {
+    pause.release();
+  }
+  await p.getByText('行情数据加载失败').waitFor();
+  assert.equal(await stamp.count(), 0, 'an ETF error cannot confirm an empty calendar');
+  fail = false;
+  await p.getByRole('button', { name: /重\s*试/ }).first().click();
+  await stamp.waitFor();
+  await p.getByText('暂无符合条件的 ETF').waitFor();
+});
+
 check('turnover', async ({ p }) => {
   const pause = await hold(p, '**/api/v1/markets/turnover?*');
   try {
