@@ -33,6 +33,12 @@ async function setup(t, width) {
   await page.route('**/api/v1/**', async (route) => {
     const url = new URL(route.request().url());
     let data = { items: [], total: 0 };
+    if (url.pathname === '/api/v1/markets/securities') {
+      const q = url.searchParams;
+      const page_size = Number(q.get('page_size'));
+      data = {items:[{stock_code:'600000',stock_name:'浦发银行',exchange:'SSE'}], page:1, total:1, page_size};
+      if (q.has('anchor_code')) data.location = {status:'found', position:1, anchor_position:1};
+    }
     if (url.pathname === '/api/v1/markets/breadth') {
       data = { date: route.request().postDataJSON().date, summary: [], series: [], benchmarks: {} };
     }
@@ -140,7 +146,8 @@ for (const width of [656, 1280]) {
     assert.equal(await input.inputValue(), '');
     assert.equal(new URL(page.url()).search, '?ranking=turnover');
     await visit('?q=600000');
-    await page.waitForURL((url) => url.pathname === '/markets/stocks');
+    await page.waitForURL((url) => url.pathname === '/markets/600000');
+    assert.equal(new URL(page.url()).search, '');
     assert.deepEqual(requests, [null]);
   });
 }

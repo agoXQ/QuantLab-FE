@@ -88,7 +88,9 @@ test('scope, exclusions and mobile', async (t) => {
   await p.getByText('60.0%', { exact: true }).first().waitFor();
   assert.equal(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
   await p.getByLabel('宽度范围').selectOption('watchlist');
-  await p.getByText('请先添加自选股').waitFor();
+  const add = p.getByRole('link', { name: '请先添加自选股' });
+  await add.waitFor();
+  assert.equal(await add.getAttribute('href'), '/markets/stocks');
   assert.equal(await p.getByText('60.0%', { exact: true }).count(), 0);
 });
 test('independent trend lines', async (t) => {

@@ -7,7 +7,8 @@ import { membershipNote, benchmarks, overview, details, type Selection, type Met
 import { ApiError } from '@/api/client';
 import { useWatchlist } from '@/store/watchlist';
 import { useTokenStore } from '@/store/auth';
-import { stockQuotePath } from '@/utils/stocks';
+import { validDay } from '@/hooks/stockSeries';
+import { marketOrigin, stockQuotePath } from '@/utils/stocks';
 import './marketBreadth.css';
 
 const Trend = lazy(() => import('./BreadthTrend'));
@@ -22,6 +23,8 @@ export default function MarketBreadth({ date, sectors }: { date: string; sectors
   return <Panel key={identity} date={date} sectors={sectors} identity={identity} />;
 }
 function Panel({ date, sectors, identity }: { date: string; sectors: SectorQuote[]; identity: string }) {
+  const location = useLocation();
+  const explicit = new URLSearchParams(location.search).get('date');
   const [saved] = useState(() =>
     resume?.date === date && resume.identity === identity ? resume : undefined,
   );
@@ -105,7 +108,7 @@ function Panel({ date, sectors, identity }: { date: string; sectors: SectorQuote
         ) : watch.loading ? (
           '读取自选中…'
         ) : (
-          <Link to="/markets/stocks">请先添加自选股</Link>
+          <Link to={validDay(explicit) ? `/markets/stocks?date=${explicit}` : '/markets/stocks'} state={marketOrigin(location.pathname, location.search, location.state)}>请先添加自选股</Link>
         )
       ) : query.isError ? (
         <Button onClick={() => query.refetch()}>市场宽度加载失败，重试</Button>

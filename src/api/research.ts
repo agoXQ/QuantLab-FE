@@ -59,11 +59,14 @@ export interface SignalSave {
 }
 
 export const researchApi = {
-  watchlist: (date?: string, horizon = 10) => apiClient.get<{ date: string | null; items: WatchPosition[] }>('/watchlist', { params: { date, horizon } }).then((r) => r.data),
-  addWatchStocks: (items: WatchStock[], importLocal = false) => apiClient.post<{ added: number; unchanged: number }>(
-    '/watchlist/items', { items, import_local: importLocal },
+  watchlist: (date?: string, horizon = 10, signal?: AbortSignal) =>
+    apiClient.get<{ date: string | null; items: WatchPosition[] }>('/watchlist', {
+      params: { date, horizon }, signal,
+    }).then((r) => r.data),
+  addWatchStocks: (items: WatchStock[], importLocal = false, signal?: AbortSignal) => apiClient.post<{ added: number; unchanged: number }>(
+    '/watchlist/items', { items, import_local: importLocal }, { signal },
   ).then((r) => r.data),
-  removeWatchStock: (code: string) => apiClient.delete(`/watchlist/items/${encodeURIComponent(code)}`),
+  removeWatchStock: (code: string, signal?: AbortSignal) => apiClient.delete(`/watchlist/items/${encodeURIComponent(code)}`, { signal }),
   saveSignals: (strategy: number, data: SignalSave) => apiClient.post<{ batch_id: number; created: boolean }>(
     `/strategies/${strategy}/signals`, data,
   ).then((r) => r.data),

@@ -1,4 +1,4 @@
-import { locatedPage } from './stock-location-fixture.mjs';
+import { locatedPage, selectScope } from './stock-location-fixture.mjs';
 import assert from 'node:assert/strict';
 import { createServer } from 'vite';
 import { test, after } from 'node:test';
@@ -111,24 +111,26 @@ async function setup(t, mobile = false, path = '/markets/600000?date=' + date, l
 
 test('1.1 directory pagination, search, guest and account isolation', async (t) => {
   const { p, button, state } = await setup(t, false, '/markets/stocks');
-  await button('加载更多').click();
+  await p.waitForURL('**/markets/600000');
+  assert.equal(await button('加载更多').count(), 0);
+  await p.locator('.stock-pages button').nth(-2).click();
   await p.getByText('证券29', { exact: true }).waitFor();
-  assert.equal(await p.locator('.stock-links li').count(), 30);
+  assert.ok((await p.locator('.stock-links li').count()) < 30);
+  const beforeSearch = state.searches.length;
   const search = p.getByPlaceholder('输入股票代码或名称');
   await search.fill('浦');
   await search.fill('银行');
   await p.getByText('测试银行', { exact: true }).waitFor();
   await p.locator('.stock-links li:nth-child(4)').waitFor({ state: 'detached' });
   await p.locator('.stock-links li').first().waitFor();
-  assert.deepEqual(state.searches, ['', '', '银行']);
+  assert.deepEqual(state.searches.slice(beforeSearch), ['银行']);
   await button('加入自选 浦发银行').click();
-  await p.getByText('自选 1', { exact: true }).click();
+  await selectScope(p, '自选 1');
   await p.locator('.stock-links').getByText('浦发银行').waitFor();
   await p.locator('.stock-links a').first().click();
   await p.locator('.stock-sidebar a[aria-current=page]').waitFor();
   assert.equal(await p.locator('.stock-sidebar li').count(), 1);
-  await p.locator('.stock-board-back').click();
-  await p.locator('.stock-links').getByText('浦发银行').waitFor();
+  assert.equal(await p.locator('.stock-board-back').getAttribute('href'),'/markets');
   for (const id of [1, 2]) {
     state.account = id;
     await p.evaluate(
@@ -140,7 +142,7 @@ test('1.1 directory pagination, search, guest and account isolation', async (t) 
         }),
       id,
     );
-    if (id === 1) await p.getByText('自选 1', { exact: true }).click();
+    await p.getByText(/账号已切换/).waitFor();
     await p.locator('.stock-links').getByText(stocks[id].stock_name).waitFor();
     assert.equal(await p.locator('.stock-links li').count(), 1);
   }
@@ -170,8 +172,9 @@ test('1.2 selected row, filters, folding and chart resize', async (t) => {
   assert.ok(await p.locator('h1').getByText('浦发银行').isVisible());
 });
 test('1.3 keep source, date, page and cache across switches', async (t) => {
-  const { p, side, row, button, state } = await setup(t, false, '/markets/stocks?q=6000&date=' + date);
-  await p.locator('.stock-links a').first().click();
+  const { p, side, row, button, state } = await setup(t, false, '/markets/600000');
+  state.codes.length = 0;
+  await p.goto('/markets/stocks?q=6000&date=' + date);
   await p.locator('h1').waitFor();
   assert.equal(await side.getByLabel('搜索股票').count(), 1, 'directory search missing');
   assert.equal(await side.getByLabel('搜索股票').inputValue(), '6000');
@@ -192,14 +195,14 @@ test('1.3 keep source, date, page and cache across switches', async (t) => {
   assert.equal(state.searches.length, n);
   assert.deepEqual(state.codes, ['600000', String(600000 + first), String(600001 + first)]);
   await p.goBack();
-  await p.waitForURL('**/markets/stocks?q=6000&date=' + date);
-  assert.equal(await p.getByLabel('搜索股票').inputValue(), '6000');
+  await p.waitForURL('**/markets/600000');
   await p.goForward();
   await row(600001 + first)
     .and(side.locator('[aria-current=page]'))
     .waitFor();
+  assert.equal(await p.getByLabel('搜索股票').inputValue(), '6000');
   await p.locator('.stock-board-back').click();
-  assert.ok(p.url().endsWith('/markets/stocks?q=6000&date=' + date));
+  await p.waitForURL('**/markets?date=' + date);
 });
 test('1.4 independent retries and late results', async (t) => {
   const { p, side, row, button, state } = await setup(t);
@@ -248,9 +251,9 @@ test('1.4 independent retries and late results', async (t) => {
   state.empty = true;
   await row(600004).click();
   await p.getByText(/暂无这只股票/).waitFor();
-  await side.getByText('自选', { exact: false }).first().click();
+  await selectScope(p, '自选 0');
   await side.getByText(/自选暂为空/).waitFor();
-  await side.getByText('全部股票', { exact: true }).click();
+  await selectScope(p, '全部股票');
   state.failList = true;
   await side.getByLabel('搜索股票').fill('不存在');
   await side.getByText('股票列表加载失败').waitFor();
@@ -416,7 +419,7 @@ test('2.3 signed-in short list, errors, folding and compact fallback', async (t)
       .getState()
       .login({ user_id: 17, access_token: 'fixture', refresh_token: 'fixture' }),
   );
-  await side.getByText('自选 1', { exact: true }).click();
+  await selectScope(p, '自选 1');
   await row(600001).waitFor();
   assert.equal(await side.locator('li').count(), 1);
   const m = await panelMetrics(p);
@@ -424,7 +427,7 @@ test('2.3 signed-in short list, errors, folding and compact fallback', async (t)
   assert.ok((await row(600001).boundingBox()).height < 65);
   await row(600001).click();
   await p.locator('h1').getByText('样例银行').waitFor();
-  await side.getByText('全部股票', { exact: true }).click();
+  await selectScope(p, '全部股票');
   state.failList = true;
   await side.getByLabel('搜索股票').fill('无结果');
   await side.getByText('股票列表加载失败').waitFor();
@@ -557,7 +560,7 @@ test('watchlist pages are local and shrink to the last available page', async (t
     async (stocks) => (await import('/src/store/watchlist.ts')).useWatchlistStore.getState().addGuest(stocks),
     stocks.slice(0, 20),
   );
-  await side.getByText('自选 20').click();
+  await selectScope(p, '自选 20');
   await button('3').click();
   await row(600019).waitFor();
   await p.evaluate(async () => {

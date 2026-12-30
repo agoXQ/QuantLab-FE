@@ -1,324 +1,76 @@
-import { RefreshNotice } from '@/components/LoadState';
-import { recall, subscribeScreen } from '@/features/research/screening/navigation';
-import { useSidebar } from './useSidebar';
-import StockPager from './StockPager';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useInfiniteQuery } from '@tanstack/react-query';
-import { Alert, Button, Card, Drawer, Empty, Input, Segmented, Skeleton, Space, Typography } from 'antd';
-import {
-  LeftOutlined,
-  MenuFoldOutlined,
-  MenuUnfoldOutlined,
-  SearchOutlined,
-  StarFilled,
-  StarOutlined,
-} from '@ant-design/icons';
+import { Button, Drawer } from 'antd';
+import { LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined } from '@ant-design/icons';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { marketApi } from '@/api/market';
-import RouteButton from '@/components/RouteButton';
+import { recall, subscribeScreen } from '@/features/research/screening/navigation';
+import { validDay } from '@/hooks/stockSeries';
 import StockQuotePanel from '@/components/StockQuotePanel';
 import { useTokenStore } from '@/store/auth';
-import { useWatchlist, type WatchStock } from '@/store/watchlist';
 import {
   exchangeNames,
+  isExchange,
+  marketOrigin,
   stockQuotePath,
   stockListOrigin,
-  uniqueSecurities,
-  stockRowCapacity,
+  stockReturn,
   type StockNavigation,
 } from '@/utils/stocks';
+import { filterValue, StockEntry, useStockFilters } from './StockEntry';
+import { StockList } from './StockList';
+import { useSidebar } from './useSidebar';
 import './stockBoard.css';
 
-const { Title, Text } = Typography;
 export default function StockBoard() {
   const { code } = useParams();
   const [params] = useSearchParams();
-  const location = useLocation();
-  const returnTo = location.state?.stockQuoteReturn;
-  const source =
-    typeof returnTo === 'string' &&
-    !returnTo.includes('/../') &&
-    !returnTo.includes('/./') &&
-    /^\/(?:markets(?:\/(?:stocks|watchlist|turnover|funds|(?:sectors|etfs)(?:\/(?:[\w.-]|%[0-9a-fA-F]{2})+)?))?|formulas\/screener)(?:\?[^#]*)?$/.test(
-      returnTo,
-    )
-      ? returnTo
-      : '/markets/stocks';
-  return code ? (
-    <StockDetail
-      key={source}
-      code={code.trim().toUpperCase()}
-      date={params.get('date') ?? undefined}
-      source={source}
-    />
-  ) : (
-    <StockDirectory />
-  );
-}
-
-function useStockFilters({ view: initialView, search: initialSearch }: ReturnType<typeof stockListOrigin>) {
-  const watchlist = useWatchlist();
-  const [view, setView] = useState<'market' | 'watchlist'>(initialView);
-  const [search, setSearch] = useState(initialSearch);
-  const [keyword, setKeyword] = useState(initialSearch.trim());
-  useEffect(() => {
-    const timer = setTimeout(() => setKeyword(search.trim()), 250);
-    return () => clearTimeout(timer);
-  }, [search]);
-
-  function changeView(next: typeof view) {
-    setView(next);
-    setSearch('');
-    setKeyword('');
-  }
-  const filtered =
-    view === 'watchlist'
-      ? watchlist.items.filter((item) =>
-          `${item.stock_code} ${item.stock_name}`.toUpperCase().includes(search.trim().toUpperCase()),
-        )
-      : [];
-  return { keyword, view, search, setSearch, changeView, watchlist, filtered };
-}
-
-function useStockList(origin: ReturnType<typeof stockListOrigin>) {
-  const filters = useStockFilters(origin);
-  const { view, keyword, search, watchlist } = filters;
-  const securities = useInfiniteQuery({
-    queryKey: ['market-securities-board', keyword],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      marketApi.listSecurities({ limit: 15, keyword: keyword || undefined, cursor: pageParam }),
-    getNextPageParam: (page) => (page.cursor?.has_more ? page.cursor.next_cursor : undefined),
-    enabled: view === 'market',
-    staleTime: 300_000,
-  });
-  const items = view === 'watchlist' ? filters.filtered : uniqueSecurities(securities.data?.pages ?? []);
-  const searching = view === 'market'
-    ? search.trim() !== keyword || securities.isPending || (!items.length && securities.fetchStatus !== 'idle')
-    : watchlist.loading;
-  return { ...filters, securities, searching, items };
-}
-
-function StockDirectory() {
-  const navigate = useNavigate();
-  const location = useLocation();
+  const { key, state } = useLocation();
   const owner = useTokenStore((s) => s.userId);
-  const [params] = useSearchParams();
-  const signedIn = useTokenStore((state) => state.isAuthenticated);
-  const list = useStockList(stockListOrigin('/markets/stocks?' + params));
-  const { view, search, watchlist } = list;
-  const directoryQuery = new URLSearchParams();
-  if (view === 'watchlist') directoryQuery.set('view', view);
-  if (search.trim()) directoryQuery.set('q', search.trim());
-  const date = params.get('date') ?? undefined;
-  if (date) directoryQuery.set('date', date);
-  const directoryPath = directoryQuery.size ? `/markets/stocks?${directoryQuery}` : '/markets/stocks';
-
-  const watchButton = (stock: WatchStock) => {
-    const saved = watchlist.items.some((item) => item.stock_code === stock.stock_code);
+  const requested = params.get('date');
+  const date = validDay(requested) ? requested : undefined;
+  const raw = state?.stockQuoteReturn;
+  const legacy = typeof raw === 'string' && raw.split('?')[0] === '/markets/stocks';
+  const directory = !code || state?.stockDirectory === 1 || legacy;
+  const source = stockReturn(raw, date, directory);
+  if (!code) {
+    const path = source.split('?')[0];
+    const origin = marketOrigin(path, source.slice(path.length), state);
     return (
-      <Button
-        type="text"
-        aria-label={`${saved ? '移出自选' : '加入自选'} ${stock.stock_name}`}
-        aria-pressed={saved}
-        title={saved ? '移出自选' : '加入自选'}
-        icon={saved ? <StarFilled style={{ color: '#f0b90b' }} /> : <StarOutlined />}
-        onClick={() => (saved ? watchlist.remove(stock.stock_code) : watchlist.add(stock))}
+      <StockEntry
+        key={key + ':' + owner}
+        date={date}
+        origin={origin}
+        back={
+          <Link to={source} replace state={{ sectorReturn: origin.sectorReturn, etfIndex: origin.etfIndex }}>
+            返回{returnLabel(source)}
+          </Link>
+        }
       />
     );
-  };
-
+  }
   return (
-    <section className="stock-board">
-      <div className="stock-board-heading">
-        <div>
-          <Title level={2} style={{ margin: 0 }}>
-            所有股票
-          </Title>
-          <Link to={date ? `/markets?date=${encodeURIComponent(date)}` : '/markets'}>返回市场全景</Link>
-          <Text type="secondary">查找 A 股、整理自选，查看历史日线。</Text>
-        </div>
-      </div>
-      <Card title="股票列表">
-        <StockList
-          list={list}
-          renderRow={(stock) => (
-            <>
-              <Link
-                to={stockQuotePath(stock.stock_code, date)}
-                state={{ stockQuoteReturn: directoryPath, stockQuoteOwner: owner }}
-                onClick={(event) => {
-                  if (event.button || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey)
-                    return;
-                  if (directoryPath !== location.pathname + location.search)
-                    navigate(directoryPath, { replace: true, state: location.state });
-                }}
-              >
-                <span>{stock.stock_name || stock.stock_code}</span>
-                <small>
-                  {[stock.stock_code, exchangeNames[stock.exchange] ?? stock.exchange, stock.industry]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </small>
-              </Link>
-              {watchButton(stock)}
-            </>
-          )}
-        />
-        {view === 'watchlist' && (
-          <Space direction="vertical" size={10} style={{ marginTop: 12 }}>
-            <Text type="secondary">{signedIn ? '自选已关联到当前账号。' : '游客自选保存在当前浏览器。'}</Text>
-            {watchlist.items.length > 0 && (
-              <RouteButton to={`/formulas/screener?pool=${signedIn ? 'watchlist' : 'guest-watchlist'}`}>
-                用自选做公式选股
-              </RouteButton>
-            )}
-          </Space>
-        )}
-      </Card>
-    </section>
-  );
-}
-
-type Sidebar = ReturnType<typeof useSidebar> & ReturnType<typeof useStockFilters> & { batch?: WatchStock[] };
-
-function StockList({
-  list,
-  renderRow,
-}: {
-  list: ReturnType<typeof useStockList> | Sidebar;
-  renderRow: (stock: WatchStock) => React.ReactNode;
-}) {
-  const { view, search, changeView, setSearch, watchlist, securities, searching, items } = list;
-  const scroll = useRef<HTMLDivElement>(null);
-  const batch = 'batch' in list ? list.batch : undefined;
-  const measure = 'measure' in list ? list.measure : undefined;
-  useLayoutEffect(() => {
-    const area = scroll.current;
-    if (!measure || !area) return;
-    let timer: number | undefined;
-    const fit = () => {
-      window.clearTimeout(timer);
-      const height = area.getBoundingClientRect().height;
-      if (!height) return;
-      const count = stockRowCapacity(height);
-      area.style.setProperty('--visible-rows', String(count));
-      timer = window.setTimeout(() => measure(count), 80);
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(area);
-    return () => {
-      window.clearTimeout(timer);
-      observer.disconnect();
-    };
-  }, [measure]);
-  return (
-    <>
-      <div className="stock-list-controls">
-        {batch ? (
-          <strong>选股结果 · {batch.length} 只</strong>
-        ) : (
-          <>
-            <Segmented<'market' | 'watchlist'>
-              block
-              aria-label="股票列表范围"
-              value={view}
-              options={[
-                { label: '全部股票', value: 'market' },
-                { label: `自选 ${watchlist.items.length}`, value: 'watchlist' },
-              ]}
-              onChange={changeView}
-            />
-            <Input
-              aria-label="搜索股票"
-              placeholder="输入股票代码或名称"
-              prefix={<SearchOutlined />}
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              allowClear
-            />
-          </>
-        )}
-      </div>
-      {!batch && !!items.length && !searching && (
-        view === 'watchlist' && watchlist.account ? <RefreshNotice query={watchlist.account} /> :
-        view === 'market' && 'isFetchingNextPage' in securities &&
-          !securities.isFetchingNextPage && !securities.isFetchNextPageError &&
-          <RefreshNotice query={securities} />
-      )}
-      <div className="stock-sidebar-scroll" ref={scroll}>
-        {batch && !batch.length ? (
-          <Empty description="选股结果已失效，请返回公式选股重新执行。" />
-        ) : view === 'watchlist' && watchlist.error ? (
-          <Alert
-            type="error"
-            title="自选加载失败"
-            action={
-              <Button aria-label="重试" onClick={() => watchlist.refresh()}>
-                重试
-              </Button>
-            }
-          />
-        ) : searching ? (
-          <Skeleton active paragraph={{ rows: 4 }} />
-        ) : securities.isError && view === 'market' && !items.length ? (
-          <Alert
-            type="error"
-            showIcon
-            title="股票列表加载失败"
-            action={
-              <Button aria-label="重试" size="small" onClick={() => securities.refetch?.()}>
-                重试
-              </Button>
-            }
-          />
-        ) : items.length ? (
-          <ul className="stock-links">
-            {items.map((stock) => (
-              <li key={stock.stock_code}>{renderRow(stock)}</li>
-            ))}
-          </ul>
-        ) : (
-          <Empty
-            description={
-              view === 'watchlist' && !search.trim()
-                ? '自选暂为空。可从全部股票加入自选。'
-                : '没有找到匹配的股票'
-            }
-          />
-        )}
-      </div>
-      {'pager' in list ? (
-        <StockPager
-          key={view + ':' + search + ':' + list.pager.page + ':' + list.pager.pages}
-          {...list.pager}
-        />
-      ) : (
-        !searching &&
-        view === 'market' &&
-        list.securities.hasNextPage && (
-          <Button
-            block
-            loading={list.securities.isFetchingNextPage}
-            onClick={() => list.securities.fetchNextPage({ cancelRefetch: false })}
-          >
-            {list.securities.isFetchNextPageError ? '重试加载更多' : '加载更多'}
-          </Button>
-        )
-      )}
-    </>
+    <StockDetail
+      key={JSON.stringify([source, owner, legacy ? raw : null])}
+      code={code.trim().toUpperCase()}
+      date={date}
+      source={source}
+      directory={directory}
+      initialSource={legacy ? raw : source}
+    />
   );
 }
 
 function returnLabel(source: string) {
-  const path = source.split('?')[0];
+  const [path, query] = source.split('?');
   if (path === '/formulas/screener') return '公式选股';
   if (path.startsWith('/markets/sectors/')) return '板块';
+  if (path === '/markets/sectors') return '板块轮动';
+  if (path.startsWith('/markets/etfs/')) return 'ETF 详情';
+  if (path === '/markets/etfs') return 'ETF 雷达';
   if (path === '/markets/watchlist') return '自选';
   if (path === '/markets/funds') return '资金流向';
-  if (path === '/markets/turnover') return '成交额榜';
-  if (path === '/markets') return '市场全景';
-  return '股票列表';
+  if (path === '/markets/turnover' || new URLSearchParams(query).get('ranking') === 'turnover')
+    return '成交额榜';
+  return '市场全景';
 }
 
 function useStockKeys(previous?: () => void, next?: () => void) {
@@ -356,82 +108,102 @@ function useStockKeys(previous?: () => void, next?: () => void) {
   }, [previous, next]);
 }
 
-function StockDetail({ code, date, source }: { code: string; date?: string; source: string }) {
+function StockDetail({
+  code,
+  date,
+  source,
+  directory,
+  initialSource,
+}: {
+  code: string;
+  date?: string;
+  source: string;
+  directory: boolean;
+  initialSource: string;
+}) {
   const navigate = useNavigate();
   const { state } = useLocation();
   const userId = useTokenStore((s) => s.userId);
-  const screenerRunId = state?.screenerRunId;
+  const screenerRunId =
+    source.startsWith('/formulas/screener') && typeof state?.screenerRunId === 'string'
+      ? state.screenerRunId
+      : undefined;
   const visit = useSyncExternalStore(subscribeScreen, () => recall(userId, source, screenerRunId));
   const batch = source.startsWith('/formulas/screener') ? (visit?.last.data.items ?? []) : undefined;
-  // Auth changes can remount the entire application shell. Keep a manually
-  // chosen private scope in this history entry, separate from the return URL.
-  const savedFilter = state?.stockQuoteFilter;
+  const saved = state?.stockQuoteFilter;
+  const owned = state?.stockQuoteOwner === userId;
+  const initial = stockListOrigin(initialSource);
+  if (initial.view === 'watchlist' && !owned) initial.search = '';
   const filters = useStockFilters(
-    savedFilter && (savedFilter.view === 'market' || savedFilter.view === 'watchlist')
+    saved?.view === 'market' || saved?.view === 'watchlist'
       ? {
-          view: savedFilter.view,
-          search:
-            state.stockQuoteOwner === userId && typeof savedFilter.search === 'string'
-              ? savedFilter.search
-              : '',
+          view: saved.view,
+          search: owned && typeof saved.search === 'string' ? saved.search : '',
+          exchange: saved.view === 'market' && isExchange(saved.exchange) ? saved.exchange : undefined,
         }
-      : stockListOrigin(source),
+      : initial,
   );
-  const { view, watchlist, search, keyword } = filters;
+  const { view, watchlist, search, keyword, exchange, settled, filterRevision } = filters;
   const [owner, setOwner] = useState<number | null>(
     state && typeof state === 'object' && 'stockQuoteOwner' in state ? state.stockQuoteOwner : userId,
   );
   const accountChanged = !batch && view === 'watchlist' && owner !== userId;
-  const scope = JSON.stringify([source, date, screenerRunId, userId, view, search, !!visit]);
+  const scope = JSON.stringify([source, date, screenerRunId, userId, view, exchange, search, !!visit]);
   const container = useRef<HTMLElement>(null);
   const panels = useRef<HTMLDivElement>(null);
   const [compact, setCompact] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const path = source.split('?')[0];
+  const { sectorReturn, etfIndex } = marketOrigin(path, source.slice(path.length), state);
   const detailState = useCallback(
-    (scopeView: typeof view, input: string) => ({
+    () => ({
       stockQuoteReturn: source,
+      sectorReturn,
+      etfIndex,
       screenerRunId,
+      stockDirectory: directory ? 1 : undefined,
       stockQuoteOwner: userId,
-      stockQuoteFilter: { view: scopeView, search: input },
+      stockQuoteFilter: filterValue({ view, exchange, search }),
     }),
-    [source, screenerRunId, userId],
+    [source, sectorReturn, etfIndex, screenerRunId, directory, userId, view, exchange, search],
   );
   const select = useCallback(
     (target: string) => {
       setOpen(false);
       setOwner(userId);
-      if (target !== code || accountChanged) {
-        navigate(stockQuotePath(target, date), {
-          replace: true,
-          state: detailState(view, search),
-        });
-      }
+      if (target !== code || accountChanged)
+        navigate(stockQuotePath(target, date), { replace: true, state: detailState() });
     },
-    [code, date, navigate, userId, accountChanged, view, search, detailState],
+    [code, date, navigate, userId, accountChanged, detailState],
   );
-  const settled = search.trim() === keyword;
-  const ready = !!batch || (settled && (view === 'market' || (!watchlist.loading && !watchlist.error)));
-  const sidebarState = useSidebar({
+  // Replace the current history entry only after the user commits a filter.
+  // This keeps a refresh on the same stock and avoids a second auto-selection.
+  const committed = useRef(0);
+  useEffect(() => {
+    if (!settled || committed.current === filterRevision || batch) return;
+    committed.current = filterRevision;
+    navigate(stockQuotePath(code, date), { replace: true, state: detailState() });
+  }, [settled, filterRevision, batch, code, date, navigate, detailState]);
+
+  const list = useSidebar({
     scope,
     code,
     keyword,
-    ready,
+    exchange,
+    filterRevision,
     select,
+    ready: !!batch || (settled && (view === 'market' || (watchlist.known && !watchlist.loading))),
     local: batch ?? (view === 'watchlist' ? filters.filtered : undefined),
   });
-  const list = {
-    ...filters,
-    ...sidebarState,
-    batch,
-    changeView: (next: typeof view) => {
-      filters.changeView(next);
-      setOwner(userId);
-      navigate(stockQuotePath(code, date), { replace: true, state: detailState(next, '') });
-    },
-  };
-  const label = batch ? '选股结果' : view === 'watchlist' ? '自选' : '全部股票';
+  const label = batch
+    ? '选股结果'
+    : view === 'watchlist'
+      ? '自选'
+      : exchange
+        ? exchangeNames[exchange]
+        : '全部股票';
   const note =
     batch && !batch.length
       ? '选股结果已失效，请返回公式选股。'
@@ -475,33 +247,41 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
   }, []);
 
   const sidebar = (
-    <aside aria-label="股票列表" className="stock-sidebar">
+    <aside
+      aria-label="股票列表"
+      className="stock-sidebar"
+      onKeyDownCapture={(event) => {
+        // Select also consumes Escape when the menu is already closed.
+        if (
+          open &&
+          event.key === 'Escape' &&
+          event.target instanceof HTMLElement &&
+          event.target.closest('.ant-select') &&
+          !event.currentTarget.querySelector('[role="combobox"][aria-expanded=true]')
+        ) {
+          event.stopPropagation();
+          setOpen(false);
+        }
+      }}
+    >
       {!compact && (
         <div className="stock-sidebar-heading">
           <strong>股票列表</strong>
         </div>
       )}
       <StockList
-        list={list}
-        renderRow={(stock) => {
-          const current = stock.stock_code === code;
-          return (
-            <Link
-              to={stockQuotePath(stock.stock_code, date)}
-              replace
-              state={detailState(view, search)}
-              aria-current={current ? 'page' : undefined}
-              onClick={(event) => {
-                if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                event.preventDefault();
-                list.choose(stock.stock_code);
-              }}
-            >
-              <span title={stock.stock_name}>{stock.stock_name || stock.stock_code}</span>
-              <small>{stock.stock_code}</small>
-            </Link>
-          );
+        filters={{
+          ...filters,
+          changeView: (next) => {
+            filters.changeView(next);
+            setOwner(userId);
+          },
         }}
+        list={list}
+        batch={batch}
+        code={code}
+        date={date}
+        linkState={detailState()}
       />
     </aside>
   );
@@ -517,7 +297,8 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
       <Link
         className="stock-board-back"
         to={source}
-        state={{ screenerRunId }}
+        replace={directory}
+        state={{ screenerRunId, sectorReturn, etfIndex }}
         aria-label={'返回' + returnLabel(source)}
         title={'返回' + returnLabel(source)}
       >
@@ -554,7 +335,7 @@ function StockDetail({ code, date, source }: { code: string; date?: string; sour
         ) : (
           <div hidden={collapsed}>{sidebar}</div>
         )}
-        <StockQuotePanel code={code} asOfDate={date} navigation={navigation} />
+        <StockQuotePanel code={code} asOfDate={date} watchlist={watchlist} navigation={navigation} />
       </div>
     </section>
   );

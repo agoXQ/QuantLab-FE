@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
-import { locatedPage } from './stock-location-fixture.mjs';
+import { locatedPage, selectScope } from './stock-location-fixture.mjs';
 
 const server = await createServer({ server: { host: '127.0.0.1', port: 0 } });
 await server.listen();
@@ -64,11 +64,7 @@ async function setup(t, n = 12, size = 12, total = 24) {
     return send({ items: [] });
   });
   await page.goto(typeof n === 'string' ? n : path(n), { timeout: 20000 });
-  await page
-    .locator('h1,h2')
-    .filter({ hasText: /样例|所有股票/ })
-    .first()
-    .waitFor({ timeout: 18000 });
+  await page.locator('.quote-identity h1,.stock-entry-result').first().waitFor({ timeout: 18000 });
   await page.addStyleTag({ content: '.stock-sidebar-scroll { flex: 0 0 ' + size * 46 + 'px !important; }' });
   const button = (name) => page.getByRole('button', { name, exact: true });
   const selected = async (i) => {
@@ -115,12 +111,19 @@ for (const [size, total] of [
   });
 
 test('1.4 directory and back retain actual scope, query and date', async (t) => {
-  const { page } = await setup(t, '/markets/stocks?date=' + date);
-  await page.getByLabel('搜索股票').fill('样例');
-  await page.locator('.stock-links li a').first().click();
+  const { page, button } = await setup(t, 12);
+  await page.goto('/markets/stocks?date=' + date);
   await page.waitForURL('**' + path(1));
+  await button('股票列表').click();
+  await page.getByLabel('搜索股票').fill('样例');
+  await page.locator('.stock-links li a').nth(1).click();
+  await page.waitForURL('**' + path(2));
   await page.goBack();
-  assert.equal(new URL(page.url()).searchParams.get('q'), '样例', 'Back restores current filter');
+  await page.waitForURL('**' + path(12));
+  await page.goForward();
+  await page.waitForURL('**' + path(2));
+  await button('股票列表').click();
+  assert.equal(await page.getByLabel('搜索股票').inputValue(), '样例');
 });
 
 test('1.5 single PageDown starts exactly one move', async (t) => {
@@ -188,8 +191,8 @@ for (const source of ['guest', 'account', 'screen'])
         privateList,
       );
     }
+    await selected(2);
     if (source === 'screen') {
-      await page.locator('.stock-links a').first().waitFor();
       await page.evaluate(
         async ({ rows, path }) => {
           const source = '/formulas/screener?pool=watchlist';
@@ -205,7 +208,10 @@ for (const source of ['guest', 'account', 'screen'])
         },
         { rows: privateList, path: path(1) },
       );
-    } else await page.locator('.stock-links a').filter({ hasText: '样例1' }).first().click();
+    } else {
+      await button('股票列表').click();
+      await page.locator('.stock-links a').filter({hasText:'样例1'}).first().click();
+    }
     await selected(1);
     for (const [direction, i] of [
       ['上一只', 2],
@@ -244,16 +250,16 @@ for (const source of ['guest', 'account', 'screen'])
     assert.ok((await button('上一只').isDisabled()) && (await button('下一只').isDisabled()));
     assert.equal(state.queries.length, 0);
     if (source !== 'screen') {
-      await page.goBack();
-      await page.locator('.stock-links a').first().waitFor();
-      assert.equal(new URL(page.url()).searchParams.get('view'), 'watchlist');
+      assert.equal(await page.evaluate(() => history.state.usr.stockQuoteFilter.view), 'watchlist');
+      await page.locator('.stock-board-back').click();
+      await page.waitForURL('**/markets?date=' + date);
       assert.equal(new URL(page.url()).searchParams.get('date'), date);
     }
   });
 
 test('1.4 sector and ranking keep their origin with full-market order', async (t) => {
   const { page, selected, button } = await setup(t);
-  for (const source of ['/markets/sectors/123?q=x', '/markets/funds?order=1', '/markets/turnover']) {
+  for (const source of ['/markets/sectors/123?q=x', '/markets/funds?order=1', '/markets/turnover', '/markets?ranking=turnover&page=2']) {
     await page.evaluate(
       ({ source, path }) => {
         history.pushState({ idx: 1, key: source, usr: { stockQuoteReturn: source } }, '', path);
@@ -399,7 +405,7 @@ test('1.4 manual watchlist survives guest-to-member shell change without market 
     privateList,
   );
   await button('股票列表').click();
-  await page.locator('.stock-sidebar').getByText('自选 3').click();
+  await selectScope(page, '自选 3');
   await page.getByLabel('自选 2/3').waitFor();
   const before = state.queries.length;
   await page.evaluate(async () =>

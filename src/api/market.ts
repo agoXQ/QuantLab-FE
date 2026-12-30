@@ -42,18 +42,28 @@ export interface TradingCalendarDay {
   isOpen?: boolean;
 }
 
-interface SecurityLocate {
-  anchor_code: string;
-  step: -1 | 0 | 1;
-  page_size: number;
+export type StockExchange = 'SSE' | 'SZSE' | 'BSE';
+
+interface SecurityFilter {
   keyword?: string;
+  exchange?: StockExchange;
+  page_size: number;
 }
 
-interface LocatedSecurities {
+interface SecurityLocate extends SecurityFilter {
+  anchor_code: string;
+  step: -1 | 0 | 1;
+}
+
+interface SecurityPage {
+  applied_exchange?: string;
   page: number;
   page_size: number;
   total: number;
   items: Security[];
+}
+
+interface LocatedSecurities extends SecurityPage {
   location: {
     status: 'found' | 'missing' | 'boundary';
     anchor_position: number;
@@ -61,8 +71,16 @@ interface LocatedSecurities {
   };
 }
 
-function validPage(data: Omit<LocatedSecurities, 'location'>, size: number) {
-  const { items, page_size, total, page } = data;
+function securityParams({ exchange, keyword, ...paging }: SecurityFilter) {
+  return {
+    ...paging,
+    ...(keyword ? { keyword } : {}),
+    ...(exchange === undefined ? {} : { exchange }),
+  };
+}
+
+function validPage(data: SecurityPage, { page_size: size, exchange }: SecurityFilter) {
+  const { items, page_size, total, page, applied_exchange } = data;
   const start = (page - 1) * size;
   return (
     page_size === size &&
@@ -72,13 +90,16 @@ function validPage(data: Omit<LocatedSecurities, 'location'>, size: number) {
     total >= 0 &&
     Array.isArray(items) &&
     items.length === Math.max(0, Math.min(size, total - start)) &&
+    (exchange === undefined
+      ? applied_exchange === undefined || applied_exchange === ''
+      : applied_exchange === exchange && items.every((item) => item?.exchange === exchange)) &&
     items.every((item) => typeof item?.stock_code === 'string' && item.stock_code.trim()) &&
     new Set(items.map((item) => item.stock_code)).size === items.length
   );
 }
 
 function validLocation(data: LocatedSecurities, params: SecurityLocate) {
-  if (!data?.location || !validPage(data, params.page_size)) return false;
+  if (!data?.location || !validPage(data, params)) return false;
   const { page, page_size, total, location, items } = data;
   const { status, anchor_position: anchor, position } = location;
   if (
@@ -107,21 +128,19 @@ function validLocation(data: LocatedSecurities, params: SecurityLocate) {
 // Market Data Service, mounted under /api/v1/markets by the gateway.
 export const marketApi = {
   locateSecurity: async (params: SecurityLocate, signal: AbortSignal) => {
-    const { data } = await apiClient.get<LocatedSecurities>('/markets/securities', { params, signal });
+    const { data } = await apiClient.get<LocatedSecurities>('/markets/securities', {
+      params: securityParams(params),
+      signal,
+    });
     if (!validLocation(data, params)) throw new Error('股票定位服务不可用');
     return data;
   },
-  securitiesPage: async (
-    params: { page: number; page_size: number; keyword?: string },
-    signal: AbortSignal,
-  ) => {
-    const { data } = await apiClient.get<{
-      items: Security[];
-      total: number;
-      page: number;
-      page_size: number;
-    }>('/markets/securities', { params, signal });
-    if (data.page !== params.page || !validPage(data, params.page_size))
+  securitiesPage: async (params: SecurityFilter & { page: number }, signal: AbortSignal) => {
+    const { data } = await apiClient.get<SecurityPage>('/markets/securities', {
+      params: securityParams(params),
+      signal,
+    });
+    if (data?.page !== params.page || !validPage(data, params))
       throw new Error('股票分页服务不可用');
     return data;
   },

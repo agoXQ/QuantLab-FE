@@ -6,6 +6,7 @@ import type { StockAdjustment, StockPeriod } from '@/api/marketDashboard';
 import { useStockQuote } from '@/hooks/useStockQuote';
 import { mainIndicators } from '@/indicators/stockIndicators';
 import { useTokenStore } from '@/store/auth';
+import type { useWatchlist } from '@/store/watchlist';
 import type { StockNavigation } from '@/utils/stocks';
 import ChartWorkspace from './ChartWorkspace';
 import { StockIntradayView } from './StockIntradayDialog';
@@ -21,8 +22,8 @@ const intraday = { single: '分时', five: '五日分时' } as const;
 const keys = <T extends object>(o: T) => Object.keys(o) as (keyof T)[];
 const price = new Intl.NumberFormat('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-type Props = { code: string; asOfDate?: string | null; navigation?: StockNavigation };
-export default function StockQuotePanel({ code, asOfDate, navigation }: Props) {
+type Props = { code: string; asOfDate?: string | null; navigation?: StockNavigation; watchlist: ReturnType<typeof useWatchlist> };
+export default function StockQuotePanel({ code, asOfDate, navigation, watchlist }: Props) {
   const identity = useTokenStore(s => s.userId) ?? 'guest';
   const q = useStockQuote(code, asOfDate, identity);
   const main = useStockMain(q.displayed, q.viewed?.bar_index);
@@ -49,7 +50,7 @@ export default function StockQuotePanel({ code, asOfDate, navigation }: Props) {
     <article className="stock-quote" aria-label="个股行情">
       <section className="stock-quote-chart" aria-label="行情图表">
         <StockQuoteHeader key={identity + ':' + code} code={code} stock={stock} navigation={navigation}
-          date={requestedDate} lastDay={latest?.trade_date} />
+          date={requestedDate} lastDay={latest?.trade_date} watchlist={watchlist} />
         <div className="stock-quote-toolbar">
           <div className="quote-period" role="group" aria-label="行情周期">
             {keys(intraday).map(value => <button key={value} aria-pressed={mode === value}

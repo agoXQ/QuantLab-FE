@@ -17,3 +17,8 @@ export function locatedPage(all, params) {
     },
   };
 }
+
+export async function selectScope(page, name) {
+  await page.locator('.stock-list-controls .ant-select').click();
+  await page.locator('.ant-select-item-option-content').getByText(name, { exact: true }).click();
+}

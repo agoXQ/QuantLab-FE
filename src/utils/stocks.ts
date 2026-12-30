@@ -1,3 +1,5 @@
+import type { StockExchange } from '@/api/market';
+
 export interface StockNavigation {
   label: string;
   position: number;
@@ -29,12 +31,87 @@ export function stockQuotePath(code: string, tradeDate?: string) {
   return tradeDate ? `${path}?${new URLSearchParams({ date: tradeDate })}` : path;
 }
 
-export function stockListOrigin(source: string): { view: 'market' | 'watchlist'; search: string } {
-  const [path, query] = source.split('?');
-  const params = new URLSearchParams(query);
+export type StockFilter = {
+  view: 'market' | 'watchlist';
+  search: string;
+  exchange?: StockExchange;
+};
+
+export function isExchange(value: unknown): value is StockExchange {
+  return value === 'SSE' || value === 'SZSE' || value === 'BSE';
+}
+
+export function stockListOrigin(source: string): StockFilter & { invalid?: true } {
+  const path = source.split('?')[0];
+  const params = new URLSearchParams(source.slice(path.length));
   const directory = path === '/markets/stocks';
-  const watch = path === '/markets/watchlist' || (directory && params.get('view') === 'watchlist');
-  return { view: watch ? 'watchlist' : 'market', search: directory ? (params.get('q') ?? '') : '' };
+  const search = directory ? (params.get('q') ?? '').trim() : '';
+  if (path === '/markets/watchlist' || (directory && params.get('view') === 'watchlist'))
+    return { view: 'watchlist', search };
+  if (directory && params.has('exchange')) {
+    const values = params.getAll('exchange');
+    return values.length === 1 && isExchange(values[0])
+      ? { view: 'market', search, exchange: values[0] }
+      : { view: 'market', search, invalid: true };
+  }
+  return { view: 'market', search };
+}
+
+export function filterWatchlist<T extends { stock_code: string; stock_name: string }>(
+  rows: T[],
+  search: string,
+) {
+  const word = search.trim().toUpperCase();
+  return word
+    ? rows.filter((row) => row.stock_code.includes(word) || row.stock_name?.toUpperCase().includes(word))
+    : rows;
+}
+
+// Preserve the original search string. The formula batch is keyed by that exact URL.
+export function stockReturn(value: unknown, date?: string, directory = false): string {
+  const fallback = date ? '/markets?date=' + date : '/markets';
+  if (typeof value !== 'string' || /[\\#\p{Cc}]/u.test(value)) return fallback;
+  const path = value.split('?')[0];
+  if (path === '/formulas/screener' && !directory) return value;
+  if (
+    !/^\/markets(?:\/(?:watchlist|turnover|funds|(?:sectors|etfs)(?:\/(?:[\w.-]|%[\da-fA-F]{2})+)?))?$/.test(
+      path,
+    )
+  )
+    return fallback;
+  const params = new URLSearchParams(value.slice(path.length));
+  if (path === '/markets' && params.get('ranking') !== 'turnover' && (params.has('q') || params.has('view')))
+    return fallback;
+  try {
+    const segment = decodeURIComponent(path.slice(path.lastIndexOf('/') + 1));
+    if (segment === '.' || segment === '..' || /[\\/\p{Cc}]/u.test(segment)) return fallback;
+  } catch {
+    return fallback;
+  }
+  return value;
+}
+
+export function marketOrigin(
+  pathname: string,
+  search: string,
+  state: { sectorReturn?: unknown; etfIndex?: unknown } | null,
+) {
+  const extra: { sectorReturn?: string; etfIndex?: string } = {};
+  if (
+    pathname.startsWith('/markets/sectors/') &&
+    typeof state?.sectorReturn === 'string' &&
+    state.sectorReturn.split('?')[0] === '/markets/funds' &&
+    stockReturn(state.sectorReturn) === state.sectorReturn
+  )
+    extra.sectorReturn = state.sectorReturn;
+  if (
+    pathname.startsWith('/markets/etfs/') &&
+    typeof state?.etfIndex === 'string' &&
+    state.etfIndex.trim() &&
+    !/[\p{Cc}]/u.test(state.etfIndex)
+  )
+    extra.etfIndex = state.etfIndex;
+  return { stockQuoteReturn: pathname + search, ...extra };
 }
 
 export function uniqueSecurities<T extends { stock_code: string }>(pages: { items: T[] }[]) {

@@ -52,11 +52,13 @@ function newRequestId(): string {
 
 // Attach access token + request id.
 apiClient.interceptors.request.use(async (config: InternalAxiosRequestConfig) => {
+  if (config.signal?.aborted) throw new axios.CanceledError();
   let token = useTokenStore.getState().accessToken;
   // Public endpoints may accept an expired token anonymously without returning 401.
   // Renew before dispatch so reopening the app also restores authenticated requests.
   if (token && tokenExpired(token) && !isAuthRequest(config.url)) {
     const renewed = await refreshAccessToken();
+    if (config.signal?.aborted) throw new axios.CanceledError();
     token = renewed ?? useTokenStore.getState().accessToken;
   }
   if (token) {
@@ -93,10 +95,10 @@ apiClient.interceptors.response.use(
   },
   async (err: AxiosError<ApiEnvelope<unknown>>) => {
     const config = err.config as RetryConfig | undefined;
-    if (err.response?.status === 401 && config && !config._retry && !isAuthRequest(config.url)) {
+    if (err.response?.status === 401 && config && !config.signal?.aborted && !config._retry && !isAuthRequest(config.url)) {
       config._retry = true;
       const token = await refreshAccessToken();
-      if (token) {
+      if (token && !config.signal?.aborted) {
         config.headers.Authorization = `Bearer ${token}`;
         return apiClient.request(config);
       }

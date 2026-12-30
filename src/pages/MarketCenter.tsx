@@ -8,11 +8,11 @@ import { Link, Navigate, NavLink, useLocation, useParams, useSearchParams } from
 import { marketDashboardApi, type ETFQuote, type Overview, type Quote, type SectorQuote } from '@/api/marketDashboard';
 import MarketHeatmap from '@/components/MarketHeatmap';
 import MarketFunds from './MarketFunds';
-import { useWatchlist } from '@/store/watchlist';
-import { researchApi, type WatchPosition } from '@/api/research';
+import { useAccountWatchlist, useWatchlist } from '@/store/watchlist';
+import type { WatchPosition } from '@/api/research';
 import { useTokenStore } from '@/store/auth';
 import { useLoginPath } from '@/utils/loginRedirect';
-import { stockQuotePath } from '@/utils/stocks';
+import { marketOrigin, stockQuotePath } from '@/utils/stocks';
 import './marketCenter.css';
 import './marketNumberFit.css';
 
@@ -54,9 +54,9 @@ function Panel({ title, extra, children }: { title: string; extra?: ReactNode; c
 }
 
 function StockLink({ quote, date }: { quote: Pick<Quote, 'name' | 'code'>; date?: string | null }) {
-  const { pathname, search } = useLocation();
+  const { pathname, search, state } = useLocation();
   return <Link className="market-instrument" to={stockQuotePath(quote.code.split('.')[0], date ?? undefined)}
-    state={{ stockQuoteReturn: pathname + search }}>
+    state={marketOrigin(pathname, search, state)}>
     <strong>{quote.name}</strong><small>{quote.code}</small>
   </Link>;
 }
@@ -319,7 +319,7 @@ function Sector({ date, code, renderPage }: MarketPageProps & { code: string }) 
     <Panel title="成分股热力图" extra={<SnapshotStamp date={data?.date} />}>
       <MarketHeatmap key={code} items={data?.members ?? []} label="成分股热力图"
         link={(item) => stockQuotePath(item.code.split('.')[0], data?.date ?? undefined)}
-        state={{ stockQuoteReturn: pathname + search }} />
+        state={marketOrigin(pathname, search, state)} />
     </Panel>
     <Panel title="当日成分股">
       {!data?.members.length ? <Empty description="该交易日没有已同步的历史成分股" /> :
@@ -329,12 +329,12 @@ function Sector({ date, code, renderPage }: MarketPageProps & { code: string }) 
 }
 
 function Watchlist({ date, renderPage }: MarketPageProps) {
+  const location = useLocation();
   const [horizon, setHorizon] = useState(10);
   const [draftHorizon, setDraftHorizon] = useState<number | null>(10);
-  const watch = useWatchlist(date);
   const userId = useTokenStore((state) => state.userId);
-  const custom = useQuery({ queryKey: ['account-watchlist', userId, date, horizon],
-    queryFn: () => researchApi.watchlist(date, horizon), enabled: watch.signedIn && horizon !== 10 });
+  const watch = useWatchlist(date);
+  const custom = useAccountWatchlist(date, horizon, horizon !== 10);
   const login = useLoginPath();
   const { message } = App.useApp();
   const codes = [...new Set(watch.items.map(({ stock_code }) => stock_code))];
@@ -375,7 +375,7 @@ function Watchlist({ date, renderPage }: MarketPageProps) {
       <Panel title={watch.items.length ? '我的自选 · ' + watch.items.length + ' 只' : '我的自选'}
         extra={(query.data || watch.date) && <SnapshotStamp date={query.data?.date ?? watch.date} />}>
         {watch.items.length === 0 ? <Empty description="自选列表为空">
-          <Link to={datedPath('/markets/stocks', date)}>浏览股票并添加自选</Link>
+          <Link to={datedPath('/markets/stocks', date)} state={marketOrigin(location.pathname, location.search, location.state)}>浏览股票并添加自选</Link>
         </Empty> : <>
           {watch.signedIn && <>
             <div className="market-watch-stats">
@@ -481,6 +481,7 @@ function ETFHistory({ code, date, renderPage }: MarketPageProps & { code: string
 
 export default function MarketCenter({ view: routeView }: { view: View }) {
   const [params, setParams] = useSearchParams();
+  const location = useLocation();
   const view = routeView === 'overview' && params.get('ranking') === 'turnover' ? 'turnover' : routeView;
   const { code } = useParams();
   const date = params.get('date') || undefined;
@@ -490,7 +491,7 @@ export default function MarketCenter({ view: routeView }: { view: View }) {
   const sectorPage = Number.isSafeInteger(sectorPageValue) && sectorPageValue >= 1 ? sectorPageValue : 1;
   const redirectToStocks = view === 'overview' && (params.has('view') || params.has('q'));
   if (redirectToStocks) {
-    return <Navigate replace to={`/markets/stocks?${params}`} />;
+    return <Navigate replace to={`/markets/stocks?${params}`} state={typeof location.state?.stockQuoteReturn === 'string' ? { stockQuoteReturn: location.state.stockQuoteReturn } : undefined} />;
   }
   const selectDate = (value: string) => setParams((old) => {
     const next = new URLSearchParams(old);
@@ -525,7 +526,7 @@ export default function MarketCenter({ view: routeView }: { view: View }) {
       {navigation.map(([path, title]) => path.startsWith('/markets?') || path === '/markets'
         ? <Link key={path} aria-current={(path === '/markets' ? view === 'overview' : view === 'turnover') ? 'page' : undefined}
           className={(path === '/markets' ? view === 'overview' : view === 'turnover') ? 'active' : undefined} to={datedPath(path, date)}>{title}</Link>
-        : <NavLink key={path} to={datedPath(path, date)}>{title}</NavLink>)}
+        : <NavLink key={path} to={datedPath(path, date)} state={path === '/markets/stocks' ? marketOrigin(location.pathname, location.search, location.state) : undefined}>{title}</NavLink>)}
     </nav>
     {view === 'overview' && <MarketOverview {...pageProps} page={page} onPage={(next) => selectPage('page', next)}
       sectorPage={sectorPage} onSectorPage={(next) => selectPage('sector_page', next)} />}

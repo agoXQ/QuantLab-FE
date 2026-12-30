@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Drawer } from 'antd';
 import { EllipsisOutlined, LeftOutlined, RightOutlined, StarFilled, StarOutlined } from '@ant-design/icons';
-import { useWatchlist, type WatchStock } from '@/store/watchlist';
+import type { useWatchlist, WatchStock } from '@/store/watchlist';
 import { exchangeNames, type StockNavigation } from '@/utils/stocks';
 import PatternScreen from './PatternScreen';
 import StockPrediction from './StockPrediction';
@@ -10,6 +10,7 @@ import RouteButton from './RouteButton';
 
 type Props = {
   code: string;
+  watchlist: ReturnType<typeof useWatchlist>;
   stock?: WatchStock;
   navigation?: StockNavigation;
   date?: string;
@@ -17,9 +18,8 @@ type Props = {
 };
 
 // Keep dialog state outside the drawer. Only the launchers change their placement.
-export default function StockQuoteHeader({ code, stock, navigation: nav, date, lastDay }: Props) {
-  const watch = useWatchlist();
-  const saved = watch.items.some(item => item.stock_code === code);
+export default function StockQuoteHeader({ code, stock, navigation: nav, date, lastDay, watchlist: watch }: Props) {
+  const star = watch.star(code);
   const name = stock?.stock_name || code;
   const heading = useRef<HTMLElement>(null);
   const more = useRef<HTMLButtonElement>(null);
@@ -45,7 +45,6 @@ export default function StockQuoteHeader({ code, stock, navigation: nav, date, l
   }, []);
   const slot = (priority: number, trigger: ReactNode) => direct >= priority ? trigger : sheet &&
     createPortal(<div onClick={() => setMenu(false)}>{trigger}</div>, sheet);
-  const starLabel = saved ? '移出自选' : '加入自选';
   return <>
     <header className="stock-quote-heading" ref={heading}>
       <div className="stock-board-nav">
@@ -63,10 +62,10 @@ export default function StockQuoteHeader({ code, stock, navigation: nav, date, l
           <button aria-label="下一只" aria-keyshortcuts="PageDown" title="下一只 (PageDown)" onClick={nav.next} disabled={!nav.next}><RightOutlined /></button>
         </div>}
         {nav?.list}
-        <Button aria-label={starLabel} aria-pressed={saved} title={starLabel} className="quote-star"
-          loading={watch.pending} disabled={!stock || watch.loading} icon={saved ? <StarFilled /> : <StarOutlined />}
-          onClick={() => stock && (saved ? watch.remove(code) : watch.add(stock))}>
-          <span className="quote-star-name">{starLabel}</span>
+        <Button aria-label={star.label} aria-pressed={watch.known ? star.saved : undefined} title={star.label} className="quote-star"
+          loading={star.busy} disabled={!stock || star.disabled} icon={star.saved ? <StarFilled /> : <StarOutlined />}
+          onClick={() => stock && watch.toggle(stock)}>
+          <span className="quote-star-name">{star.label}</span>
         </Button>
       </div>
       <div className="stock-quote-actions">
