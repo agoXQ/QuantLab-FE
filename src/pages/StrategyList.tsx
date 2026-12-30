@@ -230,7 +230,15 @@ export default function StrategyList() {
                               ? '仅删除该组合，保留全部子策略。'
                               : (a.published ? '此策略将从广场下架。' : '') +
                                 '策略将归档并转为私有，保留历史版本和回测。'}
-                            remove={() => research.deleteAsset(a)}
+                            remove={async () => {
+                              await research.deleteAsset(a);
+                              if (mix) return;
+                              const queryKey = ['forward', uid, 'picker'];
+                              await qc.cancelQueries({ queryKey });
+                              qc.removeQueries({ queryKey });
+                              try { localStorage.setItem('forward-removed-' + uid, String(a.id)); }
+                              catch { /* A focused tab also revalidates with the server. */ }
+                            }}
                             refresh={refreshAssets}
                           />
                         )}

@@ -1,7 +1,7 @@
 import { uniqueKey } from '../hub';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Card, Col, Row, Space, Typography, Skeleton, Tag } from 'antd';
+import { Modal, Button, Card, Col, Row, Space, Typography, Skeleton, Tag } from 'antd';
 import { Link } from 'react-router-dom';
 import { backtestApi } from '@/api/backtest';
 import { strategyApi } from '@/api/strategy';
@@ -11,6 +11,7 @@ import { recent, running, tasks, type Summary } from './project';
 import { jobLabel } from '../shared/backtestLabels';
 import '../shared/research.css';
 
+const BacktestCreate = lazy(() => import('@/pages/BacktestCreate'));
 function DraftRow({ row, primary }: { row: Summary; primary: boolean }) {
   const date = new Date(row.updatedAt).toLocaleString('zh-CN', { hour12: false });
   return (
@@ -33,6 +34,7 @@ function DraftRow({ row, primary }: { row: Summary; primary: boolean }) {
   );
 }
 export function PersonalResearch({ uid }: { uid: number }) {
+  const [selected, selectStrategy] = useState<number | null>(null);
   const [blankPath] = useState(() => '/strategies/new?blank=' + uniqueKey());
   const drafts = useQuery({
     queryKey: ['research', uid, 'drafts'],
@@ -74,6 +76,11 @@ export function PersonalResearch({ uid }: { uid: number }) {
           </RouteButton>
         </Space>
       </div>
+      <Modal open={selected !== null} title="策略回测" width={880} footer={null} onCancel={() => selectStrategy(null)}>
+        {selected !== null && <Suspense fallback={<Skeleton active />}>
+          <BacktestCreate key={selected} strategyId={selected} />
+        </Suspense>}
+      </Modal>
       <Row gutter={[16, 16]}>
         <Col xs={24} md={14}>
           <Card title="继续研究" className="resume-card">
@@ -84,7 +91,10 @@ export function PersonalResearch({ uid }: { uid: number }) {
                     <strong>{strategy.title}</strong>
                     <small>服务器 · {new Date(strategy.updated_at * 1000).toLocaleString()}</small>
                   </div>
-                  <RouteButton to={'/strategies/' + strategy.id + '/edit'}>编辑策略</RouteButton>
+                  <Space wrap>
+                    <RouteButton to={'/strategies/' + strategy.id + '/edit'}>编辑策略</RouteButton>
+                    <Button onClick={() => selectStrategy(strategy.id)}>回测策略</Button>
+                  </Space>
                 </article>
               ) : (
                 <div key={key}>

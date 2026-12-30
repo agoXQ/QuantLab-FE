@@ -1,3 +1,5 @@
+import { FilterNote } from '@/features/FilterNote';
+import { useState } from 'react';
 import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -36,14 +38,25 @@ interface RangeValues {
   rebalance_period: 'daily' | 'weekly' | 'monthly';
 }
 
-export default function BacktestCreate() {
+function submissionWarning(error: Error | null) {
+  if (error instanceof ApiError && error.status === 403) return '当前账号无权使用此策略版本';
+  if (error?.message.includes('DEPENDENCY_UNVERIFIED')) {
+    return error.message.split('DEPENDENCY_UNVERIFIED').pop()?.trim() || '依赖数据尚未通过回测验证';
+  }
+  if (error?.message.includes('OPENING_EVIDENCE_MISSING')) return '开盘限价证据不足';
+  if (error?.message.includes('PREVIEW_CHANGED')) return '预检条件已变化';
+  return null;
+}
+
+export default function BacktestCreate({ strategyId }: { strategyId?: number }) {
+  const [dialogVersion, setDialogVersion] = useState<string | null>(null);
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const qc = useQueryClient();
   const { message } = App.useApp();
-  const sid = Number(id);
-  const requestedVersion = searchParams.get('version_id');
+  const sid = strategyId ?? Number(id);
+  const requestedVersion = strategyId ? dialogVersion : searchParams.get('version_id');
   const [form] = Form.useForm<RangeValues>();
 
   const { data: strategy, isLoading } = useQuery({
@@ -63,6 +76,8 @@ export default function BacktestCreate() {
     : versions?.find((version) => String(version.id) === requestedVersion);
   const missingVersion = requestedVersion !== null && !!versions && !selectedVersion;
   const changeVersion = (versionId: number) => {
+    if (createMutation.isError) createMutation.reset();
+    if (strategyId) return setDialogVersion(String(versionId));
     const params = new URLSearchParams(searchParams);
     params.set('version_id', String(versionId));
     setSearchParams(params, { replace: true });
@@ -71,6 +86,7 @@ export default function BacktestCreate() {
   const createMutation = useMutation({
     mutationFn: async (v: RangeValues) => {
       if (!selectedVersion || versionsError) throw new Error('请选择可用的策略版本');
+      if (strategyId && requestedVersion === null) setDialogVersion(String(selectedVersion.id));
       const start = v.range[0].format('YYYY-MM-DD');
       const end = v.range[1].format('YYYY-MM-DD');
       const jobId = await backtestApi.create({
@@ -78,8 +94,9 @@ export default function BacktestCreate() {
         version_id: selectedVersion.id,
         start_date: start,
         end_date: end,
-        execution_mode: v.execution_mode ?? 'trading',
-        rebalance_period: v.rebalance_period ?? 'weekly',
+        ...(selectedVersion.trading_plan?.version === 2
+          ? { require_plan_version: 2 }
+          : { execution_mode: v.execution_mode, rebalance_period: v.rebalance_period }),
       });
       if (!jobId || jobId <= 0) {
         throw new Error('回测任务创建失败，后端未返回有效任务 ID');
@@ -92,18 +109,20 @@ export default function BacktestCreate() {
       navigate(`/backtests/${jobId}`);
     },
     onError: (e) => {
+      if (submissionWarning(e)) return;
       message.error(e instanceof ApiError ? e.message : e instanceof Error ? e.message : '创建失败');
     },
   });
 
+  const warning = submissionWarning(createMutation.error);
   if (isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (!strategy) return <Empty description="策略不存在" />;
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(`/strategies/${sid}`)} style={{ color: '#8b949e' }}>
+      {!strategyId && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(`/strategies/${sid}`)} style={{ color: '#8b949e' }}>
         返回
-      </Button>
+      </Button>}
 
       <Row gutter={24}>
         <Col xs={24} md={15}>
@@ -129,6 +148,12 @@ export default function BacktestCreate() {
               >
                 <RangePicker style={{ width: '100%' }} />
               </Form.Item>
+              {/\bFILTER\s*\(/i.test(JSON.stringify(selectedVersion ?? {})) && (
+                <Alert type="info" showIcon title={<FilterNote mode="run_start_v1" />} />
+              )}
+              {selectedVersion?.trading_plan?.version === 2 ? (
+                <Alert type="info" showIcon title="使用所选版本的交易计划和调仓规则" />
+              ) : <>
               <Form.Item
                 name="execution_mode"
                 label="回测模型"
@@ -162,6 +187,14 @@ export default function BacktestCreate() {
                   </Form.Item>
                 )}
               </Form.Item>
+              </>}
+              <Alert type="info" showIcon style={{ marginBottom: 16 }} title="先卖后买，按开盘实际可用资金结算"
+                description="未卖出的持仓继续占用名额。普通买单按含费后可支付的整手数缩量，不足一手时拒单。策略另有严格限制时按其执行。" />
+              {warning && (
+                <Alert type="warning" showIcon style={{ marginBottom: 16 }}
+                  title={warning}
+                  description="请核对策略版本和日期后重新提交。本次输入已保留。" />
+              )}
               <Form.Item>
                 <Button
                   type="primary"

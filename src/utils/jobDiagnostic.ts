@@ -25,7 +25,11 @@ const steps: Record<string, string> = {
 export function jobPercent(job: BacktestJob) {
   return job.status === 'COMPLETED' ? 100 : Math.min(99, Math.max(0, Math.round((job.progress ?? 0) * 1000) / 10))
 }
+export function isDelistedHolding(job: BacktestJob) {
+  return job.status === 'FAILED' && (job.error_code === 'DELISTED_HOLDING' || job.error_message === 'DELISTED_HOLDING')
+}
 export function failureText(job: BacktestJob) {
+  if (isDelistedHolding(job)) return '持仓证券已退市，回测已停止。请调整股票池或回测区间后重新预检。'
   if (job.status === "CANCELLED") return "已取消"
   const fields: Record<string,string> = {market_block:'行情块',input_proof:'输入摘要',coverage_digest:'覆盖摘要'}
   const changes = (job.differences ?? []).map(d => fields[d.field] && `${fields[d.field]} ${d.start} 至 ${d.end}（${d.count} 项）`)

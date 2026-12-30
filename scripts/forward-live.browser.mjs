@@ -23,17 +23,12 @@ test('浏览器经网关与 gRPC 在隔离数据库创建、读取及停止账�
     await page.route('**/api/v1/**', async (route) => {
       const req = route.request(),
         path = new URL(req.url());
-      if (path.pathname.startsWith('/api/v1/forward/')) {
+      if (path.pathname.startsWith('/api/v1/forward/') || path.searchParams.get('purpose') === 'forward') {
         const response = await route.fetch({ url: url.origin + path.pathname + path.search });
         responses.push(response.status());
         return route.fulfill({ response });
       }
-      const items = path.pathname.endsWith('/versions')
-        ? [{ id: 2, version_no: 'V3' }]
-        : path.pathname.endsWith('/strategies')
-          ? [{ id: 1, title: '低估值趋势策略', author_id: 71 }]
-          : [];
-      return route.fulfill({ json: { code: 0, data: { items } } });
+      return route.fulfill({ json: { code: 0, data: { items: [] } } });
     });
     await page.goto('/forward/new?strategy=1&version=2');
     await page.getByLabel('策略版本').selectOption('2');

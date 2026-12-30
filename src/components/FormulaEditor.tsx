@@ -25,6 +25,7 @@ const editorSetup = {
 };
 
 interface Props {
+  backtest?: boolean;
   value: string;
   profile?: FormulaProfile;
   onChange: (value: string) => void;
@@ -37,6 +38,7 @@ interface Props {
 }
 
 export default function FormulaEditor({
+  backtest = false,
   value,
   profile = TDX_DAILY_PROFILE,
   onChange,
@@ -68,7 +70,7 @@ export default function FormulaEditor({
   const extensions = useMemo(
     () => [
       ...dslExtensions,
-      ...buildCompletionExtension(functions),
+      ...buildCompletionExtension(functions, backtest),
       EditorView.lineWrapping,
       EditorView.domEventHandlers({
         blur: (_, view) => {
@@ -77,7 +79,7 @@ export default function FormulaEditor({
       }),
       ...(validate ? [diagnosticsGutter] : []),
     ],
-    [functions, validate],
+    [functions, validate, backtest],
   );
 
   useLayoutEffect(() => {

@@ -23,3 +23,12 @@ export function isAvailableFormula(expression: string, offeredFunctions = AVAILA
   }
   return true;
 }
+
+export function backtestFunctions<T extends { supports_backtest?: boolean }>(items: readonly T[]): T[] {
+  return items.filter((item) => item.supports_backtest !== false);
+}
+
+// A function-level hint cannot certify an individual numeric variant.
+export function suggestNumbers(backtest: boolean, fn?: { backtest_hint?: string }): boolean {
+  return !backtest || !fn?.backtest_hint;
+}

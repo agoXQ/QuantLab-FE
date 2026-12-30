@@ -12,6 +12,8 @@ export type Position = {
   pnl: string;
 };
 export type Account = {
+  filter_mode?: string;
+  filter_start?: string;
   account_id: string;
   title: string;
   version_id: string;
@@ -69,6 +71,8 @@ export type Entry = {
   curve: Day[];
 };
 export type Preview = {
+  filter_mode?: string;
+  filter_start?: string;
   first_close: string;
   version_no: string;
   digest: string;

@@ -3,7 +3,27 @@ import type { Strategy, StrategyVersion, Page } from '@/types';
 
 // The gateway normalizes all list responses to { items, cursor } (see
 // doc/API). Single resources keep their wrapper field (e.g. { strategy }).
+type PickerMeta = { forward_filtered?: boolean; next_cursor?: string; has_more?: boolean };
+function pickerMeta(response: object) {
+  const meta = (response as { meta?: PickerMeta }).meta;
+  if (!meta?.forward_filtered) throw new Error('策略可用性尚未核实，请重试');
+  return meta;
+}
+
 export const strategyApi = {
+  forwardList: async (owner: number, cursor: string, signal: AbortSignal) => {
+    const res = await apiClient.get<Page<Pick<Strategy, 'id' | 'title' | 'author_id' | 'status'>>>('/strategies',
+      { params: { purpose: 'forward', author_id: owner, limit: 100, cursor }, signal });
+    const meta = pickerMeta(res);
+    return { items: res.data.items.filter(x => x.author_id === owner && x.status !== 3),
+      next: meta.has_more ? meta.next_cursor : undefined };
+  },
+  forwardVersions: async (id: string, signal: AbortSignal) => {
+    const res = await apiClient.get<Page<StrategyVersion> & { title?: string }>(`/strategies/${id}/versions`,
+      { params: { purpose: 'forward' }, signal });
+    pickerMeta(res);
+    return res.data;
+  },
   planSupport: () => apiClient.get<{version:number}>('/strategies/plan-support').then(r => r.data.version),
   list: (params?: { keyword?: string; sort?: string; author_id?: number; limit?: number; cursor?: string }) =>
     apiClient.get<Page<Strategy>>('/strategies', { params }).then((r) => r.data),

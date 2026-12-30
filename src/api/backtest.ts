@@ -35,7 +35,10 @@ export const backtestApi = {
   getReport: (id: number) =>
     apiClient.get<{ report: PerformanceReport | null; has_report?: boolean }>(`/backtests/${id}/report`).then((r) => requireReport(id, r.data)),
   getOrders: (id: number, params?: { limit?: number; cursor?: string }) =>
-    apiClient.get<Page<BacktestOrder>>(`/backtests/${id}/orders`, { params }).then((r) => r.data),
+    apiClient.get<Page<BacktestOrder>>(`/backtests/${id}/orders`, { params }).then((r) => ({
+      ...r.data,
+      cursor: (r as typeof r & { meta?: Page<BacktestOrder>['cursor'] }).meta ?? r.data.cursor,
+    })),
   getTrades: (id: number, params?: { limit?: number; cursor?: string }) =>
     apiClient.get<Page<Trade>>(`/backtests/${id}/trades`, { params }).then((r) => r.data),
   getPositions: (id: number, params?: { trade_date?: string }) =>

@@ -45,3 +45,8 @@ test('diagnostics and settlement compose into one quota field', t => {
   const merged = execFileSync('git',['merge-file','-p',...files],{encoding:'utf8'})
   assert.equal(merged.match(/quota_status\?/g)?.length,1)
 })
+test('delisting has one safe message in the list and detail',()=>{
+ for(const fields of [{error_code:'DELISTED_HOLDING'},{error_message:'DELISTED_HOLDING'}]){
+   assert.match(failureText({status:'FAILED',retryable:true,...fields}),/持仓证券已退市，回测已停止。请调整股票池或回测区间后重新预检。/)
+ }
+})

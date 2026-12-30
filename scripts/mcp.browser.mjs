@@ -76,6 +76,12 @@ test('settings isolates clients and supports recovery and audit lookup',async t=
  revoked=true;data={revoked:true}
  }
  if(url.pathname.endsWith('/mcp/audit')) data={items:url.searchParams.get('filter')==='abc'?[{request_id:'abc',client_id:'bob',action:'formula_check',outcome:'ok',usage_delta:0,occurred_at:'2026-12-15T00:00:00Z'}]:[]}
+ if(url.pathname.endsWith('/mcp/audit') && url.searchParams.get('filter')==='quota'){
+   data={items:['consumed','refunded','released'].map((outcome,i)=>({
+     request_id:outcome,client_id:'bob',action:'backtest_run',outcome,
+     usage_delta:[1,-1,0][i],occurred_at:'2026-12-15T00:00:00Z'
+   }))}
+ }
  await r.fulfill({json:{code:0,data}})
  })
  await p.goto('/settings/mcp')
@@ -112,6 +118,11 @@ test('settings isolates clients and supports recovery and audit lookup',async t=
  await p.getByText('校验公式').waitFor()
  await p.getByText('技术详情').click()
  await p.getByText('formula_check').waitFor()
+ await p.getByPlaceholder('操作号、请求号或工具名').fill('quota')
+ await p.keyboard.press('Enter')
+ for(const label of ['已扣额','消耗 1 次额度','已返还','返还 1 次额度','已释放']){
+   await p.locator('.qa-event').getByText(label,{exact:true}).waitFor()
+ }
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
 })
 
@@ -175,12 +186,13 @@ test('MCP task link distinguishes dispatch from completion',async t=>{
  p.setDefaultTimeout(5000)
  await p.addInitScript(()=>localStorage.setItem('quantlab-auth',JSON.stringify({state:{accessToken:'fixture',userId:71,isAuthenticated:true},version:0})))
  let status='CREATED'
- await p.route('**/api/v1/**',r=>r.fulfill({json:{code:0,data:{job:{mcp_charged:true,id:21,version_id:15,strategy_id:8,status,formula_profile:'tdx_daily_v1'},config:{}}}}))
+ await p.route('**/api/v1/**',r=>r.fulfill({json:{code:0,data:{job:{mcp_charged:true,quota_status:status==='CREATED'?'held':'released',scheduling:{stage:'QUEUED',queue_position:1},id:21,version_id:15,strategy_id:8,status,formula_profile:'tdx_daily_v1'},config:{}}}}))
  await p.goto('/backtests/21?source=mcp')
- await p.getByText(/已保存，等待派发/).first().waitFor()
+ await p.getByText(/排队第 1 位.*排队中/).first().waitFor()
+ await p.getByText('已预占 1 次回测额度',{exact:true}).waitFor()
  status='FAILED'
  await p.getByText('FAILED',{exact:true}).first().waitFor()
- await p.getByText(/已计入.*任务额度/).first().waitFor()
+ await p.getByText('预占额度已释放，本次未扣额',{exact:true}).waitFor()
 })
 test('historical report gaps never render placeholder zeros as results',async t=>{
  const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error'})
@@ -194,7 +206,7 @@ test('historical report gaps never render placeholder zeros as results',async t=
  await p.route('**/api/v1/**',r=>r.fulfill({json:{code:0,data:{job:{id:21,version_id:15,strategy_id:8,status:'COMPLETED',formula_profile:'tdx_daily_v1'},config:{},has_report:false,report:{job_id:21,annual_return:0},items:[]}}}))
  await p.goto('/backtests/21')
  await p.getByText(/报告数据不可用/).first().waitFor()
- assert.equal(await p.getByText('年化收益',{exact:true}).count(),0)
+ assert.equal(await p.getByText('线性年化收益率',{exact:true}).count(),0)
 })
 test('public MCP guide, verified download and version rollback',async t=>{
  const server=await createServer({server:{host:'127.0.0.1',port:0},logLevel:'error'})

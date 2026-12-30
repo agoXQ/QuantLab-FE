@@ -71,7 +71,7 @@ export default function DslReferencePanel({ profile, onApplyExample }: {
     default:
       entries = functions.map(fn => ({
         name: fn.name, code: `${fn.name}(${fn.params.map(param => param.name).join(', ')})`,
-        description: fn.description, category: fn.category, result: fn.return_type,
+        description: [fn.description, fn.backtest_hint && `回测 · ${fn.backtest_hint}`].filter(Boolean).join(' · '), category: fn.category, result: fn.return_type,
         dependencies: fn.data_dependencies, parameters: fn.params, numbers: numberedOptions(fn.name, functions),
       }));
   }

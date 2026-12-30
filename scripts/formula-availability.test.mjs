@@ -40,3 +40,17 @@ test('formula editors expose the one supported execution profile without a selec
     assert.doesNotMatch(source, /QUANTLAB_PROFILE/, page);
   }
 });
+
+test('backtest completion excludes disabled entries and keeps historical clients compatible', async () => {
+ const input = [{ name: 'MAINBUSINESS', supports_backtest: false }, { name: 'FINANCE', supports_backtest: true }, { name: 'ABS' }];
+ const { backtestFunctions } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+ assert.deepEqual(backtestFunctions(input).map(fn=>fn.name), ['FINANCE','ABS']);
+ assert.equal(input.length, 3);
+});
+
+test('restricted numbered completions have no implicit backtest parameter', async () => {
+  const { suggestNumbers } = await import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
+  assert.equal(suggestNumbers(true, {backtest_hint:'需核对参数'}), false);
+  assert.equal(suggestNumbers(false, {backtest_hint:'需核对参数'}), true);
+  assert.equal(suggestNumbers(true, {}), true);
+});
