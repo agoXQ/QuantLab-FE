@@ -3,6 +3,13 @@ import assert from 'node:assert/strict';
 import * as hub from '../src/features/research/hub.ts';
 import { readFileSync } from 'node:fs';
 const file = (name) => readFileSync(new URL('../src/' + name, import.meta.url), 'utf8');
+test('strategy version labels keep IDs distinct and names intact', () => {
+  for (const value of [1, '1', 'v1', 'V1', 'vv1']) assert.equal(hub.versionLabel(value, 42), 'v1');
+  for (const value of ['v12', 'value-A', 'V2-beta', 'my-v3']) assert.equal(hub.versionLabel(value, 42), value);
+  assert.equal(hub.versionLabel('', 42), '版本 #42');
+  assert.equal(hub.versionLabel(undefined), '—');
+  assert.equal(hub.versionLabel(null, 0), '—');
+});
 test('1.1 navigation and retained filters', () => {
   const layout = file('components/AppLayout.tsx');
   assert.match(layout, /strategies: .*label: '策略中心'/);

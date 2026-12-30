@@ -1,7 +1,21 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { maxAffordableHands } from '../src/pages/trainingLimits.ts';
-import { mergeBars, mergeOrders, terminal } from '../src/pages/trainingSession.ts';
+import { mergeBars, mergeOrders, terminal, trainingProgress } from '../src/pages/trainingSession.ts';
+
+test('derive progress from the server stage, including last day and missing start', () => {
+  const session = { bar_count: 30, current_bar_index: 118, current_stage: 'OPEN_STAGE' };
+  const open = trainingProgress(session, 89);
+  assert.equal(open.current, '第 30 天开盘');
+  assert.equal(open.next, '今日收盘');
+  for (const current_stage of [2, 'CLOSE_STAGE']) {
+    const close = { ...session, current_stage };
+    assert.equal(trainingProgress(close, 89).next, '本局结算');
+    assert.equal(trainingProgress(close, 118).next, '第 2 天开盘');
+    assert.equal(trainingProgress(close).current, '收盘');
+    assert.equal(trainingProgress(close).next, '次日开盘');
+  }
+});
 
 test('fee-inclusive lot limits respect minimum commission and cash boundary', () => {
   const fees = { min_commission: 5, buy_commission_rate: 0.0001 };

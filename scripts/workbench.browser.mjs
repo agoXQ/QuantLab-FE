@@ -41,6 +41,8 @@ async function open({ p, state }) {
         code: 0,
         data: {
           report: {
+            job_id: Number(r.request().url().split('/').at(-2)),
+            annual_return: 0, max_drawdown: 0, volatility: 0, win_rate: 0, sharpe_ratio: 0,
             total_return: 0,
             equity_curve: r.request().url().includes('/40/')
               ? []
@@ -336,6 +338,7 @@ check('templates', async (x) => {
   await p.locator('.wb-config').waitFor({ state: 'hidden' });
   assert.equal(posts.length, 0);
   await p.goto('/strategies/new');
+  await btn('使用此公式').click();
   await btn('策略回测').click();
   await p.locator('#wb-template').selectOption({ label: '七只' });
   await btn('套用').click();
@@ -433,7 +436,8 @@ check('modal-recovery', async (x) => {
   await p.getByLabel('最多持有（只）').fill('9');
   await btn('选股').click();
   await btn('策略回测').click();
-  await btn('运行回测').click();
+  await x.see('请填写选股公式');
+  assert.equal(await btn('运行回测').count(), 0);
   await p.locator('#title').fill('参数保留');
   await p.locator('.cm-content').fill('C>O');
   await btn('仓位').click();

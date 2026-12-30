@@ -1,10 +1,12 @@
 import { firstBarIndex } from './trainingSession';
+import { ApiError } from '@/api/client';
+import LoadState from '@/components/LoadState';
 import TrainingWorkspace from './TrainingWorkspace';
 import Statistic from '@/components/ResponsiveStatistic';
 import RouteButton from '@/components/RouteButton';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alert,
   App,
@@ -33,9 +35,11 @@ import dayjs, { type Dayjs } from 'dayjs';
 import { marketApi } from '@/api/market';
 import type { TradingCalendarDay } from '@/api/market';
 import { strategyApi } from '@/api/strategy';
+import { versionLabel } from '@/features/research/hub';
 import { trainingApi, type CreateTrainingPayload, type TrainingReplayPayload } from '@/api/training';
 import MobileSection from '@/components/MobileSection';
 import MetricCard from '@/components/MetricCard';
+import { ProfitValue } from '@/components/MetricValue';
 import CommunityPublishModal, { type CommunityPublishTarget } from '@/components/CommunityPublishModal';
 import TrainingIndicatorChart from '@/components/TrainingIndicatorChart';
 import { useTokenStore } from '@/store/auth';
@@ -133,6 +137,7 @@ function orderTypeText(type: number | string) {
 }
 
 function orderStatusText(status: number | string) {
+  if (status === 'PENDING' || status === 1) return '待成交';
   if (status === 'FILLED' || status === 2) return '已成交';
   if (status === 'CANCELLED_ORDER' || status === 3) return '已撤单';
   if (status === 'EXPIRED' || status === 4) return '已过期';
@@ -420,6 +425,11 @@ function renderReplayParameters(replay?: TrainingReplayPayload) {
 }
 
 export default function Trainings() {
+  const userId = useTokenStore((state) => state.userId);
+  return userId ? <TrainingPage key={userId} userId={userId} /> : null;
+}
+
+function TrainingPage({ userId }: { userId: number }) {
   const { message } = App.useApp();
   const navigate = useNavigate();
   const mobile = !Grid.useBreakpoint().md;
@@ -431,7 +441,6 @@ export default function Trainings() {
   const mode = Form.useWatch('mode', form);
   const isAuthenticated = useTokenStore((state) => state.isAuthenticated);
   const accessToken = useTokenStore((state) => state.accessToken);
-  const userId = useTokenStore((state) => state.userId);
   const canLoadTraining = isAuthenticated && !!accessToken;
   const sourceStrategyId = Number(searchParams.get('strategy_id') || 0);
   const sourceVersionId = Number(searchParams.get('version_id') || 0);
@@ -475,14 +484,14 @@ export default function Trainings() {
   const [publishTarget, setPublishTarget] = useState<CommunityPublishTarget | null>(null);
 
   const { data: sourceStrategy } = useQuery({
-    queryKey: ['training-source-strategy', sourceStrategyId],
+    queryKey: ['training-source-strategy', userId, sourceStrategyId],
     queryFn: () => strategyApi.get(sourceStrategyId),
     enabled: hasStrategySource,
     staleTime: 60_000,
   });
 
   const { data: sourceVersion } = useQuery({
-    queryKey: ['training-source-version', sourceVersionId],
+    queryKey: ['training-source-version', userId, sourceVersionId],
     queryFn: () => strategyApi.getVersion(sourceVersionId),
     enabled: hasStrategySource,
     staleTime: 60_000,
@@ -496,6 +505,10 @@ export default function Trainings() {
       formula_text: undefined,
     });
   }, [form, hasStrategySource, sourceVersionId]);
+
+  const trainingVersion = sourceStrategy?.id === sourceStrategyId &&
+    sourceVersion?.id === sourceVersionId && sourceVersion.strategy_id === sourceStrategyId
+    ? sourceVersion : undefined;
 
   const activeTraining = useQuery({
     queryKey: ['training-active-session', userId],
@@ -534,21 +547,37 @@ export default function Trainings() {
   });
 
   const { data: overview, refetch: refetchOverview } = useQuery({
-    queryKey: ['training-overview', canLoadTraining],
+    queryKey: ['training-overview', userId],
     queryFn: () => trainingApi.getOverview({ limit: 100 }),
     enabled: canLoadTraining && showTrainingHome,
     staleTime: 30_000,
   });
 
-  const { data: recordsPage, isFetching: recordsFetching, refetch: refetchRecords } = useQuery({
-    queryKey: ['training-records', canLoadTraining, recordPage, recordPageSize, recordFilters],
+  const queryClient = useQueryClient();
+  const records = useQuery({
+    queryKey: ['training-records', userId, recordPage, recordPageSize, recordFilters],
     queryFn: () => trainingApi.listRecords({ page: recordPage, page_size: recordPageSize, ...recordFilters }),
     enabled: canLoadTraining && showTrainingHome,
     staleTime: 15_000,
   });
+  const { data: recordsPage, refetch: refetchRecords } = records;
+  const recordItems = recordsPage?.items ?? emptyRecords;
+  const recordTotal = recordsPage?.total ?? recordItems.length;
+  const filtered = Object.values(recordFilters).some(Boolean);
+  const lastPage = records.isSuccess && records.fetchStatus === 'idle' && recordsPage?.total != null
+    ? Math.max(1, Math.ceil(recordsPage.total / recordPageSize)) : recordPage;
+  useEffect(() => {
+    if (recordPage <= lastPage) return;
+    // A smaller total also invalidates the cached page we are returning to.
+    void queryClient.invalidateQueries({
+      queryKey: ['training-records', userId, lastPage, recordPageSize, recordFilters],
+      refetchType: 'none',
+    });
+    setRecordPage(lastPage);
+  }, [queryClient, userId, recordPage, lastPage, recordPageSize, recordFilters]);
 
   const { data: heatmapItems = emptyHeatmap, refetch: refetchHeatmap } = useQuery({
-    queryKey: ['training-heatmap', canLoadTraining],
+    queryKey: ['training-heatmap', userId],
     queryFn: () => trainingApi.heatmap({ limit: 100 }),
     enabled: canLoadTraining && showTrainingHome,
     staleTime: 30_000,
@@ -781,9 +810,6 @@ export default function Trainings() {
     () => Math.max(0, ...(completionSummary?.replay?.snapshots ?? []).map((snapshot) => snapshot.position_quantity ?? 0)),
     [completionSummary],
   );
-  const recordItems = overview?.recent_records ?? emptyRecords;
-  const filteredRecordItems = recordsPage?.items ?? recordItems;
-  const recordTotal = recordsPage?.total ?? filteredRecordItems.length;
   const recentStats = overview?.summary ?? {
     sample_count: 0,
     win_count: 0,
@@ -877,6 +903,14 @@ export default function Trainings() {
     setRecordPage(1);
     setRecordFilters({});
   };
+
+  const denial = [records.error, records.failureReason].find(
+    (error) => error instanceof ApiError && (error.status === 401 || error.status === 403),
+  );
+  if (showTrainingHome && denial instanceof ApiError) {
+    return <Alert type="error" title={denial.status === 401 ? '请重新登录后查看训练记录' : '无权查看训练记录'}
+      action={<Button loading={records.isFetching} onClick={() => refetchRecords()}>重试</Button>} />;
+  }
 
   if (session) {
     return <TrainingWorkspace key={session.session_id} initial={session} start={trainingStartBarIndex}
@@ -1041,9 +1075,9 @@ export default function Trainings() {
               </div>
               <dl className="training-highlights">
                 {([
-                  ['最佳单局', recentStats.best_record, '#16c784'],
-                  ['最大亏损', recentStats.worst_record, '#ea3943'],
-                ] as const).map(([label, record, color]) => <div key={label}>
+                  ['最佳单局', recentStats.best_record],
+                  ['最差单局', recentStats.worst_record],
+                ] as const).map(([label, record]) => <div key={label}>
                   <dt>{label}</dt>
                   <dd>{record ? <>
                     <strong>{record.security_name || record.symbol || '训练记录'}</strong>
@@ -1051,7 +1085,7 @@ export default function Trainings() {
                       <time dateTime={record.start_trade_date}>{record.start_trade_date}</time>
                       <span>至</span><time dateTime={record.end_trade_date}>{record.end_trade_date}</time>
                     </span>
-                    <span style={{ color }}>{formatSignedMoney(record.profit_amount)} · {formatPercent(record.return_rate)}</span>
+                    <span><ProfitValue value={record.profit_amount} /> · <ProfitValue value={record.return_rate} rate /></span>
                   </> : '—'}</dd>
                 </div>)}
               </dl>
@@ -1073,7 +1107,10 @@ export default function Trainings() {
                 description={
                   <Space orientation="vertical" size={2}>
                     <Text>使用「{sourceStrategy?.title || `策略 #${sourceStrategyId}`}」的选股公式生成训练机会。</Text>
-                    <Text type="secondary">版本：{sourceVersion ? `v${sourceVersion.version_no || sourceVersion.id}` : `#${sourceVersionId}`}；训练过程仍由你手动买卖。</Text>
+                    <Text type="secondary">
+                      {trainingVersion ? (trainingVersion.version_no ? '策略版本 ' : '') +
+                        versionLabel(trainingVersion.version_no, trainingVersion.id) : '策略版本待核对'}。训练过程仍由你手动买卖。
+                    </Text>
                   </Space>
                 }
               />
@@ -1227,32 +1264,35 @@ export default function Trainings() {
                     </Form.Item>
                     <Form.Item>
                       <Space>
-                        <Button type="primary" htmlType="submit" loading={recordsFetching}>查询</Button>
+                        <Button type="primary" htmlType="submit">查询</Button>
                         <Button onClick={resetRecordFilters}>重置</Button>
                       </Space>
                     </Form.Item>
                   </Form>
                 </Card>
-                <Table
-                  rowKey="result_id"
-                  dataSource={filteredRecordItems}
-                  loading={recordsFetching}
-                  pagination={{
-                    current: recordPage,
-                    pageSize: recordPageSize,
-                    total: recordTotal,
-                    showSizeChanger: true,
-                    showTotal: (total) => `共 ${total} 条训练记录`,
-                    onChange: (page, pageSize) => {
-                      setRecordPage(page);
-                      setRecordPageSize(pageSize);
-                    },
-                  }}
-                  size="small"
-                  columns={compactRecordColumns}
-                  tableLayout="fixed"
-                  locale={{ emptyText: '暂无训练记录；创建训练并完成后可在这里复盘' }}
-                />
+                <LoadState query={records} hasContent={recordItems.length > 0} label="训练记录">
+                  {recordPage > lastPage ? <span role="status">正在加载训练记录…</span> : (
+                    <Table
+                      rowKey="result_id"
+                      dataSource={recordItems}
+                      pagination={{
+                        current: recordPage,
+                        pageSize: recordPageSize,
+                        total: recordTotal,
+                        showSizeChanger: true,
+                        showTotal: (total) => `共 ${total} 条训练记录`,
+                        onChange: (page, pageSize) => {
+                          setRecordPage(page);
+                          setRecordPageSize(pageSize);
+                        },
+                      }}
+                      size="small"
+                      columns={compactRecordColumns}
+                      tableLayout="fixed"
+                      locale={{ emptyText: filtered ? '没有匹配的训练记录' : '暂无训练记录，完成训练后可在这里复盘' }}
+                    />
+                  )}
+                </LoadState>
                 <Paragraph type="secondary" style={{ marginBottom: 0 }}>
                   这里用于快速回看最近训练：K线、训练起点、BS买卖点、委托和成交明细会在点击复盘后完整还原。
                 </Paragraph>

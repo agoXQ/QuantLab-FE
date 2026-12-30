@@ -1,4 +1,3 @@
-import { uniqueKey } from '@/features/research/hub';
 import { useRef, useState } from 'react';
 import { App, Alert, Button, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -7,7 +6,7 @@ import { portfolioApi } from '@/api/portfolio';
 import { strategyApi } from '@/api/strategy';
 import { research, type Plan, type Member } from '@/api/researchHub';
 import { useTokenStore } from '@/store/auth';
-import { equalWeights } from '@/features/research/hub';
+import { equalWeights, uniqueKey, versionLabel } from '@/features/research/hub';
 import '@/features/research/hub.css';
 const stages = ['策略选择', '资金分配', '组合调仓', '组合风控'];
 const cycles = [
@@ -94,7 +93,7 @@ function MemberRow({
         value={member.version_id || undefined}
         loading={info.isLoading}
         onChange={(version_id) => update({ ...member, version_id })}
-        options={info.data?.[1].map((v) => ({ value: v.id, label: v.version_no || '#' + v.id }))}
+        options={info.data?.[1].map((v) => ({ value: v.id, label: versionLabel(v.version_no, v.id) }))}
       />
       {allocate ? (
         <InputNumber
@@ -151,7 +150,8 @@ function PlanEditor({ initial }: { initial: Plan }) {
           }),
         )
       ).flat();
-      const valid = pages.filter((a) => a.kind === 'strategy' && a.id > 0 && a.version_id > 0 && a.version?.trim());
+      const valid = pages.filter((a) =>
+        a.kind === 'strategy' && a.id > 0 && a.version_id > 0 && String(a.version ?? '').trim());
       return Array.from(new Map(valid.map((a) => [a.id, a])).values());
     },
   });
@@ -266,7 +266,7 @@ function PlanEditor({ initial }: { initial: Plan }) {
                   notFoundContent={choices.isFetching ? '正在加载候选…' : choices.isError ? null : emptyMessage}
                   placeholder="＋ 搜索我的策略或公开策略"
                   value={null}
-                  options={available.map((x) => ({ value: x.id, label: x.name + ' · ' + x.version }))}
+                  options={available.map((x) => ({ value: x.id, label: x.name + ' · ' + versionLabel(x.version, x.version_id) }))}
                   onChange={(id) => {
                     const a = available.find((x) => x.id === Number(id));
                     if (!a) return;

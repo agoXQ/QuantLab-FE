@@ -1,4 +1,5 @@
 import Statistic from '@/components/ResponsiveStatistic';
+import { jobColor, jobLabel } from '@/features/research/shared/backtestLabels';
 import { useMemo, useState } from 'react';
 import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -22,6 +23,7 @@ import {
 } from 'antd';
 import { ArrowLeftOutlined, ForkOutlined, PlayCircleOutlined, EditOutlined, ThunderboltOutlined, ShareAltOutlined, FilterOutlined } from '@ant-design/icons';
 import { strategyApi } from '@/api/strategy';
+import { versionLabel } from '@/features/research/hub';
 import { backtestApi } from '@/api/backtest';
 import { trainingApi } from '@/api/training';
 import { ApiError } from '@/api/client';
@@ -60,14 +62,6 @@ function formatPercent(value?: number) {
 function formatMoney(value?: number) {
   const amount = value ?? 0;
   return `${amount >= 0 ? '+' : ''}${amount.toFixed(2)}`;
-}
-
-function backtestStatusColor(status?: string) {
-  if (status === 'SUCCESS' || status === 'COMPLETED') return 'green';
-  if (status === 'FAILED') return 'red';
-  if (status === 'RUNNING' || status === 'QUEUED') return 'processing';
-  if (status === 'CANCELLED') return 'orange';
-  return 'default';
 }
 
 function isCompletedBacktest(status?: string) {
@@ -124,7 +118,7 @@ export default function StrategyDetail() {
 
   const latestVersion = useMemo(() => versions?.[0], [versions]);
   const activeVersion = useMemo(
-    () => versions?.find((version) => version.id === selectedVersionId) ?? latestVersion,
+    () => selectedVersionId ? versions?.find((version) => version.id === selectedVersionId) : latestVersion,
     [latestVersion, selectedVersionId, versions],
   );
 
@@ -173,8 +167,8 @@ export default function StrategyDetail() {
 
   const backtestColumns = useMemo<TableColumnsType<BacktestJob>>(() => [
     { title: '任务', dataIndex: 'id', width: 80, render: (value: number) => `#${value}` },
-    { title: '版本', dataIndex: 'version_id', width: 80, render: (value: number) => value ? `v${versions?.find((item) => item.id === value)?.version_no || value}` : '--' },
-    { title: '状态', dataIndex: 'status', width: 110, render: (value: string) => <Tag color={backtestStatusColor(value)}>{value || 'UNKNOWN'}</Tag> },
+    { title: '版本', dataIndex: 'version_id', width: 80, render: (value: number) => versionLabel(versions?.find((item) => item.id === value)?.version_no, value) },
+    { title: '状态', dataIndex: 'status', width: 110, render: (value: string) => <Tag color={jobColor(value)}>{jobLabel(value)}</Tag> },
     { title: '区间', render: (_, record) => `${record.start_date} → ${record.end_date}` },
     { title: '进度', dataIndex: 'progress', width: 100, align: 'right' as const, render: (value?: number) => formatPercent(value ?? 0) },
     { title: '创建时间', dataIndex: 'created_at', width: 120, render: (value: number) => value ? dayjs.unix(value).format('YYYY-MM-DD') : '--' },
@@ -183,7 +177,7 @@ export default function StrategyDetail() {
 
   const trainingColumns = useMemo<TableColumnsType<TrainingResult>>(() => [
     { title: '训练标的', render: (_, record) => record.security_name || record.symbol || '--' },
-    { title: '版本', dataIndex: 'source_version_id', width: 80, render: (value: number) => value ? `v${versions?.find((item) => item.id === value)?.version_no || value}` : '--' },
+    { title: '版本', dataIndex: 'source_version_id', width: 80, render: (value: number) => versionLabel(versions?.find((item) => item.id === value)?.version_no, value) },
     { title: '收益', dataIndex: 'profit_amount', width: 110, align: 'right' as const, render: (value: number) => <Text style={{ color: value >= 0 ? '#16c784' : '#ea3943' }}>{formatMoney(value)}</Text> },
     { title: '收益率', dataIndex: 'return_rate', width: 100, align: 'right' as const, render: (value: number) => formatPercent(value) },
     { title: '胜负', dataIndex: 'is_win', width: 80, render: (value: boolean) => <Tag color={value ? 'green' : 'red'}>{value ? '胜' : '负'}</Tag> },
@@ -197,7 +191,7 @@ export default function StrategyDetail() {
       title: '版本',
       dataIndex: ['version', 'version_no'],
       width: 90,
-      render: (_, record) => <Text strong>v{record.version.version_no || record.version.id}</Text>,
+      render: (_, record) => <Text strong>{versionLabel(record.version.version_no, record.version.id)}</Text>,
     },
     { title: '公式口径', width: 148, render: (_, record) => formulaProfileLabel(record.version.formula_profile) },
     { title: '创建时间', width: 120, render: (_, record) => dayjs.unix(record.version.created_at).format('YYYY-MM-DD') },
@@ -234,7 +228,7 @@ export default function StrategyDetail() {
   const isOwner = !!meId && meId === strategy.author_id;
   const authorText = strategy.author_name || (strategy.author_id ? `用户 #${strategy.author_id}` : '匿名用户');
   const activeScopeText = selectedVersionId
-    ? `当前仅统计 v${activeVersion?.version_no || selectedVersionId}`
+    ? `当前仅统计 ${versionLabel(activeVersion?.version_no, activeVersion?.id)}`
     : '当前统计全部版本';
 
   return (
@@ -317,7 +311,7 @@ export default function StrategyDetail() {
               style={{ width: 180 }}
               value={selectedVersionId}
               onChange={setSelectedVersionId}
-              options={(versions ?? []).map((version) => ({ label: `v${version.version_no || version.id}`, value: version.id }))}
+              options={(versions ?? []).map((version) => ({ label: versionLabel(version.version_no, version.id), value: version.id }))}
             />
             {selectedVersionId && <Button size="small" onClick={() => setSelectedVersionId(undefined)}>查看全部</Button>}
           </Space>

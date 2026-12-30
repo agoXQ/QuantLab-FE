@@ -21,6 +21,7 @@ import {
 import { ArrowLeftOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { strategyApi } from '@/api/strategy';
+import { versionLabel } from '@/features/research/hub';
 import { backtestApi } from '@/api/backtest';
 import { ApiError } from '@/api/client';
 import { formulaProfileLabel } from '@/dsl/profile';
@@ -195,7 +196,7 @@ export default function BacktestCreate() {
                 placeholder="选择策略版本"
                 options={(versions ?? []).map(({ id, version_no }) => ({
                   value: id,
-                  label: `v${String(version_no ?? id).replace(/^v/i, '')}`,
+                  label: versionLabel(version_no, id),
                 }))}
                 style={{ width: '100%' }}
               />

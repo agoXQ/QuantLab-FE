@@ -1,7 +1,7 @@
 import LoadState from '@/components/LoadState';
+import { jobLabel } from '@/features/research/shared/backtestLabels';
 import DeleteMenu from '@/features/research/DeleteMenu';
 import RunDialog, { type Target } from '@/features/research/RunDialog';
-import { uniqueKey } from '@/features/research/hub';
 import { useState } from 'react';
 import { Alert, App, Button, Dropdown, Empty, Input, Select, Tag } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -10,7 +10,7 @@ import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
 import { strategyApi } from '@/api/strategy';
 import { research, type Asset } from '@/api/researchHub';
-import { assetKey, initialTab, tabs } from '@/features/research/hub';
+import { assetKey, initialTab, tabs, uniqueKey, versionLabel } from '@/features/research/hub';
 import { Metrics, colors } from '@/features/research/Metrics';
 import Backtests from './Backtests';
 import '@/features/research/hub.css';
@@ -161,9 +161,9 @@ export default function StrategyList() {
                         </h3>
                         <small>
                           {a.version_id
-                            ? a.version
+                            ? mix && a.version
                               ? 'V' + a.version.replace(/^v/i, '')
-                              : '版本 #' + a.version_id
+                              : versionLabel(a.version, a.version_id)
                             : '未保存版本'}{' '}
                           · {a.published ? '已发布' : '草稿'}
                           {mix ? ' · ' + (a.members?.length || 0) + ' 个子策略' : ''}
@@ -197,7 +197,7 @@ export default function StrategyList() {
                                   ? '暂无报告'
                                   : a.summary.status === 'FAILED'
                                     ? '回测失败'
-                                    : '回测状态 · ' + a.summary.status}
+                                    : <>回测状态 · {jobLabel(a.summary.status)}</>}
                           </small>
                         )}
                       </div>

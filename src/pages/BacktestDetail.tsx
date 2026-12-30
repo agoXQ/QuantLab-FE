@@ -1,4 +1,5 @@
 import { failureText, jobPercent, phaseText, previewLink } from '@/utils/jobDiagnostic';
+import { daily, jobColor, jobLabel, orderLabel, reason, sideColor, sideLabel, signalLabel } from '@/features/research/shared/backtestLabels';
 import { useState } from 'react';
 import { Select } from 'antd';
 import { queueText } from '@/utils/queueText';
@@ -24,6 +25,7 @@ import {
 import { ArrowLeftOutlined, LineChartOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { backtestApi } from '@/api/backtest';
+import { versionLabel } from '@/features/research/hub';
 import { replayIsActive, replayLabel, replayReason } from '@/utils/replayMigration';
 import { QUANTLAB_PROFILE, resolveFormulaProfile, formulaProfileLabel } from '@/dsl/profile';
 import MobileSection from '@/components/MobileSection';
@@ -33,14 +35,6 @@ import EquityChart from '@/components/EquityChart';
 import type { BacktestOrder, Trade, Position, BacktestExplanation } from '@/types';
 
 const { Title, Text } = Typography;
-
-const statusColor: Record<string, string> = {
-  COMPLETED: 'green',
-  RUNNING: 'processing',
-  QUEUED: 'default',
-  FAILED: 'red',
-  CANCELLED: 'orange',
-};
 
 function finiteNumber(value: unknown): number | null {
   const num = typeof value === 'number' ? value : Number(value);
@@ -155,18 +149,18 @@ export default function BacktestDetail() {
   const backtestOrderColumns = [
     { title: '提交时间', dataIndex: 'submitted_at', width: 160, render: formatTimestamp },
     { title: '代码', dataIndex: 'stock_code', width: 100, render: (c: string) => <Text style={{ fontFamily: 'monospace' }}>{c || '—'}</Text> },
-    { title: '方向', dataIndex: 'side', width: 80, render: (v: string) => <Tag color={v === 'BUY' ? 'green' : 'red'}>{v || '—'}</Tag> },
+    { title: '方向', dataIndex: 'side', width: 80, render: (v: string) => <Tag color={sideColor(v)}>{sideLabel(v)}</Tag> },
     { title: '数量', dataIndex: 'quantity', width: 100, align: 'right' as const, render: (q: number) => <Text style={{ fontFamily: 'monospace' }}>{formatInteger(q)}</Text> },
     {
       title: '状态',
       dataIndex: 'status',
       width: 110,
-      render: (v: string) => <Tag color={v === 'FILLED' ? 'green' : v === 'REJECTED' ? 'red' : v === 'PENDING' ? 'gold' : 'default'}>{v || '—'}</Tag>,
+      render: (v: string) => <Tag color={v === 'FILLED' ? 'green' : v === 'REJECTED' ? 'red' : v === 'PENDING' ? 'gold' : 'default'}>{orderLabel(v)}</Tag>,
     },
     { title: '成交价', dataIndex: 'filled_price', width: 100, align: 'right' as const, render: (v: number) => formatNumber(v) },
     { title: '成交数', dataIndex: 'filled_qty', width: 100, align: 'right' as const, render: formatInteger },
     { title: '成交时间', dataIndex: 'filled_at', width: 160, render: formatTimestamp },
-    { title: '原因', dataIndex: 'reason', render: (v: string) => v || '—' },
+    { title: '原因', dataIndex: 'reason', render: reason },
   ];
 
   const positionColumns = [
@@ -193,24 +187,24 @@ export default function BacktestDetail() {
 
   const signalColumns = [
     { title: '代码', dataIndex: 'stock_code', width: 110, render: (c: string) => <Text style={{ fontFamily: 'monospace' }}>{c || '—'}</Text> },
-    { title: '动作', dataIndex: 'action', width: 90, render: (v: string) => <Tag color={v === 'BUY' ? 'green' : v === 'SELL' ? 'red' : 'default'}>{v || '—'}</Tag> },
+    { title: '动作', dataIndex: 'action', width: 90, render: (v: string) => <Tag color={sideColor(v)}>{signalLabel(v)}</Tag> },
     { title: '分数', dataIndex: 'score', width: 100, align: 'right' as const, render: (v: number) => formatNumber(v, 4) },
-    { title: '来源', dataIndex: 'reason', width: 120, render: (v: string) => v || '—' },
+    { title: '来源', dataIndex: 'reason', width: 120, render: reason },
   ];
 
   const orderColumns = [
     { title: '代码', dataIndex: 'stock_code', width: 110, render: (c: string) => <Text style={{ fontFamily: 'monospace' }}>{c || '—'}</Text> },
-    { title: '方向', dataIndex: 'side', width: 80, render: (v: string) => <Tag color={v === 'BUY' ? 'green' : 'red'}>{v || '—'}</Tag> },
+    { title: '方向', dataIndex: 'side', width: 80, render: (v: string) => <Tag color={sideColor(v)}>{sideLabel(v)}</Tag> },
     { title: '数量', dataIndex: 'quantity', width: 100, align: 'right' as const, render: formatInteger },
     { title: '价格', dataIndex: 'price', width: 100, align: 'right' as const, render: (v: number) => formatNumber(v) },
-    { title: '状态', dataIndex: 'status', width: 110, render: (v: string) => <Tag color={v === 'FILLED' ? 'green' : v === 'REJECTED' ? 'red' : 'default'}>{v || '—'}</Tag> },
-    { title: '原因', dataIndex: 'reason', render: (v: string) => v || '—' },
+    { title: '状态', dataIndex: 'status', width: 110, render: (v: string) => <Tag color={v === 'FILLED' ? 'green' : v === 'REJECTED' ? 'red' : 'default'}>{orderLabel(v)}</Tag> },
+    { title: '原因', dataIndex: 'reason', render: reason },
   ];
 
   const explanationColumns = [
     { title: '交易日', dataIndex: 'trade_date', width: 120 },
     { title: '评估', dataIndex: 'evaluated', width: 90, render: (v: boolean) => <Tag color={v ? 'green' : 'default'}>{v ? '已评估' : '跳过'}</Tag> },
-    { title: '触发原因', dataIndex: 'rebalance_reason', width: 150, render: (v: string) => v || '—' },
+    { title: '触发原因', dataIndex: 'rebalance_reason', width: 150, render: daily },
     { title: '股票池', dataIndex: 'universe_size', width: 90, align: 'right' as const, render: formatInteger },
     { title: '买入信号', width: 100, align: 'right' as const, render: (_: unknown, r: BacktestExplanation) => formatInteger(r.buy_signals?.length ?? 0) },
     { title: '提交订单', width: 100, align: 'right' as const, render: (_: unknown, r: BacktestExplanation) => formatInteger(r.submitted_orders?.length ?? 0) },
@@ -226,6 +220,9 @@ export default function BacktestDetail() {
         <Descriptions.Item label="总资产">{formatInteger(record.portfolio_snapshot?.total_asset)}</Descriptions.Item>
         <Descriptions.Item label="持仓数">{formatInteger(record.portfolio_snapshot?.position_count)}</Descriptions.Item>
       </Descriptions>
+      {record.trades?.map((trade, i) => (
+        <div key={i}>当日成交 · {trade.stock_code} {sideLabel(trade.side)} {formatInteger(trade.quantity)} 股</div>
+      ))}
       <Table
           scroll={{ x: 'max-content' }}
         title={() => <Text strong>信号（买入 / 卖出 / 排名）</Text>}
@@ -266,8 +263,8 @@ export default function BacktestDetail() {
               重试任务
             </Button>
           )}
-          <Tag bordered={false} color={statusColor[job.status] ?? 'default'} style={{ fontSize: 12 }}>
-            {job.status}
+          <Tag bordered={false} color={jobColor(job.status)} style={{ fontSize: 12 }}>
+            {jobLabel(job.status)}
           </Tag>
         </Space>
       </div>
@@ -293,7 +290,7 @@ export default function BacktestDetail() {
           <Title level={5} style={{ margin: 0 }}>回测 #{job.id}</Title>
           <Text style={{ color: '#8b949e', fontSize: 12 }}>
             策略 <a onClick={() => navigate(`/strategies/${job.strategy_id}`)} style={{ color: '#16c784' }}>#{job.strategy_id}</a>
-            {' · '}版本 #{job.version_id}
+            {' · '}{versionLabel(undefined, job.version_id)}
           </Text>
         </Space>
         <Divider style={{ margin: '16px 0' }} />
@@ -379,7 +376,8 @@ export default function BacktestDetail() {
                 style={{ margin: '16px 0' }}
               />
             ) : (
-              <Empty description={job.status === 'RUNNING' ? '回测运行中，自动刷新中…' : '等待执行…'} style={{ padding: 32 }} />
+              <Empty description={job.status === 'RUNNING' ? '回测运行中，自动刷新中…' :
+                running || job.status === 'CREATED' ? '等待执行…' : '暂无报告'} style={{ padding: 32 }} />
             )}
           </Card>
         )

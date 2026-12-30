@@ -22,7 +22,7 @@ test('backtest detail',async t=>{
  let reads=0
  p.on('request',r=>{if(r.url().includes('/21/report'))reads++})
  Object.assign(job,{mcp_charged:true,quota_status:"pending",status:'RUNNING',stage:'POST_RUN_VERIFICATION',stage_elapsed_ms:3500,progress:.999})
- let text=await open('RUNNING')
+ let text=await open('运行中')
  assert.doesNotMatch(text,/100%/)
  assert.equal(reads,0);assert.match(text,/待核对/)
  assert.match(text,/执行后校验.*3 秒/)

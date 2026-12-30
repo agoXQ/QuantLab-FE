@@ -1,3 +1,10 @@
+// The version number is a label. Only pass an ID already visible to this user.
+export function versionLabel(raw?: string | number | null, visibleId?: number) {
+  const text = String(raw ?? '');
+  if (!text.trim()) return visibleId && visibleId > 0 ? '版本 #' + visibleId : '—';
+  return text.replace(/^v*(\d+)$/i, 'v$1');
+}
+
 export const tabs = [
   ['mine', '我的策略'],
   ['square', '策略广场'],

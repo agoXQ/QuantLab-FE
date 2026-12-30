@@ -6,11 +6,19 @@ const { Title, Text } = Typography;
 export default function NotFound() {
   const navigate = useNavigate();
   return (
-    <div style={{ textAlign: 'center', padding: 120 }}>
-      <Title style={{ color: '#484f58' }}>404</Title>
-      <Text type="secondary">页面不存在</Text>
-      <br />
-      <Button type="primary" onClick={() => navigate('/')} style={{ marginTop: 16 }}>返回首页</Button>
-    </div>
+    <main style={{
+      minHeight: '100dvh', background: '#0b0e11', padding: 20,
+      display: 'grid', alignContent: 'center', justifyItems: 'center', gap: 16,
+    }}>
+      <Title style={{ color: '#e6edf3', margin: 0 }}>404</Title>
+      <Text style={{ color: '#adbdcb' }}>页面不存在</Text>
+      <Button
+        type="primary"
+        onClick={() => navigate('/')}
+        style={{ minHeight: 44, color: '#032c21', background: '#46dbab', fontWeight: 600 }}
+      >
+        返回首页
+      </Button>
+    </main>
   );
 }

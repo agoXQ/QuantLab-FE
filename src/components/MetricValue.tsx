@@ -1,8 +1,14 @@
 // Colors a numeric value by sign: green for positive (returns), red
 // for negative, muted for zero. The platform's semantic palette.
 import { Typography } from 'antd';
+import { roundedMetric } from '@/utils/metricDisplay';
 
 const { Text } = Typography;
+
+export function ProfitValue({ value, rate = false }: { value?: number | null; rate?: boolean }) {
+  const amount = roundedMetric(value, rate ? 100 : 1);
+  return amount === null ? '—' : <MetricValue value={amount} suffix={rate ? '%' : undefined} />;
+}
 
 interface Props {
   value: number;

@@ -71,6 +71,9 @@ async function run(browser, width, height, closed = false) {
     trades: [],
   };
   const writes = [];
+  const feedback = process.argv.includes('--feedback');
+  const lostAdvanceReply = feedback && width === 390;
+  if (feedback) session.bar_count = 30;
   let historyQueries = 0;
   const result = {
     session_id: '1',
@@ -114,18 +117,33 @@ async function run(browser, width, height, closed = false) {
       result.bankrupt_after_completed = session.status === 7;
       return ok({ session });
     }
-    if (action === 'orders') session.orders = [{ ...req.postDataJSON(), order_id: 'o', status: 'PENDING' }];
+    if (action === 'orders') {
+      const order = { ...req.postDataJSON(), order_id: String(session.orders.length + 1), status: feedback ? 1 : 'PENDING' };
+      session.orders.push(order);
+      return ok({ session, order });
+    }
     if (action === '1' && !fail && !refreshFailed) {
       refreshFailed = true;
+      if (!lostAdvanceReply) session.current_stage = 'OPEN_STAGE'; // Same stage, different encoding.
       return route.fulfill({ status: 503, json: { code: 503 } });
     }
     if (action === 'advance') {
-      if (fail) {
+      if (feedback && session.current_stage === 2) {
+        session.current_bar_index++;
+        session.current_stage = 'OPEN_STAGE';
+        bars.push({ ...bars[89], bar_index: 90, trade_date: '2025-04-02', partial: true });
+        return ok({ session });
+      }
+      if (fail && !feedback) {
         fail = false;
         return route.fulfill({ status: 503, json: { code: 503 } });
       }
       session.current_stage = 2;
       bars[89].partial = false;
+      if (lostAdvanceReply) {
+        fail = false;
+        return route.abort('timedout');
+      }
     }
     if (action === 'cancel') session.orders[0].status = 'CANCELLED_ORDER';
     if (action === 'complete') {
@@ -162,6 +180,32 @@ async function run(browser, width, height, closed = false) {
   await page.locator('canvas').first().waitFor();
   await page.mouse.move(2, 2);
   await page.waitForTimeout(350);
+  if (feedback) {
+    const status = page.locator('.tw-foot [role="status"]');
+    assert.match(await status.innerText(), /当前 第 1 天开盘.*下一步 今日收盘/);
+    await button(/半仓买入/).click();
+    if (lostAdvanceReply) {
+      await button('刷新状态').click();
+      await button('观望至次日开盘').waitFor();
+      assert.deepEqual(writes, ['orders', 'advance']);
+    }
+    await button('观望至次日开盘').waitFor();
+    assert.match(await status.innerText(), /当前 第 1 天收盘.*下一步 第 2 天开盘/);
+    await button(/委托与成交.*1 待成交/).click();
+    await text('待成交').waitFor();
+    await button('撤单').click();
+    await text('已撤单').waitFor();
+    await page.keyboard.press('Escape');
+    const useOrder = width === 1366;
+    await button(useOrder ? /半仓买入/ : '观望至次日开盘').click();
+    await button('观望至今日收盘').waitFor();
+    assert.match(await status.innerText(), /当前 第 2 天开盘.*下一步 今日收盘/);
+    assert.deepEqual(writes, ['orders', 'advance', 'cancel', ...(useOrder ? ['orders'] : []), 'advance']);
+    assert.deepEqual(errors, []);
+    await page.close();
+    console.log(width, 'feedback PASS');
+    return;
+  }
   const board = button(/^看板$/);
   const tools = button(/^指标$/);
   async function openTools() {
@@ -495,6 +539,7 @@ async function run(browser, width, height, closed = false) {
   await button('观望至次日开盘').waitFor();
   assert.deepEqual(writes, ['orders', 'advance', 'advance']);
   await button(/委托与成交.*1 待成交/).click();
+  await text('待成交').waitFor();
   await button('撤单').click();
   await text('已撤单').waitFor();
   await page.keyboard.press('Escape');
@@ -566,6 +611,10 @@ async function run(browser, width, height, closed = false) {
 (async () => {
   const browser = await chromium.launch();
   try {
+    if (process.argv.includes('--feedback')) {
+      for (const size of [[656,665], [390,844], [1366,768]]) await run(browser, ...size);
+      return;
+    }
     if (process.argv.includes('--layout')) {
       for (const size of [[656,665], [360,740], [390,844], [697,665], [977,665], [1366,768]])
         await run(browser, ...size);

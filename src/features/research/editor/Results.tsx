@@ -4,21 +4,15 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import type { BacktestJob, PerformanceReport } from '@/types';
 import { backtestApi as api } from '@/api/backtest';
+import { versionLabel } from '../hub';
 import { planSignature } from './studio';
 import { restore, signature, usable, type Settings } from './policy';
 import { useTokenStore } from '@/store/auth';
+import { daily, decisionModes, jobLabel, orderLabel, reason, sideLabel, signalLabel } from '../shared/backtestLabels';
 
 const Curve = lazy(() => import('./WorkbenchCurve'));
 const tabs = ['回测结果', '订单', '成交', '持仓', '决策日志', '历史回测', '版本对比'];
 const percent = (v: number) => (Number.isFinite(v) ? (v * 100).toFixed(2) + '%' : '—');
-const stateLabel: Record<string, string> = {
-  CREATED: '已创建',
-  QUEUED: '排队中',
-  RUNNING: '运行中',
-  FAILED: '失败',
-  COMPLETED: '已完成',
-  CANCELLED: '已取消',
-};
 const active = (v?: string) => !!v && ['CREATED', 'QUEUED', 'RUNNING'].includes(v);
 const owned = (job: BacktestJob, uid: number, sid: number) => job?.strategy_id === sid && job.user_id === uid;
 const labels: Record<keyof Settings, string> = {
@@ -39,8 +33,7 @@ const choices: Record<string, string> = {
   weekly: '每周',
   daily: '每日',
   monthly: '每月',
-  rotate: '换股',
-  weight: '仅调整权重',
+  ...decisionModes,
 };
 function SnapshotFields({ value, previous }: { value: Settings; previous?: Settings }) {
   const keys = (Object.keys(labels) as (keyof Settings)[]).filter(
@@ -117,46 +110,6 @@ function Metrics({ r }: { r: PerformanceReport }) {
     </div>
   );
 }
-const translation: Record<string, string> = {
-  BUY: '买入',
-  SELL: '卖出',
-  FILLED: '已成交',
-  PENDING: '待成交',
-  REJECTED: '已拒绝',
-  CANCELED: '已取消',
-  entry: '建仓',
-  add: '加仓',
-  trim: '减仓',
-  exit: '清仓',
-  liquidate: '强制清仓',
-  rebalance: '调仓',
-  rotate_out: '换股移出',
-  entry_condition_false: '未满足买入条件',
-  held_or_pending: '持有或待成交',
-  below_lot: '不足一手',
-  no_price: '无报价',
-  no_budget: '无可用预算',
-  not_selected: '未入选',
-  budget_gap: '超出预算',
-};
-function reason(raw = '') {
-  const [action, target] = raw.split(' target=');
-  return (translation[action] || action) + (target ? '，目标 ' + target + ' 股' : '');
-}
-function daily(raw = '') {
-  const match = /^v1:(signal|weight|rotate) select=(true|false) freeze=(true|false) exit=(true|false)$/.exec(
-    raw,
-  );
-  if (!match) return raw;
-  return [
-    choices[match[1]] || '信号交易',
-    match[2] === 'true' ? '执行选股' : '跳过选股',
-    match[3] === 'true' && '禁止增仓',
-    match[4] === 'true' && '强制清仓',
-  ]
-    .filter(Boolean)
-    .join(' · ');
-}
 async function details(id: number, tab: number) {
   if (tab === 1)
     return (
@@ -164,9 +117,9 @@ async function details(id: number, tab: number) {
         head={['标的', '方向', '数量', '状态', '说明']}
         rows={(await api.getOrders(id)).items.map((o) => [
           o.stock_code,
-          reason(o.side),
+          sideLabel(o.side),
           o.quantity,
-          reason(o.status),
+          orderLabel(o.status),
           reason(o.reason),
         ])}
       />
@@ -200,14 +153,15 @@ async function details(id: number, tab: number) {
   const logs = await api.getExplanations(id);
   return (
     <DataTable
-      head={['交易日', '运行决策', '候选与原因', '提交订单']}
+      head={['交易日', '运行决策', '信号与原因', '提交订单', '当日成交']}
       rows={logs.map((o) => [
         o.trade_date,
         daily(o.rebalance_reason),
-        o.buy_signals?.map((s) => s.stock_code + ' ' + reason(s.reason)).join(' · '),
-        o.submitted_orders
-          ?.map((s) => s.stock_code + ' ' + reason(s.side) + ' ' + s.quantity + ' ' + reason(s.reason))
-          .join(' · '),
+        [...(o.buy_signals ?? []), ...(o.sell_signals ?? []), ...(o.ranking_signals ?? [])].map((s, i) =>
+          <div key={i}>{s.stock_code} {signalLabel(s.action)} {reason(s.reason)}</div>),
+        o.submitted_orders?.map((s, i) =>
+          <div key={i}>{s.stock_code} {sideLabel(s.side)} {s.quantity} {orderLabel(s.status)} {reason(s.reason)}</div>),
+        o.trades?.map((t, i) => <div key={i}>{t.stock_code} {sideLabel(t.side)} {t.quantity} 股</div>),
       ])}
     />
   );
@@ -303,9 +257,9 @@ export default function Results({
           head={['任务', '策略版本', '区间', '状态', '操作']}
           rows={jobs.map((j) => [
             j.id,
-            '#' + j.version_id,
+            versionLabel(undefined, j.version_id),
             j.start_date + ' 至 ' + j.end_date,
-            stateLabel[j.status] || j.status,
+            jobLabel(j.status),
             <Button
               onClick={() => {
                 setJob(j.id);
@@ -324,7 +278,7 @@ export default function Results({
     if (!job) return <Spin />;
     if (active(job.status)) return <Progress percent={Math.floor((job.progress ?? 0) * 100)} />;
     if (!done)
-      return <Alert type="warning" title={job.error_message || stateLabel[job.status] || job.status} />;
+      return <Alert type="warning" title={job.error_message || jobLabel(job.status)} />;
     if (tab > 0 && tab < 5) return detail.isError ? failure(detail) : (detail.data ?? <Spin />);
     if (report.isError) return failure(report);
     if (!r) return <Spin />;
@@ -342,7 +296,7 @@ export default function Results({
               .filter((j) => j.id !== id && j.status === 'COMPLETED')
               .map((j) => (
                 <option key={j.id} value={j.id}>
-                  任务 #{j.id} · 版本 #{j.version_id}
+                  任务 #{j.id} · {versionLabel(undefined, j.version_id)}
                 </option>
               ))}
           </select>
@@ -364,7 +318,7 @@ export default function Results({
                     ] as const
                   ).map(([j, m]) => [
                     j.id,
-                    j.version_id,
+                    versionLabel(undefined, j.version_id),
                     j.start_date + ' 至 ' + j.end_date,
                     percent(m.total_return),
                     percent(m.max_drawdown),
@@ -404,7 +358,7 @@ export default function Results({
         <Space wrap>
           <b>任务 #{job.id}</b>
           <span>
-            版本 #{job.version_id} · {stateLabel[job.status] ?? job.status}
+            {versionLabel(undefined, job.version_id)} · {jobLabel(job.status)}
           </span>
           <span>
             {config?.trading_plan ? '决策 V2' : snapshot ? '决策 V1' : '旧模式或未确认'} · {job.start_date} 至{' '}

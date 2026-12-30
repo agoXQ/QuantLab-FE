@@ -42,3 +42,18 @@ export function mergeTrades(left: TrainingTrade[] = [], right: TrainingTrade[] =
 export function terminal(session: TrainingSession) {
   return ['COMPLETED', 'BANKRUPT_SETTLED', '4', '7'].includes(String(session.status));
 }
+
+export function isClosing(session: TrainingSession) {
+  return session.current_stage === 2 || session.current_stage === 'CLOSE_STAGE';
+}
+
+export function trainingProgress(session: TrainingSession, start?: number) {
+  const day = start == null ? undefined : session.current_bar_index - start + 1;
+  const closing = isClosing(session);
+  const last = closing && day != null && day === session.bar_count;
+  const stage = closing ? '收盘' : '开盘';
+  const current = day == null ? stage : `第 ${day} 天${stage}`;
+  const target = last ? '本局结算' : closing ? '次日开盘' : '今日收盘';
+  const next = closing && !last && day != null ? `第 ${day + 1} 天开盘` : target;
+  return { day, stage, last, target, current, next };
+}

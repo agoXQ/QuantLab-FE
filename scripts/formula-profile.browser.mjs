@@ -50,6 +50,7 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
       let data = { items: [] };
       switch (path) {
         case '/users/me': data = { user: { id: 71, username: 'fixture' } }; break;
+        case '/strategies/plan-support': data = { version: 2 }; break;
         case '/strategies':
           if (method === 'POST') {
             newStrategy = { ...strategy, ...request.postDataJSON(), id: 8 };
@@ -134,14 +135,12 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
 
     const profile = label => page.getByRole('radio', { name: label, exact: true });
     await page.goto('/strategies/7/edit');
-    await page.getByRole('heading', { name: '编辑策略' }).waitFor();
+    await page.getByRole('heading', { name: '策略研究工作台' }).waitFor();
     assert.equal(await profile(legacyLabel).count()+await profile(tdxLabel).count(), 0);
 
     const editor = page.locator('.cm-content').first();
     assert.equal(await editor.textContent(), 'C>O');
-    const picker = page.getByRole('combobox', { name: '从公式库选择选股规则' });
-    await picker.click();
-    await page.getByText('库中的兼容公式', { exact: false }).last().click();
+    await page.locator('.wb-preview').filter({ hasText: '库中的兼容公式' }).click();
 
     await page.locator('.ant-modal-confirm-btns .ant-btn-primary').click()
     await page.waitForFunction(()=>document.querySelector('.cm-content')?.textContent==='LONGCROSS(C,O,2)')
@@ -160,7 +159,7 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     assert.equal(original.formula_profile, undefined);
     const reopenedCatalogue = page.waitForRequest(req => req.url().includes('/formulas/functions'));
     await page.goto('/strategies/7/edit');
-    await page.getByRole('heading',{name:'编辑策略'}).waitFor();
+    await page.getByRole('heading',{name:'策略研究工作台'}).waitFor();
     assert.equal(new URL((await reopenedCatalogue).url()).searchParams.get('formula_profile'),tdx);
     const revalidate = page.waitForRequest(req => req.url().endsWith('/formulas/validate') &&
       req.postDataJSON()?.formula_profile === tdx && req.postDataJSON()?.formula === expression+' AND C>0');
@@ -208,31 +207,35 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     assert.equal(screens.at(-1).formula_profile, versions[0].formula_profile);
 
     await page.goto('/formulas');
-    await page.getByTitle('我的公式', { exact: true }).click();
-    const repairRow = page.getByRole('row').filter({hasText:'待修复旧公式'});
+    await page.getByRole('button', { name: '我的公式', exact: true }).click();
+    const repairRow = page.getByRole('article').filter({hasText:'待修复旧公式'});
     await repairRow.locator('.anticon-edit').click();
     const repair = page.getByRole('dialog', {name:'编辑公式'});
     await repair.getByText('前视函数 REFX 不可用', {exact:true}).waitFor();
     assert.equal(await repair.locator('.cm-content').innerText(), 'REFX(C,1)');
     await repair.locator('.cm-content').fill('REF(C,1)');
     await repair.getByRole('button', {name:/^保\s*存$/}).click();
-    await repair.waitFor({state:'hidden'});
+    await page.getByRole('dialog').waitFor({ state: 'hidden' });
     const repaired = library.find(row => row.id === 24);
     assert.equal(repaired.formula_profile,tdx);
     assert.equal(repaired.expression,'REF(C,1)');
+    await repairRow.getByText('REF(C,1)',{exact:true}).waitFor();
+    await page.reload();
     await repairRow.getByText('REF(C,1)',{exact:true}).waitFor();
     await page.getByRole('button', { name: '新建公式' }).click();
     const libraryDialog = page.getByRole('dialog', { name: '新建公式' });
     await libraryDialog.getByPlaceholder('例如：价量趋势选股').fill('兼容口径公式库保存测试');
 
     await libraryDialog.locator('.cm-content').fill(expression);
+    await libraryDialog.getByText(expression, { exact: true }).waitFor();
     await libraryDialog.getByRole('button', { name: /^保\s*存$/ }).click();
-    await page.getByText('兼容口径公式库保存测试', { exact: true }).waitFor();
+    await page.getByRole('article').getByRole('heading', { name: /^兼容口径公式库保存测试\s/ }).waitFor();
+    assert.equal(savedLibrary[0].name, '兼容口径公式库保存测试');
     assert.equal(savedLibrary[0].formula_profile, tdx);
 
     await page.goto('/strategies/new');
 
-    await page.getByPlaceholder('例如：价量趋势选股').fill('新的兼容策略');
+    await page.getByLabel('策略名称', { exact: true }).fill('新的兼容策略');
     await page.locator('.cm-content').first().fill(expression);
     await page.getByRole('button', { name: '保存版本' }).click();
     await page.waitForURL('**/strategies/8/edit');

@@ -8,17 +8,9 @@ import { strategyApi } from '@/api/strategy';
 import RouteButton from '@/components/RouteButton';
 import { listDrafts } from '../editor/draftDb';
 import { recent, running, tasks, type Summary } from './project';
+import { jobLabel } from '../shared/backtestLabels';
 import '../shared/research.css';
 
-const status: Record<string, string> = {
-  QUEUED: '排队中',
-  RUNNING: '运行中',
-  CREATED: '已创建',
-  FAILED: '失败',
-  CANCELLED: '已取消',
-  COMPLETED: '已完成',
-  SUCCESS: '已完成',
-};
 function DraftRow({ row, primary }: { row: Summary; primary: boolean }) {
   const date = new Date(row.updatedAt).toLocaleString('zh-CN', { hour12: false });
   return (
@@ -144,7 +136,7 @@ export function PersonalResearch({ uid }: { uid: number }) {
                     </small>
                   </div>
                   <Tag color={running(j) ? 'blue' : j.status === 'FAILED' ? 'red' : 'default'}>
-                    {status[j.status] ?? j.status} ·{' '}
+                    {jobLabel(j.status)} ·{' '}
                     {j.status === 'FAILED'
                       ? '看原因'
                       : ['SUCCESS', 'COMPLETED'].includes(j.status)

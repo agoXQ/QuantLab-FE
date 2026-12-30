@@ -10,19 +10,13 @@ import { research } from '@/api/researchHub';
 import { useTokenStore } from '@/store/auth';
 import { QUANTLAB_PROFILE, resolveFormulaProfile } from '@/dsl/profile';
 import { replayIsActive, replayLabel, replayReason } from '@/utils/replayMigration';
-import { differences, mergeRuns } from '@/features/research/hub';
+import { differences, mergeRuns, versionLabel } from '@/features/research/hub';
 import { Metrics } from '@/features/research/Metrics';
 import WorkbenchCurve from '@/features/research/editor/WorkbenchCurve';
+import { jobLabel } from '@/features/research/shared/backtestLabels';
 import type { Target } from '@/features/research/RunDialog';
 import type { PerformanceReport } from '@/types';
-const labels: Record<string, string> = {
-  COMPLETED: '已完成',
-  FAILED: '失败',
-  CANCELLED: '已取消',
-  RUNNING: '运行中',
-  QUEUED: '排队中',
-  CREATED: '已创建',
-};
+
 const active = (s: string) => ['CREATED', 'RUNNING', 'QUEUED'].includes(s);
 function Comparison({ ids }: { ids: number[] }) {
   const uid = useTokenStore((s) => s.userId);
@@ -229,10 +223,10 @@ export default function Backtests({ compare, open }: { compare: boolean; open: (
             <article key={j.id} className="entry">
               <div>
                 <h3>
-                  {title} <Tag>{labels[j.status] || j.status}</Tag>
+                  {title} <Tag>{jobLabel(j.status)}</Tag>
                 </h3>
                 <small>
-                  #{j.id} · {l?.version_no || '版本 #' + j.version_id} · {j.start_date} 至 {j.end_date}
+                  #{j.id} · {versionLabel(l?.version_no, j.version_id)} · {j.start_date} 至 {j.end_date}
                 </small>
                 {j.mcp_charged && <div>{quotaText(j)}</div>}
                 {j.status === 'FAILED' && <div>{failureText(j)}</div>}

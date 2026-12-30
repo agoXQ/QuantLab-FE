@@ -36,6 +36,7 @@ import { RULE_TYPES, RULE_TYPE_MAP, type RuleType } from '@/dsl/ruleTypes';
 import FormulaEditor from '@/components/FormulaEditor';
 import { formulaApi, type FormulaExample } from '@/api/formula';
 import { ApiError } from '@/api/client';
+import { queryDisplay } from '@/utils/queryDisplay';
 import DslReferencePanel from '@/components/DslReferencePanel';
 import { useFormulaCatalogue } from '@/hooks/useFormulaCatalogue';
 import { isAvailableFormula } from '@/dsl/availability';
@@ -120,7 +121,7 @@ function Library({ uid }: { uid: number }) {
     (filter === 'all' || f.rule_type === filter) &&
     [f.name, f.expression, f.description].join(' ').toLowerCase().includes(q.toLowerCase());
   const examples = (samples.data ?? [])
-    .filter((e) => catalogue.isSuccess && isAvailableFormula(e.expression, functions))
+    .filter((e) => catalogue.data && isAvailableFormula(e.expression, functions))
     .map(
       (e) =>
         ({
@@ -136,19 +137,33 @@ function Library({ uid }: { uid: number }) {
         }) as SavedFormula,
     );
   const extra = (square ? examples : temporary).filter(match);
-  const total = remote.data?.total ?? 0;
+  const total = remote.data?.total ?? remote.data?.items.length ?? 0;
   const slice = pageSlice(page, total, extra);
-  const waiting = remote.isLoading || (square && (samples.isLoading || catalogue.isLoading));
+  const sources = [
+    { label: square ? '公开公式' : '我的公式', query: remote, hasRows: !!remote.data?.items.length },
+    ...(square ? [
+      { label: '平台示例', query: samples, hasRows: !!samples.data?.length },
+      { label: '函数目录', query: catalogue, hasRows: !!catalogue.data?.length },
+    ] : []),
+  ].map(source => ({ ...source, state: queryDisplay(source.query, source.hasRows) }));
+  const denied = sources.find(({ query }) =>
+    query.error instanceof ApiError && [401, 403].includes(query.error.status));
+  const debouncing = input.trim() !== q;
+  const ready = !debouncing && sources.every(({ state }) => state === 'ready');
+  const correcting = ready && page !== slice.page;
+  const complete = ready && !correcting;
+  const filtered = !!q || filter !== 'all';
   useEffect(() => {
-    if (!waiting && page !== slice.page) setPage(slice.page);
-  }, [waiting, remote.isSuccess, page, slice.page]);
-  const shown = [...(remote.data?.items ?? []), ...slice.examples];
+    if (correcting) setPage(slice.page);
+  }, [correcting, slice.page]);
+  const waiting = debouncing || correcting || sources.some(({ state }) => state === 'loading');
+  const shown = [...(remote.data?.items ?? []), ...(page === slice.page ? slice.examples : [])];
   function turn(n: number) {
     setPage(n);
     document.getElementById('formula-results')?.scrollIntoView({ block: 'nearest' });
   }
   const pager =
-    slice.pages > 1 && !waiting ? (
+    slice.pages > 1 && complete ? (
       <div className="pager">
         <Button aria-label="上一页" disabled={slice.page <= 1} onClick={() => turn(page - 1)}>
           ‹
@@ -292,6 +307,11 @@ function Library({ uid }: { uid: number }) {
   const currentType = Form.useWatch('rule_type', form) as RuleType | undefined;
   const typeDef = currentType ? RULE_TYPE_MAP[currentType] : undefined;
 
+  if (denied) return (
+    <Alert type="error" title="登录已失效或无权访问公式库"
+      action={<Button onClick={() => denied.query.refetch()}>重试</Button>} />
+  );
+
   return (
     <section className="hub">
       <div className="spread">
@@ -347,7 +367,7 @@ function Library({ uid }: { uid: number }) {
       <div className="spread" id="formula-results">
         <div className="flow">
           <small aria-live="polite">
-            {waiting ? '加载中' : remote.isError ? '本机条目' : total + extra.length + ' 个公式'}
+            {complete ? total + extra.length + ' 个公式' : waiting ? '加载中' : null}
           </small>
           {pager}
         </div>
@@ -360,43 +380,33 @@ function Library({ uid }: { uid: number }) {
           </RouteButton>
         </div>
       </div>
-      {remote.isError && (
-        <Alert
-          type="warning"
-          title="公式加载失败，请重试"
-          action={<Button onClick={() => remote.refetch()}>重试</Button>}
-        />
-      )}
-      {square && (samples.isError || catalogue.isError) && (
-        <Alert
-          type="warning"
-          title="平台示例暂不可用"
-          action={
-            <Button
-              onClick={() => {
-                samples.refetch();
-                catalogue.refetch();
-              }}
-            >
-              重试
-            </Button>
-          }
-        />
-      )}
-      {!waiting && !shown.length && !remote.isError && (
-        <Empty description="没有匹配的公式">
-          <Button
+      {!debouncing && sources.map(({ label, query, state }) => {
+        if (state === 'failed' || state === 'stale') return (
+          <Alert key={label} type="warning"
+            title={label + (state === 'stale' ? '更新失败，当前显示上次数据' : '加载失败')}
+            action={<Button onClick={() => query.refetch()}>重试</Button>} />
+        );
+        if (state === 'paused' || state === 'paused-refresh')
+          return <p key={label} role="status">{label}等待网络恢复{state === 'paused-refresh' && '，当前显示上次数据'}</p>;
+        if (state === 'refreshing')
+          return <p key={label} role="status">{label}正在更新，当前显示上次数据…</p>;
+        return null;
+      })}
+      {complete && !shown.length && total + extra.length === 0 && (
+        <Empty description={filtered ? '没有匹配的公式' : square ? '暂无公开公式或可用示例' : '还没有公式'}>
+          {filtered && <Button
             onClick={() => {
               setInput('');
+              setQ('');
               setFilter('all');
               setPage(1);
             }}
           >
             清空筛选
-          </Button>
+          </Button>}
         </Empty>
       )}
-      {!waiting &&
+      {!debouncing && !correcting &&
         shown.map((f) => {
           const example = f.id.startsWith('example-'),
             temp = f.id.startsWith('temp-');

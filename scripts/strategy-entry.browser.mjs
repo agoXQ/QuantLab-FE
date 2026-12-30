@@ -30,7 +30,7 @@ check('picker', async ({ p, btn, see, count }) => {
     const { scope, q, cursor, limit, kind } = Object.fromEntries(new URL(route.request().url()).searchParams);
     requests.push({ scope, q, cursor, limit, kind });
     if (cursor === '') return route.fulfill({ status: 400, json: { message: '游标无效' } });
-    const own = [candidate(1), candidate(2), candidate(4, ''), { ...candidate(5), version_id: 0 }];
+    const own = [candidate(1, 'V1'), candidate(2, 1), candidate(4, ''), { ...candidate(5), version_id: 0 }];
     const filler = Array.from({ length: 99 }, (_, i) => ({ ...candidate(i + 6), name: '策略样本' + i }));
     const square = [candidate(2), ...filler, candidate(3, 'v2')];
     const all = fault === 'empty' ? [] : (scope === 'mine' ? own : square).filter((a) => a.name.includes(q));
@@ -53,7 +53,7 @@ check('picker', async ({ p, btn, see, count }) => {
   await p.route('**/api/v1/strategies/*/versions', (r) => {
     const id = Number(r.request().url().split('/').at(-2));
     return r.fulfill({ json: { code: 0, data: { items: [
-      { id: id + 10, version_no: id === 3 ? 'v2' : 'v1' }, { id: id + 110, version_no: 'v3' },
+      { id: id + 10, version_no: id === 3 ? 'v2' : 'vv1' }, { id: id + 110, version_no: 'v3' },
     ] } } });
   });
   await p.route('**/api/v1/portfolios/versions', async (r) => {
@@ -71,10 +71,13 @@ check('picker', async ({ p, btn, see, count }) => {
   const option = (n) => p.locator('.ant-select-item-option:visible').filter({ hasText: '策略' + n + ' ·' });
   await search.click();
   await option(1).waitFor();
+  assert.equal(await option(1).innerText(), '策略1 · v1');
   assert.equal(await option(2).count(), 1);
+  assert.equal(await option(2).innerText(), '策略2 · v1');
   for (const id of [4, 5]) assert.equal(await option(id).count(), 0);
   assert.ok(requests.some((r) => r.scope === 'square' && r.cursor === '100' && r.limit === '100' && r.kind === 'strategy'));
   await option(1).click();
+  await p.locator('.member').getByText('v1', { exact: true }).waitFor();
   await btn('保存版本').click();
   await see(/至少选择两个/);
   await search.fill('策略3');

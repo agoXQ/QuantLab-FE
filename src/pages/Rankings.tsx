@@ -5,7 +5,8 @@ import { TrophyOutlined } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { rankingApi } from '@/api/ranking';
-import MetricValue from '@/components/MetricValue';
+import MetricValue, { ProfitValue } from '@/components/MetricValue';
+import { drawdownText } from '@/utils/metricDisplay';
 import type { RankingItem, TrainingRankingItem } from '@/types';
 
 const { Title, Text } = Typography;
@@ -13,11 +14,11 @@ const { Title, Text } = Typography;
 type RankingScope = 'strategy' | 'training';
 
 const strategyTypeOptions = [
-  { label: '收益', value: 1 },
-  { label: '夏普', value: 2 },
-  { label: '胜率', value: 3 },
-  { label: '回撤', value: 4 },
-  { label: '综合', value: 6 },
+  { label: '收益', value: 1, scoreTitle: '收益评分' },
+  { label: '夏普', value: 2, scoreTitle: '夏普评分' },
+  { label: '胜率', value: 3, scoreTitle: '胜率评分' },
+  { label: '回撤', value: 4, scoreTitle: '回撤控制评分' },
+  { label: '综合', value: 6, scoreTitle: '综合评分' },
 ];
 const trainingTypeOptions = [
   { label: '累计收益', value: 1 },
@@ -43,6 +44,10 @@ function numberValue(value?: number | null) {
 
 function percentMetric(value?: number | null) {
   return <MetricValue value={numberValue(value) * 100} suffix="%" />;
+}
+
+function drawdown(value?: number | null) {
+  return <Text style={{ color: '#8b949e', fontFamily: 'monospace' }}>{drawdownText(value)}</Text>;
 }
 
 function rankText(rank: number) {
@@ -91,10 +96,10 @@ export default function Rankings() {
       ),
     },
     { title: '作者', dataIndex: 'author_name', width: 120, render: (name: string) => <Text style={{ color: '#8b949e' }}>{name || '匿名用户'}</Text> },
-    { title: '综合评分', dataIndex: 'score', width: 100, align: 'right' as const, render: (value: number) => <Text style={{ fontFamily: 'monospace', fontWeight: 600 }}>{numberValue(value).toFixed(1)}</Text> },
+    { title: strategyTypeOptions.find((option) => option.value === strategyType)?.scoreTitle, dataIndex: 'score', width: 120, align: 'right' as const, render: (value: number) => <Text style={{ fontFamily: 'monospace', fontWeight: 600 }}>{numberValue(value).toFixed(1)}</Text> },
     { title: '累计收益', dataIndex: 'total_return', width: 110, align: 'right' as const, sorter: (a: RankingItem, b: RankingItem) => numberValue(a.total_return) - numberValue(b.total_return), render: percentMetric },
     { title: '夏普', dataIndex: 'sharpe_ratio', width: 80, align: 'right' as const, render: (value: number) => <Text style={{ fontFamily: 'monospace' }}>{numberValue(value).toFixed(2)}</Text> },
-    { title: '最大回撤', dataIndex: 'max_drawdown', width: 100, align: 'right' as const, render: percentMetric },
+    { title: '最大回撤', dataIndex: 'max_drawdown', width: 100, align: 'right' as const, render: drawdown },
     { title: '胜率', dataIndex: 'win_rate', width: 80, align: 'right' as const, render: (value: number) => <Text style={{ fontFamily: 'monospace' }}>{(numberValue(value) * 100).toFixed(1)}%</Text> },
   ];
 
@@ -105,8 +110,9 @@ export default function Rankings() {
     { title: '累计收益', dataIndex: 'total_profit', width: 110, align: 'right' as const, render: (value: number) => <MetricValue value={numberValue(value)} /> },
     { title: '平均收益率', dataIndex: 'avg_return_rate', width: 110, align: 'right' as const, render: percentMetric },
     { title: '胜率', dataIndex: 'win_rate', width: 90, align: 'right' as const, render: (value: number) => <Text style={{ fontFamily: 'monospace' }}>{(numberValue(value) * 100).toFixed(1)}%</Text> },
-    { title: '最大回撤', dataIndex: 'max_drawdown', width: 100, align: 'right' as const, render: percentMetric },
-    { title: '最佳单局', dataIndex: 'best_single_profit', width: 110, align: 'right' as const, render: (value: number) => <MetricValue value={numberValue(value)} /> },
+    { title: '最大回撤', dataIndex: 'max_drawdown', width: 100, align: 'right' as const, render: drawdown },
+    { title: '最佳单局', dataIndex: 'best_single_profit', width: 110, align: 'right' as const,
+      render: (value: number, row: TrainingRankingItem) => row.training_count === 0 ? '—' : <ProfitValue value={value} /> },
     { title: '破产', dataIndex: 'bankrupt_count', width: 70, align: 'right' as const },
   ];
 

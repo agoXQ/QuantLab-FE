@@ -1,5 +1,5 @@
 import { recall, remember } from '@/features/research/screening/navigation';
-import { uniqueKey } from '@/features/research/hub';
+import { uniqueKey, versionLabel } from '@/features/research/hub';
 import { snapshot } from '@/features/research/screening/session';
 import { useScreen } from '@/features/research/screening/useScreen';
 import { ResearchActions } from '@/features/research/shared/ResearchActions';
@@ -186,11 +186,13 @@ function Screener() {
   });
 
   const profile = TDX_DAILY_PROFILE;
-  const matches =
+  const sameVersion =
     validSource &&
     sourceStrategy?.id === sourceStrategyId &&
     sourceVersion?.id === sourceVersionId &&
-    sourceVersion.strategy_id === sourceStrategyId &&
+    sourceVersion.strategy_id === sourceStrategyId;
+  const matches =
+    sameVersion &&
     !!sourceVersion.formula_text?.trim() &&
     resolveFormulaProfile(sourceVersion.formula_profile) === profile;
   const sourceReady = !hasStrategySource || (matches && loadedVersionId === sourceVersionId);
@@ -533,7 +535,7 @@ function Screener() {
                       </Button>
                     ) : null
                   }
-                  description={`来源：${sourceStrategy?.title || `策略 #${sourceStrategyId}`} · ${sourceVersion ? `v${sourceVersion.version_no || sourceVersion.id}` : `版本 #${sourceVersionId}`}`}
+                  description={`来源：${sourceStrategy?.title || `策略 #${sourceStrategyId}`} · ${sameVersion ? versionLabel(sourceVersion.version_no, sourceVersion.id) : '—'}`}
                 />
               )}
               {!hasStrategySource && (
@@ -724,7 +726,7 @@ function Screener() {
                 执行详情{session.diff.length > 0 && '（条件已修改 · ' + session.diff.join('、') + '）'}
               </summary>
               <pre style={{ whiteSpace: 'pre-wrap' }}>{executed.formula}</pre>
-              {executed.profile} · 版本 {executed.version || '—'} · 数据 {result.data_version} ·{' '}
+              {executed.profile} · {versionLabel(undefined, executed.version)} · 数据 {result.data_version} ·{' '}
               {result.formula_hash}
             </details>
           </div>

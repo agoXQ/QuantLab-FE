@@ -124,6 +124,12 @@ async function check(browser, ...args) {
   const { page, errors } = await fixture(browser, ...args);
   try {
     const m = await metrics(page);
+    const status = page.locator('.tw-foot [role="status"]');
+    assert.match(await status.innerText(), args[4]
+      ? /当前 第 1 天收盘.*下一步 第 2 天开盘/
+      : /当前 第 1 天开盘.*下一步 今日收盘/);
+    const box = await status.boundingBox();
+    assert.ok(box && box.y >= 0 && box.y + box.height <= args[1] + 1 && box.x + box.width <= args[0] + 1);
     if (process.env.TRAINING_SCREEN && args[3] === 1)
       await page.screenshot({ path: process.env.TRAINING_SCREEN + args[0] + '-' + args[2][1] + '.png' });
     console.log(args, JSON.stringify(m));
@@ -330,6 +336,10 @@ async function overflow(browser, width, height) {
   await page.mouse.move(130, start.y + 55);
   if (width === 360) {
     const session = await page.context().newCDPSession(page);
+    // The first tap during a touch fling can stop momentum instead of activating the button.
+    await viewport.evaluate((el) => {
+      el.addEventListener('scrollend', () => { el.dataset.scrollEnded = 'true'; }, { once: true });
+    });
     const slide = (type, dy) =>
       session.send('Input.dispatchTouchEvent', {
         type,
@@ -338,6 +348,7 @@ async function overflow(browser, width, height) {
     await slide('touchStart', 0);
     for (const distance of [28, 82, 154, 250, 325]) await slide('touchMove', distance);
     await slide('touchEnd', 325);
+    await page.locator('.tw-pane-scroll[data-scroll-ended="true"]').waitFor();
   } else await page.mouse.wheel(0, 550);
   await page.waitForFunction(() => {
     const el = document.querySelector('.tw-pane-scroll');
@@ -432,8 +443,8 @@ async function resize(browser) {
         await overflow(browser, 360, 740);
       },
     };
-    if (process.argv[2]) return await suite[process.argv[2]](browser);
-    for (const run of Object.values(suite)) await run(browser);
+    if (process.argv[2] && process.argv[2] !== 'dual') return await suite[process.argv[2]](browser);
+    if (!process.argv[2]) for (const run of Object.values(suite)) await run(browser);
     for (const [width, height] of [
       [656, 665],
       [360, 740],

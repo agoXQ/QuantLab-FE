@@ -6,7 +6,7 @@ import TrainingIndicatorChart from '@/components/TrainingIndicatorChart';
 import { trainingApi } from '@/api/training';
 import type { TrainingOrder, TrainingResult, TrainingSession, TrainingTrade } from '@/types';
 import { maxAffordableHands } from './trainingLimits';
-import { mergeBars, mergeOrders, mergeSessionBars, mergeTrades, terminal } from './trainingSession';
+import { isClosing, mergeBars, mergeOrders, mergeSessionBars, mergeTrades, terminal, trainingProgress } from './trainingSession';
 import './trainingWorkspace.css';
 
 type Ticket = Parameters<typeof trainingApi.placeOrder>[1];
@@ -220,7 +220,7 @@ export default function TrainingWorkspace({
     const latest = await trainingApi.getSession(id);
     apply(latest);
     const unchanged =
-      latest.current_stage === session.current_stage &&
+      isClosing(latest) === isClosing(session) &&
       latest.current_bar_index === session.current_bar_index;
     if (!unchanged) awaitingAdvance.current = false;
     setRecovery(awaitingAdvance.current ? 'advance' : undefined);
@@ -313,11 +313,7 @@ export default function TrainingWorkspace({
   const sell = Math.floor((pos?.available_quantity ?? 0) / 100);
   const profit = (session.current_asset ?? 0) - (session.initial_asset ?? 0);
   const rate = session.initial_asset ? signed((profit * 100) / session.initial_asset) + '%' : '—';
-  const day = start == null ? undefined : session.current_bar_index - start + 1;
-  const closing = session.current_stage === 2 || session.current_stage === 'CLOSE_STAGE';
-  const last = closing && !!day && day === session.bar_count;
-  const target = last ? '本局结算' : closing ? '次日开盘' : '今日收盘';
-  const stage = closing ? '收盘阶段' : '开盘阶段';
+  const { day, stage, last, target, current, next } = trainingProgress(session, start);
   const blocked = busy || !!recovery || terminal(session);
   const recent = session.trades.at(-1);
   const count = session.orders.filter(pending).length;
@@ -363,7 +359,7 @@ export default function TrainingWorkspace({
         <b>
           第 {day ?? '—'} / {session.bar_count || '—'} 天
         </b>
-        <span className="tw-tag">● {stage}</span>
+        <span className="tw-tag">● {stage}阶段</span>
         <div className="tw-quote">
           <strong>{session.display_name || '盲练'}</strong>
           <span className="tw-period">· 日 K</span>
@@ -458,7 +454,9 @@ export default function TrainingWorkspace({
                   ? '委托已提交，仅需推进阶段'
                   : busy
                     ? '正在同步训练状态…'
-                    : '委托成功后自动进入' + target + ' · 买入已计费用'}
+                    : terminal(session)
+                      ? '本局已结束'
+                      : `当前 ${current} · 下一步 ${next} · 买入已计费用`}
             </span>
             {limits && <span className="tw-limits">{limits}</span>}
             <span className="tw-recent" aria-live="polite">
@@ -481,7 +479,7 @@ export default function TrainingWorkspace({
         {panel === 'ticket' && (
           <>
             <div className="tw-tag">
-              {stage} 现价 ¥{number(price)} 提交后进入{target}
+              当前 {current} · 现价 ¥{number(price)} · 下一步 {next}
             </div>
             <OrderTicket session={session} price={price} sell={sell} busy={busy} send={act} />
           </>
