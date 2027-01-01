@@ -1,6 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseVersion, matchingReport, newest, rulesFor } from '../src/features/research/strategyReview.ts';
+import {
+  parseVersion,
+  matchingReport,
+  newest,
+  rulesFor,
+  indexRuns,
+  assetTrend,
+} from '../src/features/research/strategyReview.ts';
 
 test('1.3 reject ambiguous or invalid deep links', () => {
   const parse = (s) => parseVersion(new URLSearchParams(s));
@@ -79,4 +86,51 @@ test('3.1 preserves staged amounts, direct entry, independent sell and risk', ()
   assert(!direct[2].batches);
   assert.equal(direct[3].mode, '仅调仓或风控');
   assert.equal(direct[5].note, '每周');
+});
+
+test('per-job report: gateway zero, mismatch and ambiguous rows', () => {
+  const task = { id: 269, strategy_id: 95, version_id: 109, status: 'COMPLETED', finished_at: 100 };
+  const hit = { ...task, job_id: 269, has_report: true };
+  const read = (summary) => indexRuns({ items: [task], summaries: [summary] }).reports.get(269)?.total_return;
+  assert.equal(read(hit), 0);
+  assert.equal(read({ ...hit, status: undefined }), undefined);
+  assert.equal(read({ ...hit, total_return: null }), null);
+  assert.equal(matchingReport(task, [hit])?.total_return, undefined);
+  assert.equal(matchingReport(task, [{ ...hit, has_report: false }]), undefined);
+  assert.equal(matchingReport(task, [{ ...hit, strategy_id: 94 }]), undefined);
+  assert.equal(matchingReport(task, [hit, { ...hit, total_return: 0.12 }]), undefined);
+  assert.equal(matchingReport(task, [{ ...hit, status: 'FAILED' }]), undefined);
+});
+
+test('latest completed task never borrows an older report, even when the page is truncated', () => {
+  const task = { id: 12, strategy_id: 7, version_id: 24, status: 'COMPLETED', finished_at: 9 };
+  const later = { ...task, id: 13, finished_at: 10 };
+  const hit = { ...task, job_id: 12, has_report: true, total_return: -0.09 };
+  const page = { items: [later, task, { ...later, id: 14, status: 'RUNNING' }], summaries: [hit] };
+  const view = indexRuns(page);
+  assert.deepEqual(view.versions.get(24), { count: 3, finished: 2, latest: later, report: undefined });
+  assert.equal(view.reports.get(12).total_return, -0.09);
+  const partial = indexRuns({ ...page, next_cursor: '10' });
+  assert.equal(partial.versions.get(24).latest, undefined);
+  assert.equal(partial.reports.size, 1);
+  assert.equal(indexRuns({ ...page, summaries: [hit, hit] }).reports.size, 0);
+});
+
+test('trend requires matching completed reports with intact asset samples', () => {
+  const task = {
+    id: 269,
+    strategy_id: 7,
+    version_id: 24,
+    status: 'COMPLETED',
+    start_date: '2025-01-01',
+    end_date: '2025-12-31',
+  };
+  const make = (spark) =>
+    indexRuns({ items: [task], summaries: [{ ...task, job_id: 269, has_report: true, spark }] });
+  for (const bad of [undefined, [], [1], [2, NaN, 4], [1, Infinity], ['1', 2], null])
+    assert.equal(assetTrend(make(bad), 24), undefined);
+  const data = make([42, 42]);
+  assert.deepEqual(assetTrend(data, 24), { job: task, points: [42, 42] });
+  assert.equal(assetTrend(data, 12), undefined);
+  assert.equal(assetTrend(undefined, 24), undefined);
 });

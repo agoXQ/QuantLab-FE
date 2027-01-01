@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Dropdown, Tag } from 'antd';
 import { DownOutlined, EditOutlined, FileTextOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -26,6 +26,17 @@ export default function StrategyCard({
 }) {
   const nav = useNavigate();
   const [expanded, setExpanded] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setExpanded(false);
+      trigger.current?.focus();
+    };
+    document.addEventListener('keydown', dismiss, true);
+    return () => document.removeEventListener('keydown', dismiss, true);
+  }, [expanded]);
   const [selected, select] = useState<number>();
   const directory = useQuery({
     queryKey: ['strategy-versions', a.id, uid],
@@ -34,11 +45,17 @@ export default function StrategyCard({
     staleTime: 30000,
     retry: false,
   });
-  const versions = directory.data?.filter((x) => x.strategy_id === a.id && x.id > 0);
+  const versions = directory.data?.filter(
+    (v) => v.strategy_id === a.id && Number.isSafeInteger(v.id) && v.id > 0,
+  );
+  const malformed =
+    versions &&
+    (versions.length !== directory.data?.length ||
+      new Set(versions.map((v) => v.id)).size !== versions.length);
   const vid = selected ?? a.version_id;
   const history = vid !== a.version_id;
   const chosen = versions?.find((x) => x.id === vid);
-  const invalid = !!vid && !!versions && !chosen;
+  const invalid = !!vid && !!versions && (!chosen || !!malformed);
   const label = versionLabel(chosen?.version_no ?? (!history ? a.version : undefined), vid);
   const run = useQuery({
     queryKey: ['strategy-backtests', a.id, uid, 'card', vid],
@@ -51,19 +68,26 @@ export default function StrategyCard({
     !!summary &&
     (summary.version_id !== vid || (summary.strategy_id != null && summary.strategy_id !== a.id));
   const path = '/strategies/' + a.id;
-  const single = versions?.length === 1 && !invalid && !directory.isError;
-  const items = directory.isError
-    ? [{ key: 'retry', label: '加载失败，重试' }]
-    : !versions
-      ? [{ key: 'pending', label: '加载版本中…', disabled: true }]
-      : [
-          ...versions.map((x) => ({
-            key: String(x.id),
-            label: versionLabel(x.version_no, x.id) + (x.id === a.version_id ? ' · 当前版本' : ' · 历史版本'),
-          })),
-          ...(versions.length >= 50 ? [{ key: 'limit', label: '仅显示最近 50 个版本', disabled: true }] : []),
-          ...(!versions.length ? [{ key: 'retry', label: '版本不可用，重试' }] : []),
-        ];
+  const single = versions?.length === 1 && versions[0].id === a.version_id && !invalid;
+  const multiple = versions && versions.length > 1 && !malformed && !directory.isError;
+  function menuItems() {
+    if (directory.isFetching) return [{ key: 'pending', label: '加载版本中…', disabled: true }];
+    if (directory.isError) return [{ key: 'retry', label: '加载失败，重试' }];
+    if (!versions?.length || malformed || (versions.length === 1 && versions[0].id !== a.version_id))
+      return [{ key: 'retry', label: '版本不可用，重试' }];
+    if (single)
+      return [
+        { key: 'current', label: label + ' · 当前版本', disabled: true },
+        { key: 'only', label: <span role="status">暂无历史版本</span>, disabled: true },
+      ];
+    return [
+      ...versions.map((v) => ({
+        key: String(v.id),
+        label: versionLabel(v.version_no, v.id) + (v.id === a.version_id ? ' · 当前版本' : ' · 历史版本'),
+      })),
+      ...(versions.length >= 50 ? [{ key: 'limit', label: '仅显示最近 50 个版本', disabled: true }] : []),
+    ];
+  }
   return (
     <article className="entry single-strategy">
       <div>
@@ -73,8 +97,6 @@ export default function StrategyCard({
         <div className="version-picker">
           {!a.version_id ? (
             <small>未保存版本</small>
-          ) : single ? (
-            <small>{label}</small>
           ) : (
             <Dropdown
               trigger={['click']}
@@ -83,22 +105,36 @@ export default function StrategyCard({
                 if (info.source === 'trigger') setExpanded(next);
               }}
               menu={{
-                items,
+                className: 'strategy-directory',
+                items: menuItems(),
                 style: { maxHeight: 'min(360px,60vh)', overflowY: 'auto' },
                 selectedKeys: [String(vid)],
                 onClick: ({ key }) => {
+                  if (directory.isFetching) return;
                   if (key === 'retry') {
                     void directory.refetch();
-                    setExpanded(true);
                     return;
                   }
+                  if (!versions?.some((v) => v.id === +key)) return;
                   select(+key === a.version_id ? undefined : +key);
                   setExpanded(false);
+                  trigger.current?.focus();
                 },
               }}
             >
-              <Button aria-label="切换版本" size="small">
-                {label} <DownOutlined />
+              <Button
+                ref={trigger}
+                aria-haspopup="menu"
+                aria-expanded={expanded}
+                aria-label={multiple ? '切换版本' : '查看版本'}
+                size="small"
+              >
+                <span className="picker-label" title={label}>
+                  {label}
+                </span>
+                <span className="picker-icon" aria-hidden>
+                  {multiple && <DownOutlined />}
+                </span>
               </Button>
             </Dropdown>
           )}

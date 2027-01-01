@@ -1,5 +1,5 @@
 import type { BacktestJob, StrategyVersion } from '@/types';
-import type { Summary } from '@/api/researchHub';
+import type { Summary, RunPage } from '@/api/researchHub';
 
 export function parseVersion(params: URLSearchParams) {
   const values = params.getAll('version_id');
@@ -16,17 +16,80 @@ export function newest(a: BacktestJob | undefined, b: BacktestJob) {
   const delta = (b.finished_at || 0) - (a.finished_at || 0);
   return (delta || b.id - a.id) > 0 ? b : a;
 }
-export function matchingReport(job: BacktestJob, summaries: Summary[] | null | undefined) {
-  return completed(job.status)
-    ? summaries?.find(
-        (s) =>
-          s.has_report &&
-          s.job_id === job.id &&
-          s.strategy_id === job.strategy_id &&
-          s.version_id === job.version_id,
-      )
-    : undefined;
+function checkedReport(job: BacktestJob, summary?: Summary) {
+  if (
+    !completed(job.status) ||
+    !summary?.has_report ||
+    summary.job_id !== job.id ||
+    summary.strategy_id !== job.strategy_id ||
+    summary.version_id !== job.version_id ||
+    (summary.status && !completed(summary.status))
+  )
+    return undefined;
+  return summary;
 }
+function detailReport(job: BacktestJob, candidate?: Summary) {
+  const summary = checkedReport(job, candidate);
+  if (!summary) return undefined;
+  // RunSummary omits scalar zero in gateway JSON. Only a verified completed
+  // report has a non-null return in storage. Never default a missing report.
+  if (summary.total_return === undefined && completed(summary.status)) {
+    return { ...summary, total_return: 0 };
+  }
+  return summary;
+}
+export function matchingReport(job: BacktestJob, summaries: Summary[] | null | undefined) {
+  const matches = summaries?.filter((s) => s.job_id === job.id);
+  return matches?.length === 1 ? checkedReport(job, matches[0]) : undefined;
+}
+
+type VersionRuns = {
+  count: number;
+  finished: number;
+  latest?: BacktestJob;
+  report?: Summary;
+};
+
+export function indexRuns(page: RunPage) {
+  const summaries = new Map<number, Summary | undefined>();
+  for (const s of page.summaries ?? []) {
+    summaries.set(s.job_id, summaries.has(s.job_id) ? undefined : s);
+  }
+  const reports = new Map<number, Summary>();
+  const versions = new Map<number, VersionRuns>();
+  for (const job of page.items) {
+    const group: VersionRuns = versions.get(job.version_id) ?? { count: 0, finished: 0 };
+    versions.set(job.version_id, group);
+    group.count++;
+    if (!completed(job.status)) continue;
+    group.finished++;
+    const report = detailReport(job, summaries.get(job.id));
+    if (report) reports.set(job.id, report);
+    // Select the task first, even if its report is missing.
+    if (!page.next_cursor && newest(group.latest, job) === job) {
+      group.latest = job;
+      group.report = report;
+    }
+  }
+  return { ...page, reports, versions };
+}
+export type IndexedRuns = ReturnType<typeof indexRuns>;
+
+export function assetTrend(data: IndexedRuns | undefined, versionId?: number) {
+  const group = versionId ? data?.versions.get(versionId) : undefined;
+  const job = group?.latest;
+  const points = group?.report?.spark;
+  if (
+    !job?.start_date ||
+    !job.end_date ||
+    !Array.isArray(points) ||
+    points.length < 2 ||
+    !points.every(Number.isFinite)
+  )
+    return undefined;
+  return { job, points };
+}
+
 export type RuleView = {
   mode: string;
   text?: string;
