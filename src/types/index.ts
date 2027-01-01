@@ -251,6 +251,9 @@ export interface Page<T> {
 }
 
 export interface CommunityContent {
+  author?: { name: string; avatar?: string };
+  tags?: string[];
+  formula?: { rule_type?: string; can_screen: boolean; can_train: boolean; reason?: string };
   id: number;
   content_type: string;
   object_id: number;

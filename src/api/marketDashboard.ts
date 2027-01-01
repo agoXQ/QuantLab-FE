@@ -199,10 +199,13 @@ export interface StockIntraday {
 
 export type PredictionDirection = 'up' | 'down';
 
-export type StockPredictionPoll = {
-  code: string;
-  vote_date: string;
-} & ({ direction?: undefined } | { direction: PredictionDirection; up: number; down: number });
+export type DailyPoll = {
+  code:string;name:string;vote_date:string;
+  poll:{server_time:string;closes_at:string;state:'open'|'closed';mine:PredictionDirection|null;up_tenths:number|null;down_tenths:number|null};
+  share_state?: 'published'|'removed'|'none';content_id?:number;
+};
+export type PredictionItem=DailyPoll & {content_id:number;available:true;author_direction:PredictionDirection;reason:string};
+export type PredictionRow=PredictionItem|{content_id:number;available:false};
 
 const api = <T>(path: string, params?: object, signal?: AbortSignal) =>
   apiClient.get<T>(`/markets/${path}`, { params, signal }).then((response) => response.data);
@@ -248,12 +251,13 @@ export const marketDashboardApi = {
 const predictionPath = (code: string) => `quotes/${encodeURIComponent(code)}/prediction`;
 
 export const stockPredictionApi = {
-  poll: (code: string) => api<StockPredictionPoll>(`${predictionPath(code)}/poll`),
-  vote: (code: string, direction: PredictionDirection) =>
-    apiClient.post<StockPredictionPoll>(`/markets/${predictionPath(code)}/poll`, { direction }).then((response) => response.data),
-  share: (code: string, voteDate: string, reason: string) =>
+  polls:(ids:number[],signal:AbortSignal)=>apiClient.get<{items:PredictionRow[]}>('/community/prediction-polls',{params:{ids:ids.join(',')},signal}).then(r=>r.data.items),
+  poll: (code: string,signal:AbortSignal) => api<DailyPoll>(`${predictionPath(code)}/daily-poll`,undefined,signal),
+  vote: (code:string,date:string,direction:PredictionDirection,signal:AbortSignal,id?:number) =>
+    apiClient.post<DailyPoll>(id?`/community/contents/${id}/vote`:`/markets/${predictionPath(code)}/daily-poll`, { direction,vote_date:date },{signal}).then((response) => response.data),
+  share: (code: string, voteDate: string, reason: string, signal?:AbortSignal) =>
     apiClient.post<{ content_id: number }>(`/markets/${predictionPath(code)}/share`, {
       vote_date: voteDate, reason,
-    }).then((response) => response.data),
+    },{signal}).then((response) => response.data),
   legacySnapshot: (id: number) => api<{ status: string; code: string; as_of: string }>(`predictions/${id}`),
 };

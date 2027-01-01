@@ -89,7 +89,7 @@ apiClient.interceptors.response.use(
       if (env.code === 0) {
         return { ...resp, data: normalizeData(env.data), meta: env.meta };
       }
-      throw new ApiError(env.code, env.message, resp.status, env.request_id);
+      throw Object.assign(new ApiError(env.code, env.message, resp.status, env.request_id), {reason:env.reason});
     }
     return resp;
   },

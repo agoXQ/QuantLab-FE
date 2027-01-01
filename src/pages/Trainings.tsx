@@ -1,3 +1,4 @@
+import { CommunityFormula,useCommunityFormula } from '@/components/CommunityFormula';
 import { firstBarIndex } from './trainingSession';
 import { ApiError } from '@/api/client';
 import LoadState from '@/components/LoadState';
@@ -446,10 +447,11 @@ function TrainingPage({ userId }: { userId: number }) {
   const sourceStrategyId = Number(searchParams.get('strategy_id') || 0);
   const sourceVersionId = Number(searchParams.get('version_id') || 0);
   const hasStrategySource = sourceStrategyId > 0 && sourceVersionId > 0;
-  const [setupOpen, setSetupOpen] = useState(hasStrategySource);
+  const community=useCommunityFormula('train');
+  const [setupOpen, setSetupOpen] = useState(hasStrategySource||community.active);
   const pendingQuickBatch = useRef<(Awaited<ReturnType<typeof trainingApi.create>> & { opportunityId: string }) | null>(null);
   const quickStartInFlight = useRef(false);
-  const library = useFormulaChoices('stock_select', setupOpen && !hasStrategySource);
+  const library = useFormulaChoices('stock_select', setupOpen && !hasStrategySource&&!community.active);
   const picked = useRef<Entry | undefined>(undefined);
   useEffect(() => {
     if (picked.current) {
@@ -613,14 +615,18 @@ function TrainingPage({ userId }: { userId: number }) {
   const createMutation = useMutation({
     mutationFn: async (values: CreateForm) => {
       if (!canLoadTraining) throw new Error('请先登录后再创建训练');
+      if(community.active&&!community.data)throw new Error('请先核对社区公式');
       const selection = picked.current?.key === values.formulaKey ? picked.current : undefined;
-      const selected = !hasStrategySource && values.formulaKey
+      const selected = community.active?community.data?.expression:!hasStrategySource && values.formulaKey
         ? currentFormula(library.rows, selection, userId ?? 0)
         : undefined;
       const payload: CreateTrainingPayload = {
         ...trainingPayload(values),
         formula_id: selected ? undefined : hasStrategySource ? String(sourceVersionId) : values.formula_id,
         formula_text: selected,
+        formula_profile:community.data?.formula_profile,
+        community_source:community.ref,
+        client_request_id:community.ref?crypto.randomUUID():undefined,
         source_strategy_id: hasStrategySource ? sourceStrategyId : undefined,
         source_version_id: hasStrategySource ? sourceVersionId : undefined,
       };
@@ -1022,9 +1028,9 @@ function TrainingPage({ userId }: { userId: number }) {
           <div className="training-launch-content">
             <div>
               <Title level={5} style={{ margin: 0 }}>
-                {activeTraining.data ? '你有一局进行中的训练' : hasStrategySource ? '策略选股训练' : '随机盲练'}
+                {activeTraining.data ? '你有一局进行中的训练' : community.active?'社区公式训练':hasStrategySource ? '策略选股训练' : '随机盲练'}
               </Title>
-              {!activeTraining.data && !hasStrategySource && (
+              {!activeTraining.data && !hasStrategySource && !community.active && (
                 <Text type="secondary">随机抽取 A 股历史行情 · 隐藏标的 · {quickTrainingDefaults.bar_count} 根日 K 线</Text>
               )}
             </div>
@@ -1032,7 +1038,7 @@ function TrainingPage({ userId }: { userId: number }) {
               {activeTraining.data ? (
                 <Button type="primary" icon={<PlayCircleOutlined />} loading={resumeTraining.isPending}
                   disabled={openingTraining && !resumeTraining.isPending} onClick={() => resumeTraining.mutate()}>继续上次训练</Button>
-              ) : !hasStrategySource && (
+              ) : !hasStrategySource && !community.active && (
                 <Button type="primary" icon={<PlayCircleOutlined />} loading={quickStart.isPending || activeTraining.isLoading}
                   disabled={!canLoadTraining || activeTraining.isError || (openingTraining && !quickStart.isPending)}
                   onClick={startQuickTraining}>
@@ -1128,6 +1134,7 @@ function TrainingPage({ userId }: { userId: number }) {
               <Form.Item name="mode" label="训练模式">
                 <Select options={[{ label: '随机行情（隐藏标的）', value: 'BLIND_RANDOM' }, { label: '指定日期', value: 'SPECIFIED_DATE' }]} />
               </Form.Item>
+              {community.active?<CommunityFormula source={community}/>:<>
               <Form.Item name="formulaKey" label="选择选股公式">
                 <Select
                   allowClear
@@ -1149,6 +1156,7 @@ function TrainingPage({ userId }: { userId: number }) {
               >
                 <Input disabled={hasStrategySource} placeholder="可选；未选择公式时由后端解析" />
               </Form.Item>
+              </>}
               <Space.Compact style={{ width: '100%' }}>
                 <Form.Item name="exchange" label="交易所" style={{ width: '50%' }}>
                   <Select allowClear options={[{ label: '上交所', value: 'SSE' }, { label: '深交所', value: 'SZSE' }, { label: '北交所', value: 'BSE' }]} />
@@ -1171,7 +1179,7 @@ function TrainingPage({ userId }: { userId: number }) {
                 <Form.Item name="buy_commission_rate" label="买佣" style={{ width: '50%' }}><InputNumber min={0} step={0.0001} style={{ width: '100%' }} /></Form.Item>
                 <Form.Item name="stamp_tax_rate" label="印花税" style={{ width: '50%' }}><InputNumber min={0} step={0.0001} style={{ width: '100%' }} /></Form.Item>
               </Space.Compact>
-              <Button block type="primary" htmlType="submit" icon={<PlayCircleOutlined />} loading={createMutation.isPending}>查找可练习的行情</Button>
+              <Button block type="primary" htmlType="submit" icon={<PlayCircleOutlined />} disabled={community.active&&(!community.data||!!activeTraining.data)} loading={createMutation.isPending}>查找可练习的行情</Button>
             </Form>
           </Card>
 

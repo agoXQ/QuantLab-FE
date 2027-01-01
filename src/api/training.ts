@@ -13,6 +13,9 @@ import type {
 } from '@/types';
 
 export interface CreateTrainingPayload {
+  community_source?: {content_id:number;revision:string};
+  formula_profile?: string;
+  client_request_id?:string;
   mode?: 'BLIND_RANDOM' | 'SPECIFIED_DATE';
   formula_id?: string;
   formula_text?: string;

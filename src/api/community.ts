@@ -21,7 +21,7 @@ function parseReactions(ids: number[], items: Reaction[]) {
 }
 
 // The existing token renewal interceptor reuses the same request signal on a 401 retry.
-async function asViewer<T>(viewer: number, send: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal) {
+export async function asViewer<T>(viewer: number | null, send: (signal: AbortSignal) => Promise<T>, parent?: AbortSignal) {
   const session = new AbortController();
   const signal = parent ? AbortSignal.any([parent, session.signal]) : session.signal;
   const unsubscribe = useTokenStore.subscribe(({ userId }) => {
@@ -64,6 +64,9 @@ function finiteNumber(value: unknown, fallback = 0): number {
 function normalizeContent(content?: Partial<CommunityContent>): CommunityContent {
   return {
     id: finiteNumber(content?.id),
+    author: content?.author,
+    tags: content?.tags ?? [],
+    formula: content?.formula,
     content_type: typeof content?.content_type === 'string' ? content.content_type : 'post',
     object_id: finiteNumber(content?.object_id),
     author_id: finiteNumber(content?.author_id),
@@ -88,8 +91,28 @@ function normalizeFeedItem(item: CommunityFeedItem): CommunityFeedItem {
   };
 }
 
+export type FormulaSource = {content_id:number; name:string; expression:string; formula_profile:'quantlab_v1'|'tdx_daily_v1'; rule_type:string; revision:string; can_screen:boolean; can_train:boolean};
+export type FormulaRef = Pick<FormulaSource,'expression'|'rule_type'|'formula_profile'> & {kind:'inline'|'library'};
 export const communityApi = {
-  createContent: (data: { content_type: string; object_id?: number; title: string; summary?: string }) =>
+  boards: (viewer:number|null, params:{scope:string;board:string;limit:number;cursor?:string}, parent:AbortSignal) =>
+    asViewer(viewer, async signal=>{
+      const res=await apiClient.get<{items:CommunityFeedItem[]}>('/community/boards/feed',{params,signal});
+      const page=withCursor<CommunityFeedItem>(res);
+      if(params.scope==='mine'&&page.items.some(row=>row.content.author_id!==viewer)) throw new Error('作者身份不匹配');
+      return {...page,items:page.items.map(normalizeFeedItem)};
+    },parent),
+  remove: (viewer:number,id:number)=>asViewer(viewer,signal=>apiClient.delete(`/community/contents/${id}`,{signal})),
+  deletionState: (viewer:number,id:number)=>asViewer(viewer,async signal=>{
+    const {data}=await apiClient.get<{deleted:boolean;content_id:number}>(`/community/contents/${id}/deletion-state`,{signal});
+    if(data.content_id!==id||typeof data.deleted!=='boolean')throw new Error('删除状态未知');
+    return data.deleted;
+  }),
+  source: (viewer:number,id:number,signal?:AbortSignal)=>asViewer(viewer,async s=>{
+    const {data}=await apiClient.get<FormulaSource>(`/community/contents/${id}/formula-source`,{signal:s});
+    if(data.content_id!==id||!data.expression||!data.revision||data.rule_type!=='stock_select'||!['quantlab_v1','tdx_daily_v1'].includes(data.formula_profile))throw new Error('请重新核对公式来源');
+    return data;
+  },signal),
+  createContent: (data: { content_type: string; object_id?: number; title: string; summary?: string; tags?:string[]; formula_source?:FormulaRef }) =>
     apiClient.post<{ content_id: number }>('/community/contents', data).then((r) => r.data.content_id),
   getContent: (id: number) =>
     apiClient.get<{ content: CommunityContent }>(`/community/contents/${id}`).then((r) => normalizeContent(r.data.content)),
