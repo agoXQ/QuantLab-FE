@@ -266,7 +266,10 @@
   }
 }
 .hub .version-picker {display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin-top:6px}
-.hub .version-picker .ant-btn {padding-inline:9px;min-height:30px;background:#0e1720;border-color:#344552}
+.hub .version-picker .ant-btn {padding-inline:9px;min-height:30px;background:#0e1720;border-color:#344552;max-width:100%;gap:4px}
+.strategy-directory.ant-dropdown-menu .ant-dropdown-menu-item-disabled {color:#a6b9cc;cursor:default}
+.hub .version-picker .picker-icon {display:inline-flex;flex:none;width:12px}
+.hub .version-picker .picker-label {min-width:0;overflow:hidden;text-overflow:ellipsis}
 .hub .single-strategy .flow {gap:6px}
 .hub .single-strategy .flow .ant-btn{padding-inline:10px;gap:5px}
 .hub .single-strategy .flow .ant-btn-text{padding-inline:4px;flex:0 0 28px}

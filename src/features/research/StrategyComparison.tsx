@@ -1,13 +1,14 @@
-import { useState } from 'react';
+import StrategyFormulaDiff from './StrategyFormulaDiff';
+import { comparisonScope } from './strategyDiff';
+import { useState, useId } from 'react';
 import { Dropdown, Pagination, Tag } from 'antd';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import dayjs from 'dayjs';
 import { formulaProfileLabel } from '@/dsl/profile';
-import type { StrategyVersion, BacktestJob } from '@/types';
-import type { RunPage } from '@/api/researchHub';
+import type { StrategyVersion } from '@/types';
 import { versionLabel } from './hub';
-import { completed, newest, matchingReport } from './strategyReview';
+import { completed, type IndexedRuns } from './strategyReview';
 import { jobLabel, jobColor } from './shared/backtestLabels';
 
 export function destinations(sid: number, id: number) {
@@ -19,21 +20,44 @@ export function destinations(sid: number, id: number) {
   };
 }
 function pct(n?: number) {
-  return n == null ? '—' : (100 * n).toFixed(2) + '%';
+  return n == null || !Number.isFinite(n) ? '—' : (100 * n).toFixed(2) + '%';
 }
 function label(v: StrategyVersion) {
   return versionLabel(v.version_no, v.id);
 }
 type Props = {
+  sid: number;
+  previewId?: number;
+  directorySize: number;
+  checking: boolean;
+  retryPinned?: () => void;
   versions: StrategyVersion[];
   current?: number;
   selected?: number | null;
   choose: (id?: number) => void;
-  data?: RunPage;
+  data?: IndexedRuns;
+  retry?: () => void;
 };
-export function Comparison({ versions, current, selected, choose, data }: Props) {
+export function Comparison({
+  sid,
+  previewId,
+  directorySize,
+  checking,
+  retryPinned,
+  versions,
+  current,
+  selected,
+  choose,
+  data,
+  retry,
+}: Props) {
   const nav = useNavigate();
   const size = 3;
+  const diffId = useId();
+  const [expanded, expand] = useState(false);
+  const scope = comparisonScope(versions, sid, checking ? undefined : previewId);
+  const pair = scope.pair;
+  if (expanded && !pair) expand(false);
   const startPage = Math.max(
     1,
     Math.floor(versions.findIndex((v) => v.id === (selected ?? current)) / size) + 1,
@@ -45,12 +69,38 @@ export function Comparison({ versions, current, selected, choose, data }: Props)
   const page = reset ? startPage : Math.min(cursor.page, Math.max(1, Math.ceil(versions.length / size)));
   return (
     <section className="comparison">
-      <div className="title">
+      <div className="title compare-heading">
         <h3>版本表现对比</h3>
-        <span className="faint">
-          {data?.next_cursor ? '仅统计最近 ' + data.items.length + ' 条' : '各版最近完成的回测'}
-        </span>
-        <button className="scope push" aria-pressed={selected === undefined} onClick={() => choose()}>
+        {retry ? (
+          <button className="plain link" onClick={retry}>
+            统计加载失败，重试
+          </button>
+        ) : (
+          <span className={data?.next_cursor ? 'faint history-limit' : 'faint recent-caption'}>
+            {data?.next_cursor ? '仅统计最近 ' + data.items.length + ' 条' : '各版最近完成的回测'}
+          </span>
+        )}
+        {pair ? (
+          <button
+            type="button"
+            className="scope push diff-toggle"
+            aria-expanded={expanded}
+            aria-controls={diffId}
+            onClick={(e) => {
+              expand(!expanded);
+              e.currentTarget.focus();
+            }}
+          >
+            公式对比
+          </button>
+        ) : scope.notice ? (
+          <span className="diff-notice push">{scope.notice}</span>
+        ) : null}
+        <button
+          className={pair || scope.notice ? 'scope' : 'scope push'}
+          aria-pressed={selected === undefined}
+          onClick={() => choose()}
+        >
           全部版本
         </button>
       </div>
@@ -65,9 +115,8 @@ export function Comparison({ versions, current, selected, choose, data }: Props)
         <span />
       </div>
       {versions.slice((page - 1) * size, page * size).map((v) => {
-        const jobs = data?.items.filter((j) => j.version_id === v.id);
-        const best = jobs?.reduce<BacktestJob | undefined>(newest, undefined);
-        const report = best && !data?.next_cursor ? matchingReport(best, data?.summaries) : undefined;
+        const group = data?.versions.get(v.id);
+        const report = group?.report;
         const paths = destinations(v.strategy_id, v.id);
         const date = v.created_at ? dayjs.unix(v.created_at).format('YYYY-MM-DD') : '—';
         const profile = formulaProfileLabel(v.formula_profile);
@@ -83,7 +132,7 @@ export function Comparison({ versions, current, selected, choose, data }: Props)
             <span className="created">{date}</span>
             <span className="profile">{profile}</span>
             <span className="jobcount">
-              {jobs ? jobs.filter((j) => completed(j.status)).length + ' / ' + jobs.length : '—'}
+              {data ? (group?.finished ?? 0) + ' / ' + (group?.count ?? 0) : '—'}
             </span>
             <span className={report?.total_return == null ? '' : report.total_return >= 0 ? 'mint' : 'neg'}>
               {pct(report?.total_return)}
@@ -117,7 +166,12 @@ export function Comparison({ versions, current, selected, choose, data }: Props)
           </div>
         );
       })}
-      {versions.length >= 50 && (
+      {retryPinned && (
+        <button className="plain hint" onClick={retryPinned}>
+          链接版本加载失败，重试
+        </button>
+      )}
+      {directorySize >= 50 && (
         <div className="hint">目录仅列最近 50 个版本，另含链接指定的历史版本（如有）。</div>
       )}
       <Pagination
@@ -129,6 +183,11 @@ export function Comparison({ versions, current, selected, choose, data }: Props)
         showSizeChanger={false}
         onChange={(page) => setCursor({ selected, startPage, page })}
       />
+      {pair && (
+        <div id={diffId} hidden={!expanded}>
+          <StrategyFormulaDiff key={previewId} initial={pair} versions={scope.versions} expanded={expanded} />
+        </div>
+      )}
     </section>
   );
 }
@@ -136,11 +195,13 @@ export function Records({
   data,
   versions,
   scope,
+  trendJobId,
   retry,
 }: {
-  data?: RunPage;
+  data?: IndexedRuns;
   versions: StrategyVersion[];
   scope: string;
+  trendJobId?: number;
   retry?: () => void;
 }) {
   const [page, setPage] = useState(1);
@@ -171,32 +232,40 @@ export function Records({
                 <th>任务</th>
                 <th>版本</th>
                 <th className="range">回测区间</th>
+                <th className="return">累计收益</th>
                 <th>状态</th>
                 <th>操作</th>
               </tr>
             </thead>
             <tbody>
-              {rows.slice((page - 1) * 5, page * 5).map((j) => (
-                <tr key={j.id}>
-                  <td>#{j.id}</td>
-                  <td>
-                    {versionLabel(versions.find((v) => v.id === j.version_id)?.version_no, j.version_id)}
-                  </td>
-                  <td className="range">
-                    {j.start_date} 至 {j.end_date}
-                  </td>
-                  <td>
-                    <Tag color={jobColor(j.status)}>{jobLabel(j.status)}</Tag>
-                  </td>
-                  <td>
-                    <Link className="link" to={'/backtests/' + j.id}>
-                      详情
-                    </Link>
-                  </td>
-                </tr>
-              ))}
+              {rows.slice((page - 1) * 5, page * 5).map((j) => {
+                const value = data?.reports.get(j.id)?.total_return;
+                const color =
+                  value == null || !Number.isFinite(value) || value === 0 ? '' : value > 0 ? 'mint' : 'neg';
+                return (
+                  <tr key={j.id} className={j.id === trendJobId ? 'trend-source' : undefined}>
+                    <td>#{j.id}</td>
+                    <td>
+                      {versionLabel(versions.find((v) => v.id === j.version_id)?.version_no, j.version_id)}
+                    </td>
+                    <td className="range">
+                      {j.start_date} 至 {j.end_date}
+                    </td>
+                    <td className={'return ' + color}>{pct(value)}</td>
+                    <td>
+                      <Tag color={jobColor(j.status)}>{jobLabel(j.status)}</Tag>
+                    </td>
+                    <td>
+                      <Link className="link" to={'/backtests/' + j.id}>
+                        详情
+                      </Link>
+                    </td>
+                  </tr>
+                );
+              })}
             </tbody>
           </table>
+          <div className="records-note">回测区间可能不同，收益未年化。</div>
           <Pagination
             size="small"
             hideOnSinglePage

@@ -48,5 +48,18 @@ export function useStrategyVersions(sid: number, s: Strategy | undefined, select
     if (directory.isError) void directory.refetch();
     else void deep.refetch();
   }
-  return { current, versions, active, loading, error, pin, retry, requested };
+  return {
+    current,
+    versions,
+    active,
+    loading,
+    error,
+    pin,
+    retry,
+    requested,
+    directorySize: directory.data?.length ?? 0,
+    checking: directory.isFetching || (needsLookup && deep.isFetching),
+    retryPinned:
+      !requested || !known || !needsLookup || !deep.isError ? undefined : () => void deep.refetch(),
+  };
 }

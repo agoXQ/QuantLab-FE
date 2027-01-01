@@ -18,7 +18,8 @@ import { ApiError } from '@/api/client';
 import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
 import { versionLabel } from '@/features/research/hub';
-import { parseVersion } from '@/features/research/strategyReview';
+import StrategyTrend from '@/features/research/StrategyTrend';
+import { parseVersion, indexRuns, assetTrend } from '@/features/research/strategyReview';
 import { Comparison, Records, destinations } from '@/features/research/StrategyComparison';
 import StrategyPreview from '@/features/research/StrategyPreview';
 import StrategyShare from '@/features/research/StrategyShare';
@@ -31,6 +32,7 @@ function useRuns(sid: number, uid: number | undefined, version?: number) {
   return useQuery({
     queryKey: ['strategy-backtests', sid, uid, 'detail', version],
     enabled: !!sid && !!uid,
+    select: indexRuns,
     retry: false,
     queryFn: async ({ signal }) => {
       const data = await strategyRuns(sid, version, 100, signal);
@@ -81,11 +83,19 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
     retry: false,
   });
   const s = strategy.data;
-  const { current, versions, active, loading, error, pin, retry, requested } = useStrategyVersions(
-    sid,
-    s,
-    selected,
-  );
+  const {
+    current,
+    versions,
+    active,
+    loading,
+    error,
+    pin,
+    retry,
+    requested,
+    directorySize,
+    checking,
+    retryPinned,
+  } = useStrategyVersions(sid, s, selected);
   const all = useRuns(sid, s?.id === sid ? uid : undefined);
   const specific = useRuns(sid, selected && active ? uid : undefined, selected || undefined);
   const records = selected ? specific : all;
@@ -123,6 +133,14 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
   const owner = !!uid && uid === s.author_id;
   const currentLabel = versionLabel(versions.find((v) => v.id === current)?.version_no, current);
   const label = versionLabel(active?.version_no, active?.id);
+  // A denial overrides any previously successful snapshot from the other scope.
+  const blocked = denied(all.error) || denied(records.error);
+  const overview = all.isSuccess && !blocked ? all.data : undefined;
+  const trend = active && !error ? assetTrend(overview, active.id) : undefined;
+  const retryRecords = () => {
+    if (blocked && records !== all) void all.refetch();
+    void records.refetch();
+  };
   const editing = active && active.id !== current ? '编辑最新版' : '编辑';
   const paths = destinations(sid, active?.id ?? 0);
   const disabled = !active || active.can_execute_strategy === false;
@@ -215,11 +233,17 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
         </div>
         {(versions.length > 0 || selected !== undefined) && (
           <Comparison
+            sid={sid}
+            previewId={!error && !loading ? active?.id : undefined}
+            checking={checking || strategy.isFetching}
+            retryPinned={retryPinned}
+            directorySize={directorySize}
             versions={versions}
             current={current}
             selected={selected}
             choose={choose}
-            data={all.isSuccess ? all.data : undefined}
+            data={overview}
+            retry={selected && active && all.isError && !blocked ? () => all.refetch() : undefined}
           />
         )}
         <div className="lower">
@@ -229,11 +253,13 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
               key={selected ?? 'all'}
               versions={versions}
               scope={selected ? label : '全部版本'}
-              data={records.data}
-              retry={records.isError ? () => records.refetch() : undefined}
+              trendJobId={trend?.job.id}
+              data={records.isSuccess && !blocked ? records.data : undefined}
+              retry={records.isError || blocked ? retryRecords : undefined}
             />
           )}
         </div>
+        {trend && <StrategyTrend key={trend.job.version_id + ':' + trend.job.id} label={label} {...trend} />}
       </div>
     </div>
   );

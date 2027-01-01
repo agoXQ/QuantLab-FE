@@ -26,6 +26,9 @@ check('2.1', async ({ p, see }) => {
   await more(p, '趋势策略').click();
   await menu(p).click();
   await see(/下架/);
+  // Wait for the menu to yield keyboard control to the confirmation dialog.
+  await menu(p).waitFor({ state: 'hidden' });
+  await p.getByRole('dialog').locator(':focus').waitFor();
   await p.keyboard.press('Escape');
   await p.getByRole('dialog').waitFor({ state: 'hidden' });
   assert.equal(writes.length, 0);
