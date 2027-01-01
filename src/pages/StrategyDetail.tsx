@@ -1,3 +1,5 @@
+import { useState } from 'react';
+import { useTrendSelection } from '@/features/research/useStrategyTrend';
 import { useStrategyVersions } from '@/features/research/useStrategyVersions';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
@@ -19,7 +21,7 @@ import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
 import { versionLabel } from '@/features/research/hub';
 import StrategyTrend from '@/features/research/StrategyTrend';
-import { parseVersion, indexRuns, assetTrend } from '@/features/research/strategyReview';
+import { parseVersion, indexRuns } from '@/features/research/strategyReview';
 import { Comparison, Records, destinations } from '@/features/research/StrategyComparison';
 import StrategyPreview from '@/features/research/StrategyPreview';
 import StrategyShare from '@/features/research/StrategyShare';
@@ -31,6 +33,7 @@ function denied(error: unknown) {
 function useRuns(sid: number, uid: number | undefined, version?: number) {
   return useQuery({
     queryKey: ['strategy-backtests', sid, uid, 'detail', version],
+    gcTime: 0,
     enabled: !!sid && !!uid,
     select: indexRuns,
     retry: false,
@@ -96,9 +99,37 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
     checking,
     retryPinned,
   } = useStrategyVersions(sid, s, selected);
-  const all = useRuns(sid, s?.id === sid ? uid : undefined);
-  const specific = useRuns(sid, selected && active ? uid : undefined, selected || undefined);
+  const [restricted, setRestricted] = useState(false);
+  const runsUser = restricted ? undefined : uid;
+  const all = useRuns(sid, s?.id === sid ? runsUser : undefined);
+  const specific = useRuns(sid, selected && active ? runsUser : undefined, selected || undefined);
   const records = selected ? specific : all;
+  // A denial overrides any previously successful snapshot from the other scope.
+  const blocked = restricted || denied(all.error) || denied(records.error);
+  const overview = all.isSuccess && !blocked ? all.data : undefined;
+  const runs = records.isSuccess && !blocked ? records.data : undefined;
+  const trend = useTrendSelection(
+    String(selected) + ':' + active?.id,
+    !error && !loading ? active?.id : undefined,
+    overview,
+    runs,
+  );
+  const source = trend.source;
+  const job = source?.job;
+  const trendLabel = versionLabel(
+    versions.find((v) => v.id === job?.version_id)?.version_no,
+    job?.version_id,
+  );
+  const retryRecords = () => {
+    if (restricted) {
+      setRestricted(false);
+      trend.reset();
+      return;
+    }
+    if (blocked && records !== all) void all.refetch();
+    void records.refetch();
+  };
+
   if (strategy.isLoading) return <Skeleton active />;
   if (denied(strategy.error))
     return (
@@ -133,14 +164,6 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
   const owner = !!uid && uid === s.author_id;
   const currentLabel = versionLabel(versions.find((v) => v.id === current)?.version_no, current);
   const label = versionLabel(active?.version_no, active?.id);
-  // A denial overrides any previously successful snapshot from the other scope.
-  const blocked = denied(all.error) || denied(records.error);
-  const overview = all.isSuccess && !blocked ? all.data : undefined;
-  const trend = active && !error ? assetTrend(overview, active.id) : undefined;
-  const retryRecords = () => {
-    if (blocked && records !== all) void all.refetch();
-    void records.refetch();
-  };
   const editing = active && active.id !== current ? '编辑最新版' : '编辑';
   const paths = destinations(sid, active?.id ?? 0);
   const disabled = !active || active.can_execute_strategy === false;
@@ -253,13 +276,38 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
               key={selected ?? 'all'}
               versions={versions}
               scope={selected ? label : '全部版本'}
-              trendJobId={trend?.job.id}
-              data={records.isSuccess && !blocked ? records.data : undefined}
+              trendJobId={job?.id}
+              pick={active && !error && !loading ? trend.pick : undefined}
+              locator={trend.locator}
+              data={runs}
               retry={records.isError || blocked ? retryRecords : undefined}
             />
           )}
         </div>
-        {trend && <StrategyTrend key={trend.job.version_id + ':' + trend.job.id} label={label} {...trend} />}
+        {source && (
+          <StrategyTrend
+            key={source.job.version_id + ':' + source.job.id}
+            label={trendLabel}
+            source={source}
+            control={trend}
+            restrict={setRestricted}
+          />
+        )}
+        {restricted && (
+          <div role="alert" className="hint">
+            回测权限或身份已变化，请刷新记录
+          </div>
+        )}
+        {!blocked && !source && (trend.chosen || trend.restored) && (
+          <div role="status" className="hint">
+            {trend.chosen ? '当前记录已不在可用范围内' : '暂无可用走势'}
+            {trend.chosen && (
+              <button className="plain mint" onClick={trend.reset}>
+                回到最新
+              </button>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

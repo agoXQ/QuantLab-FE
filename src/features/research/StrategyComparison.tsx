@@ -1,6 +1,6 @@
 import StrategyFormulaDiff from './StrategyFormulaDiff';
 import { comparisonScope } from './strategyDiff';
-import { useState, useId } from 'react';
+import { useLayoutEffect, useImperativeHandle, useRef, type RefObject, useState, useId } from 'react';
 import { Dropdown, Pagination, Tag } from 'antd';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
@@ -196,18 +196,41 @@ export function Records({
   versions,
   scope,
   trendJobId,
+  pick,
+  locator,
   retry,
 }: {
   data?: IndexedRuns;
   versions: StrategyVersion[];
   scope: string;
   trendJobId?: number;
+  pick?: (id: number) => void;
+  locator: RefObject<((id: number) => boolean) | null>;
   retry?: () => void;
 }) {
-  const [page, setPage] = useState(1);
+  const [requestedPage, setPage] = useState(1);
+  const [focus, setFocus] = useState<{ id: number }>();
+  const ref = useRef<HTMLElement>(null);
   const rows = data?.items ?? [];
+  const page = Math.min(requestedPage, Math.max(1, Math.ceil(rows.length / 5)));
+  useImperativeHandle(locator, () => (id) => {
+    const i = rows.findIndex((row) => row.id === id);
+    if (i < 0 || !data?.reports.has(id)) return false;
+    setPage(Math.floor(i / 5) + 1);
+    setFocus({ id });
+    return true;
+  });
+  useLayoutEffect(() => {
+    if (!focus) return;
+    const target = ref.current?.querySelector<HTMLButtonElement>('button[data-job="' + focus.id + '"]');
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: 'nearest' });
+    target
+      ?.closest('tr')
+      ?.animate([{ backgroundColor: '#28715c' }, { backgroundColor: '#163535' }], { duration: 900 });
+  }, [focus]);
   return (
-    <section className="records">
+    <section className="records" ref={ref}>
       <div className="title">
         <h3>关联回测</h3>
         <span className="context">{scope}</span>
@@ -239,12 +262,28 @@ export function Records({
             </thead>
             <tbody>
               {rows.slice((page - 1) * 5, page * 5).map((j) => {
-                const value = data?.reports.get(j.id)?.total_return;
+                const summary = data?.reports.get(j.id);
+                const selectable =
+                  !!pick &&
+                  !!summary &&
+                  Number.isSafeInteger(j.id) &&
+                  j.id > 0 &&
+                  Number.isSafeInteger(j.version_id) &&
+                  j.version_id > 0;
+                const current = j.id === trendJobId;
+                const value = summary?.total_return;
                 const color =
                   value == null || !Number.isFinite(value) || value === 0 ? '' : value > 0 ? 'mint' : 'neg';
                 return (
-                  <tr key={j.id} className={j.id === trendJobId ? 'trend-source' : undefined}>
-                    <td>#{j.id}</td>
+                  <tr
+                    key={j.id}
+                    className={current ? 'trend-source' : undefined}
+                    data-selectable={selectable || undefined}
+                    onClick={selectable ? () => pick(j.id) : undefined}
+                  >
+                    <td>
+                      <span>#{j.id}</span>
+                    </td>
                     <td>
                       {versionLabel(versions.find((v) => v.id === j.version_id)?.version_no, j.version_id)}
                     </td>
@@ -256,7 +295,27 @@ export function Records({
                       <Tag color={jobColor(j.status)}>{jobLabel(j.status)}</Tag>
                     </td>
                     <td>
-                      <Link className="link" to={'/backtests/' + j.id}>
+                      {selectable ? (
+                        <button
+                          className="plain pick"
+                          data-job={j.id}
+                          aria-pressed={current}
+                          aria-label={'看走势 #' + j.id}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            pick(j.id);
+                          }}
+                        >
+                          {current ? '已选中' : '看走势'}
+                        </button>
+                      ) : (
+                        <span className="unavailable">无走势</span>
+                      )}
+                      <Link
+                        className="link"
+                        onClick={(event) => event.stopPropagation()}
+                        to={'/backtests/' + j.id}
+                      >
                         详情
                       </Link>
                     </td>

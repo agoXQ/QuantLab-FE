@@ -1,9 +1,10 @@
-import { apiClient } from './client';
-import type { BacktestJob, BacktestConfig, PerformanceReport, BacktestOrder, Trade, Position, BacktestExplanation, Page } from '@/types';
+import { apiClient, ApiError } from './client';
+import type { Benchmark, BacktestJob, BacktestConfig, PerformanceReport, BacktestOrder, Trade, Position, BacktestExplanation, Page } from '@/types';
 
 function requireReport(jobId: number, data: { report?: PerformanceReport | null; has_report?: boolean }) {
   const r = data.report;
-  if (data.has_report === false || !r || r.job_id !== jobId ||
+  if (r && data.has_report !== false && r.job_id !== jobId) throw new ApiError(403, '报告任务不一致', 403);
+  if (data.has_report === false || !r ||
       ![r.total_return, r.annual_return, r.max_drawdown, r.volatility, r.win_rate, r.sharpe_ratio].every(Number.isFinite)) {
     throw new Error('报告数据不可用');
   }
@@ -32,8 +33,10 @@ export const backtestApi = {
       .then((r) => ({ job: r.data.job, config: r.data.config })),
   cancel: (id: number) => apiClient.delete(`/backtests/${id}`).then((r) => r.data),
   retry: (id: number) => apiClient.post<{ job: BacktestJob }>(`/backtests/${id}/retry`).then((r) => r.data.job),
-  getReport: (id: number) =>
-    apiClient.get<{ report: PerformanceReport | null; has_report?: boolean }>(`/backtests/${id}/report`).then((r) => requireReport(id, r.data)),
+  getBenchmark: (id: number, signal: AbortSignal) =>
+    apiClient.get<Benchmark>(`/backtests/${id}/benchmark`, { signal }).then((r) => r.data),
+  getReport: (id: number, signal?: AbortSignal) =>
+    apiClient.get<{ report: PerformanceReport | null; has_report?: boolean }>(`/backtests/${id}/report`, { signal }).then((r) => requireReport(id, r.data)),
   getOrders: (id: number, params?: { limit?: number; cursor?: string }) =>
     apiClient.get<Page<BacktestOrder>>(`/backtests/${id}/orders`, { params }).then((r) => ({
       ...r.data,

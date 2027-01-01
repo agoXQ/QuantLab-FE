@@ -75,10 +75,32 @@ export function indexRuns(page: RunPage) {
 }
 export type IndexedRuns = ReturnType<typeof indexRuns>;
 
+export function trendSource(
+  overview: IndexedRuns | undefined,
+  version: number,
+  records?: IndexedRuns,
+  chosen?: number,
+) {
+  const job = chosen ? records?.items.find((j) => j.id === chosen) : overview?.versions.get(version)?.latest;
+  const index = chosen ? records : overview;
+  if (
+    !job ||
+    !Number.isSafeInteger(job.id) ||
+    job.id <= 0 ||
+    !Number.isSafeInteger(job.version_id) ||
+    job.version_id <= 0
+  )
+    return;
+  const summary = checkedReport(job, index?.reports.get(job.id));
+  if (summary) return { job, summary };
+}
+
 export function assetTrend(data: IndexedRuns | undefined, versionId?: number) {
-  const group = versionId ? data?.versions.get(versionId) : undefined;
-  const job = group?.latest;
-  const points = group?.report?.spark;
+  const source = versionId ? trendSource(data, versionId) : undefined;
+  if (source) return sampledTrend(source.job, source.summary);
+}
+export function sampledTrend(job: BacktestJob, summary: Summary) {
+  const points = summary.spark;
   if (
     !job?.start_date ||
     !job.end_date ||
