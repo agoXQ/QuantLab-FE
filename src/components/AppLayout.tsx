@@ -1,3 +1,4 @@
+import { useResetAccess } from '@/features/passwordReset/api';
 import { useSqlAccess } from '@/features/sqlConsole/api';
 import { useOpsAccess } from '@/features/ops/api';
 import { useAdminAccess } from '@/features/mcp/useAdminAccess';
@@ -184,6 +185,7 @@ export default function AppLayout() {
   const admin = useAdminAccess();
   const ops = useOpsAccess();
   const sql = useSqlAccess();
+  const reset = useResetAccess();
   const profilePath = `/u/${userId}`;
   const research = ['/strategies', '/formulas', '/portfolios', '/backtests'].some((path) =>
     matches(pathname, path),
@@ -249,7 +251,7 @@ export default function AppLayout() {
                   label: '设置',
                   onClick: () => navigate('/settings'),
                 },
-                ...((admin.data && !admin.isError) || (ops.data && !ops.isError) || sql.enabled ? [{
+                ...((admin.data && !admin.isError) || (ops.data && !ops.isError) || sql.enabled || reset.enabled ? [{
                   key: 'admin',
                   icon: <LockOutlined />,
                   label: '管理后台',

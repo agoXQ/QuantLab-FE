@@ -1,0 +1,99 @@
+.reset-page {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  background: radial-gradient(ellipse at 50% 0, #10322c, transparent 63%), #0b0e11;
+  display: grid;
+  place-items: center;
+  padding: 18px;
+}
+.reset-box,
+.reset-box dialog {
+  color-scheme: dark;
+  box-sizing: border-box;
+  max-width: 560px;
+  width: 100%;
+  background: #121820;
+  color: #edf4f5;
+  border: 1px solid #2c3743;
+  border-radius: 16px;
+  padding: clamp(18px, 4vw, 34px);
+  font:
+    15px/1.65 system-ui,
+    sans-serif;
+  overflow-wrap: anywhere;
+}
+.reset-box dialog {
+  width: min(420px, 90vw);
+}
+.reset-box dialog::backdrop {
+  background: #000b;
+}
+.reset-page .reset-box {
+  max-width: 430px;
+}
+.reset-box .reset-brand,
+.reset-box a {
+  color: #36dfaa;
+  text-decoration: none;
+}
+.reset-box h1 {
+  font-size: 24px;
+  margin: 12px 0;
+}
+.reset-box p {
+  color: #b9c6d3;
+  margin: 12px 0;
+}
+.reset-box [role='status'],
+.reset-box [role='alert'] {
+  color: #ffd591;
+}
+.reset-box hr {
+  border: 0;
+  border-top: 1px solid #303d49;
+  margin: 24px 0;
+}
+.reset-box label {
+  display: block;
+  margin: 14px 0;
+}
+.reset-box input:not([type='checkbox']),
+.reset-box select {
+  margin-top: 6px;
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  background: #0d1219;
+  border: 1px solid #364451;
+  color: inherit;
+  border-radius: 8px;
+  font-size: 16px;
+  padding: 11px;
+}
+.reset-box :focus-visible {
+  outline: 2px solid #35dfaa;
+  outline-offset: 2px;
+}
+.reset-box button {
+  border: 0;
+  border-radius: 8px;
+  padding: 11px 18px;
+  background: #31dea6;
+  color: #06231b;
+  cursor: pointer;
+  font: 600 15px system-ui;
+  margin: 4px 8px 4px 0;
+}
+.reset-box .secondary {
+  background: #273445;
+  color: #edf4f5;
+}
+.reset-box button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.reset-page button {
+  width: 100%;
+  margin: 10px 0 18px;
+}

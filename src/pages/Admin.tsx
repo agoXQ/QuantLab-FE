@@ -1,8 +1,10 @@
+import { useResetAccess } from '@/features/passwordReset/api'
 import { lazy, Suspense, useState, useCallback } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { Skeleton, Result } from 'antd'
 import {
   DashboardOutlined,
+  LockOutlined,
   SearchOutlined,
   DatabaseOutlined,
   HomeOutlined,
@@ -14,6 +16,7 @@ import { useSqlAccess } from '@/features/sqlConsole/api'
 import { useOpsAccess } from '@/features/ops/api'
 import './admin.css'
 const QuotaEditor = lazy(() => import('@/features/mcp/QuotaAdmin'))
+const ResetAdmin = lazy(() => import('@/features/passwordReset/Admin'))
 const Monitor = lazy(() => import('@/features/ops/Monitor'))
 const Grafana = lazy(() => import('@/features/ops/Grafana'))
 const Logs = lazy(() => import('@/features/ops/Logs'))
@@ -26,6 +29,7 @@ export default function Admin() {
   )
 }
 function Content() {
+  const reset = useResetAccess()
   const sql = useSqlAccess()
   const quota = useAdminAccess(),
     ops = useOpsAccess()
@@ -34,39 +38,40 @@ function Content() {
   const deny = useCallback(() => setRevoked(true), [])
   const path = pathname.replace(/\/$/, '')
   const home = path === '/admin',
+    recovery = path === '/admin/password-reset',
     mcp = path === '/admin/mcp'
   const view = ops.data && !ops.isError && !revoked,
     edit = quota.data && !quota.isError
   const native = useOpsAccess(true, !!view)
   const grafana = path.startsWith('/admin/grafana')
   const canOpen = view && native.data && !native.isError
+  if (recovery && reset.error)
+    return <Result title="无法确认权限" extra={<button onClick={() => location.reload()}>重试</button>} />
   if (grafana && view && native.isPending) return <Skeleton active />
   if (
     !revoked &&
     (home
-      ? !(view || edit || sql.enabled) &&
-        (ops.isPending || quota.isPending || sql.pending)
-      : mcp
-        ? quota.isPending
-        : ops.isPending)
+      ? !(view || edit || sql.enabled || reset.enabled) &&
+        (ops.isPending || quota.isPending || sql.pending || reset.pending)
+      : recovery
+        ? reset.pending
+        : mcp
+          ? quota.isPending
+          : ops.isPending)
   )
     return <Skeleton active />
   if (
     !(home
-      ? view || edit || sql.enabled
-      : mcp
-        ? edit
-        : grafana
-          ? canOpen
-          : view)
+      ? view || edit || sql.enabled || reset.enabled
+      : recovery
+        ? reset.enabled
+        : mcp
+          ? edit
+          : grafana
+            ? canOpen
+            : view)
   )
-    return (
-      <Result
-        status="403"
-        title="无权访问管理后台"
-        extra={<Link to="/settings">返回个人设置</Link>}
-      />
-    )
+    return <Result status="403" title="无权访问管理后台" extra={<Link to="/settings">返回个人设置</Link>} />
   const links = [
     { url: '/admin', name: '管理首页', icon: <HomeOutlined />, info: '' },
     ...(view
@@ -105,6 +110,16 @@ function Content() {
           },
         ]
       : []),
+    ...(reset.enabled
+      ? [
+          {
+            url: '/admin/password-reset',
+            name: '密码重置',
+            icon: <LockOutlined />,
+            info: '核验用户身份，生成或撤销一次性链接。',
+          },
+        ]
+      : []),
     ...(edit
       ? [
           {
@@ -123,12 +138,7 @@ function Content() {
         <Link to="/admin">
           <svg width="33" height="30" viewBox="0 0 36 36" aria-hidden="true">
             <path d="M3 26V15h6v11zm10 0V8h6v18zm10 0V3h6v23z" fill="#24d99a" />
-            <path
-              d="M3 31h29l-6-6"
-              fill="none"
-              stroke="#24d99a"
-              strokeWidth="3"
-            />
+            <path d="M3 31h29l-6-6" fill="none" stroke="#24d99a" strokeWidth="3" />
           </svg>{' '}
           <strong>QuantLab</strong> / 管理后台
         </Link>
@@ -136,18 +146,16 @@ function Content() {
       </header>
       <nav>
         {links.map((l) => (
-          <Link
-            key={l.url}
-            aria-current={path === l.url ? 'page' : undefined}
-            to={l.url}
-          >
+          <Link key={l.url} aria-current={path === l.url ? 'page' : undefined} to={l.url}>
             {l.icon} {l.name}
           </Link>
         ))}
       </nav>
       <div className="admin-inner">
         <Suspense fallback={<Skeleton active />}>
-          {grafana ? (
+          {recovery ? (
+            <ResetAdmin />
+          ) : grafana ? (
             <Grafana key={key} standalone={path.endsWith('/open')} />
           ) : mcp ? (
             <>
@@ -158,11 +166,7 @@ function Content() {
             <Logs key={key} {...props} />
           ) : (
             <>
-              {view ? (
-                <Monitor key={key} {...props} home={home} />
-              ) : (
-                <h1>管理首页</h1>
-              )}
+              {view ? <Monitor key={key} {...props} home={home} /> : <h1>管理首页</h1>}
               {home && (
                 <div className="ops-grid ops-home">
                   {links.slice(1).map((l) => (
