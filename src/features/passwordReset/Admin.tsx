@@ -209,7 +209,10 @@ export default function ResetAdmin() {
                   <option value="AUTHENTICATED_CONTACT">通过站内登录身份确认的渠道</option>
                 </select>
               </label>
-              <p>原因 · {latest ? '补发重置链接' : '用户忘记密码'}。请勿索取用户密码或验证码。</p>
+              <p>
+                原因 · {latest ? '补发重置链接' : '用户忘记密码'}
+                。不能仅凭新联系方式或截图核验。请勿索取用户密码或验证码。
+              </p>
               <label>
                 <input type="checkbox" checked={checked} onChange={(e) => check(e.target.checked)} />
                 已核验申请人身份，确认通过原私密渠道交付{pending ? '并替换原链接' : ''}

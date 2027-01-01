@@ -6,8 +6,21 @@ import './reset.css'
 const root = createRoot(document.getElementById('root')!)
 const invalid = '链接无效或已过期。请从原消息重新打开，或联系管理员。'
 const unknown = '结果尚未确认。请先用新密码尝试登录，仍无法登录时请联系管理员。'
+// This entry intentionally bypasses App and its cross-tab session listener.
+// Read the current persisted generation again before submitting or logging out.
+function currentAccess(): string | null {
+  const raw = localStorage.getItem('quantlab-auth')
+  const current = raw && JSON.parse(raw)?.state?.accessToken
+  return typeof current === 'string' && current ? current : null
+}
 export function mount(secret: string) {
-  const identity = useTokenStore.getState().accessToken
+  let identity: string | null
+  try {
+    identity = currentAccess()
+  } catch {
+    secret = ''
+    identity = null
+  }
   function Reset() {
     const [hint, setHint] = useState(''),
       [msg, say] = useState(''),
@@ -53,7 +66,11 @@ export function mount(secret: string) {
       if (first !== second) return say('两次输入的密码不一致。')
       const len = new TextEncoder().encode(first).length
       if (len < 8 || len > 72) return say('密码长度应为 8 至 72 字节。')
-      if (useTokenStore.getState().accessToken !== identity) return stop(invalid)
+      try {
+        if (currentAccess() !== identity) return stop(invalid)
+      } catch {
+        return stop(invalid)
+      }
       setBusy(true)
       say('')
       try {
@@ -66,7 +83,7 @@ export function mount(secret: string) {
         if (res.completed !== true) throw new Error()
         stop('密码已重置，请使用新密码重新登录。')
         finish(true)
-        if (identity && identity === useTokenStore.getState().accessToken) useTokenStore.getState().logout()
+        if (identity && identity === currentAccess()) useTokenStore.getState().logout()
       } catch (e) {
         if (!secret) return
         const text = explain(e, unknown)

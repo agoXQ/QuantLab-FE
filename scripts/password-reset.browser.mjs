@@ -15,8 +15,9 @@ after(async () => {
 })
 const secret = 'q'.repeat(43)
 async function fixture(t, admin = false, member = 1) {
-  const page = await browser.newPage({ baseURL, viewport: { width: admin ? 1250 : 375, height: 820 } })
-  t.after(() => page.close())
+  const context = await browser.newContext({ baseURL, viewport: { width: admin ? 1250 : 375, height: 820 } })
+  const page = await context.newPage()
+  t.after(() => context.close())
   page.setDefaultTimeout(6000)
   const calls = [],
     errors = []
@@ -190,4 +191,48 @@ test('查询无结果和服务失败均保留输入，反馈不同', async (t) =
   await page.getByText(/服务暂不可用/).waitFor()
   assert.equal(await email.inputValue(), 'missing@example.org')
   assert.equal(await page.getByLabel('管理员当前密码').count(), 0)
+})
+test('公开页换账号后丢弃旧表单，同页重开使用当前登录', async (t) => {
+  const { page } = await fixture(t, true, 42)
+  const auth = []
+  await page.route('**/api/v1/password-reset/inspect', (route) => {
+    auth.push(route.request().headers().authorization)
+    return route.fulfill({ json: { code: 0, data: { username_hint: 'p***' } } })
+  })
+  await page.goto('/reset-password#token=' + secret)
+  await page.getByLabel('新密码', { exact: true }).fill('changed-secret')
+  const peer = await page.context().newPage()
+  await peer.goto(new URL('/reset-password', page.url()).href)
+  await peer.evaluate(() =>
+    localStorage.setItem(
+      'quantlab-auth',
+      JSON.stringify({
+        version: 0,
+        state: { userId: 43, accessToken: 'new-session', refreshToken: 'new-refresh', isAuthenticated: true },
+      }),
+    ),
+  )
+  await page.getByText(/链接无效/).waitFor()
+  assert.equal(await page.locator('input').count(), 0)
+  await page.goto('/reset-password#token=' + secret)
+  await page.getByLabel('新密码', { exact: true }).waitFor()
+  assert.deepEqual(auth, ['Bearer fixture', 'Bearer new-session'])
+  await peer.close()
+})
+test('关闭交付弹窗不能取回链接，取消撤销不提交', async (t) => {
+  const { page, calls } = await fixture(t, true)
+  await lookup(page)
+  const issue = page.getByRole('button', { name: '生成重置链接' })
+  assert(await issue.isDisabled())
+  await page.getByLabel('核验方式').selectOption('PRIOR_PRIVATE')
+  await page.getByLabel('已核验', { exact: false }).check()
+  await page.getByLabel('管理员当前密码').fill('fixture')
+  await issue.click()
+  await page.getByRole('button', { name: '关闭', exact: true }).click()
+  await page.getByText(/已关闭/).waitFor()
+  page.once('dialog', (dialog) => dialog.dismiss())
+  await page.getByRole('button', { name: '撤销链接' }).click()
+  assert(!calls.includes('revoke'))
+  assert.equal(await page.getByRole('button', { name: '复制链接' }).count(), 0)
+  assert(!(await page.content()).includes(secret))
 })
