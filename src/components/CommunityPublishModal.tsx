@@ -348,12 +348,14 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
 }
 
 export function CommunityPostFields({contentType}:{contentType?:CommunityPublishType}={}) {
+  const selectedTags: string[] | undefined = Form.useWatch('tags');
   return (
     <>
       <Form.Item name="title" label="标题" rules={[{ required: true, message: '请输入标题' }, { max: 120 }]}>
         <Input showCount maxLength={120} placeholder="一句话说清楚你要分享什么" />
       </Form.Item>
-      {contentType==='formula'&&<Form.Item name="tags" label="讨论主题（最多三项）">
+      {contentType==='formula'&&<Form.Item name="tags" label="讨论主题（最多三项）"
+        extra={selectedTags?.length === 3 ? '已选满三个主题，可取消后更换' : undefined}>
         <Select mode="multiple" maxCount={3} options={['趋势','均线','量价','突破','回调'].map(value=>({value,label:value}))}/>
       </Form.Item>}
       <Form.Item name="summary" label="摘要">

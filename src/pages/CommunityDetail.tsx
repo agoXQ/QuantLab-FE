@@ -158,9 +158,10 @@ export default function CommunityDetail() {
 
       <Card>
         <Space direction="vertical" size={14} style={{ width: '100%' }}>
-          <Space style={{ justifyContent: 'space-between', width: '100%' }} align="start">
+          <Space wrap style={{ justifyContent: 'space-between', width: '100%' }} align="start">
             <Space size={8} wrap>
               <Tag bordered={false} color={meta.color}>{meta.label}</Tag>
+              {content.tags?.map(tag => <Tag key={tag} color="cyan">{tag}</Tag>)}
               <Text type="secondary">{content.author?.name || '社区用户'}</Text>
               <Text type="secondary">{dayjs.unix(content.created_at).format('YYYY-MM-DD HH:mm')}</Text>
               {target && <Tag bordered={false}>关联 #{content.object_id}</Tag>}
@@ -171,7 +172,7 @@ export default function CommunityDetail() {
 
           <div>
             <Title level={3} style={{ marginTop: 0 }}>{content.title}</Title>
-            <Paragraph style={{ whiteSpace: 'pre-wrap', fontSize: 15 }}>
+            <Paragraph style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', fontSize: 15 }}>
               {content.summary || '暂无摘要'}
             </Paragraph>
           </div>
