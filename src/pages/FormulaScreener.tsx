@@ -463,7 +463,7 @@ function Screener() {
       </div>
 
       {session.error && <Alert type="error" title={'选股失败，输入已保留 · ' + session.error} />}
-      <Row gutter={24}>
+      <Row className="panel-pair" gutter={[24, 12]}>
         <Col xs={24} md={15}>
           <Card
             title={
