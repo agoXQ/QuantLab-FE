@@ -272,6 +272,7 @@ export const formulaApi = {
       .post<EvaluateResult>('/formulas/evaluate', data)
       .then((r) => r.data),
   screen: (data: {
+    community_source?: {content_id:number;revision:string};
     formula: string;
     formula_profile?: FormulaProfile;
     as_of_date?: string;

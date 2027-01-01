@@ -5,7 +5,7 @@ import { communityApi } from '@/api/community';
 import { strategyApi } from '@/api/strategy';
 import { formulaApi } from '@/api/formula';
 import { trainingApi } from '@/api/training';
-import { ApiError } from '@/api/client';
+
 import type { SavedFormula } from '@/store/formula';
 import { useLocalFormulas } from '@/features/research/formulaLibrary';
 import { useTokenStore } from '@/store/auth';
@@ -16,6 +16,7 @@ const { Text } = Typography;
 export type CommunityPublishType = 'post' | 'strategy' | 'formula' | 'training' | 'backtest' | 'portfolio';
 
 export interface CommunityPublishTarget {
+  formula?: SavedFormula;
   contentType: CommunityPublishType;
   objectId?: number;
   objectKey?: string;
@@ -27,6 +28,7 @@ export interface CommunityPublishTarget {
 }
 
 interface CommunityObjectOption {
+  formula?: SavedFormula;
   key: string;
   label: string;
   description?: string;
@@ -38,6 +40,7 @@ interface CommunityObjectOption {
 }
 
 interface PublishForm {
+  tags?: string[];
   content_type: CommunityPublishType;
   object_key?: string;
   title: string;
@@ -81,6 +84,7 @@ function strategyOption(item: Strategy): CommunityObjectOption {
 function formulaOption(item: SavedFormula): CommunityObjectOption {
   const objectId = numericObjectID(item.id);
   return {
+    formula: item,
     key: `formula:${item.id}`,
     objectId,
     visibility: item.visibility,
@@ -167,6 +171,7 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
       ? {
           key: initialTarget.objectKey ?? `${initialTarget.contentType}:${initialTarget.objectId}`,
           objectId: initialTarget.objectId,
+          formula:initialTarget.formula,
           visibility: initialTarget.visibility,
           currentVersionId: initialTarget.currentVersionId,
           label: initialTarget.label ?? `#${initialTarget.objectId}`,
@@ -176,6 +181,7 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
       : undefined;
     setSelectedObject(initialObject);
     form.setFieldsValue({
+      tags:[],
       content_type: initialTarget?.contentType ?? 'post',
       object_key: initialObject?.key,
       title: initialTarget?.title ?? '',
@@ -186,12 +192,20 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
   const publishMutation = useMutation({
     mutationFn: async () => {
       const values = await form.validateFields();
+      const formula=values.content_type==='formula'?selectedObject?.formula:undefined;
+      if(formula&&!selectedObject?.objectId&&!values.summary?.includes(formula.expression))throw new Error('摘要需要包含完整公式原文');
       await confirmPublicExposure(values.content_type);
+      if(uid!==useTokenStore.getState().userId)throw new Error('账号已变化，请重新确认');
       return communityApi.createContent({
         content_type: values.content_type,
         object_id: selectedObject?.objectId,
         title: values.title,
         summary: values.summary,
+        tags: values.content_type==='formula'?values.tags:undefined,
+        formula_source: formula?{
+          kind:selectedObject?.objectId?'library':'inline',
+          rule_type:formula.rule_type,expression:formula.expression,formula_profile:formula.formula_profile||'quantlab_v1'
+        }:undefined,
       });
     },
     onSuccess: (contentId) => {
@@ -207,7 +221,7 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
     },
     onError: (e) => {
       if (e instanceof Error && e.message === 'cancelled') return;
-      message.error(e instanceof ApiError ? e.message : '发布失败');
+      message.error(e instanceof Error ? e.message : "发布失败");
     },
   });
 
@@ -242,7 +256,9 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
           okText: '确认公开并发布',
           cancelText: '取消',
           onOk: async () => {
+            if(uid!==useTokenStore.getState().userId){reject(new Error('账号已变化，请重新确认'));return}
             await formulaApi.publishSaved(String(selectedObject.objectId));
+            message.info('公式已公开，正在发布社区帖子');
             setSelectedObject((current) => current ? { ...current, visibility: 2 } : current);
             resolve();
           },
@@ -255,7 +271,7 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
       await new Promise<void>((resolve, reject) => {
         modal.confirm({
           title: '公式内容将公开',
-          content: '发布到社区后，标题和摘要里的公式表达式会对社区用户可见。请确认不包含你不想公开的私有因子或交易细节。',
+          content: <>标题、摘要和所选公式原文将公开，请确认没有私有信息。<pre style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere'}}>{selectedObject?.formula?.expression}</pre></>,
           okText: '确认发布',
           cancelText: '取消',
           onOk: () => resolve(),
@@ -320,10 +336,10 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
             />
           </Form.Item>
         )}
-        <CommunityPostFields />
+        <CommunityPostFields contentType={contentType}/>
         {selectedObject && !selectedObject.objectId && (
           <Text type="secondary" style={{ fontSize: 12 }}>
-            当前对象不是数字 ID，本次会把对象信息写入摘要；后端补充 object_ref 后可升级为真实深链。
+            请核对将公开的原文，发布后其他用户可以查看。
           </Text>
         )}
       </Form>
@@ -331,12 +347,15 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
   );
 }
 
-export function CommunityPostFields() {
+export function CommunityPostFields({contentType}:{contentType?:CommunityPublishType}={}) {
   return (
     <>
       <Form.Item name="title" label="标题" rules={[{ required: true, message: '请输入标题' }, { max: 120 }]}>
         <Input showCount maxLength={120} placeholder="一句话说清楚你要分享什么" />
       </Form.Item>
+      {contentType==='formula'&&<Form.Item name="tags" label="讨论主题（最多三项）">
+        <Select mode="multiple" maxCount={3} options={['趋势','均线','量价','突破','回调'].map(value=>({value,label:value}))}/>
+      </Form.Item>}
       <Form.Item name="summary" label="摘要">
         <Input.TextArea rows={6} showCount maxLength={1500} placeholder="补充背景、结论、参数或你的思考" />
       </Form.Item>

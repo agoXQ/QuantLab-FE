@@ -15,7 +15,7 @@ function screenError(error: unknown, raw: string, submitted: string) {
   return diagnosticMessage(raw, error.message, submitted);
 }
 
-export function useScreen(current: Snapshot, raw: string, restored?: Session) {
+export function useScreen(current: Snapshot, raw: string, restored?: Session, community?:{content_id:number;revision:string}) {
   const [state, dispatch] = useReducer(reduceScreen, restored, restoreSession);
   const { last, phase } = state;
   const lock = useRef(false);
@@ -48,7 +48,8 @@ export function useScreen(current: Snapshot, raw: string, restored?: Session) {
     try {
       const { formula, profile, date, limit, mode, codes, exchange, industry } = current;
       const data = await formulaApi.screen({
-        formula,
+        formula:community?raw:formula,
+        community_source:community,
         formula_profile: profile,
         as_of_date: date,
         limit,

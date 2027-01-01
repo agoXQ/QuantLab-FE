@@ -1,3 +1,4 @@
+import { CommunityFormula,useCommunityFormula } from '@/components/CommunityFormula';
 import { recall, remember } from '@/features/research/screening/navigation';
 import { uniqueKey, versionLabel } from '@/features/research/hub';
 import { snapshot } from '@/features/research/screening/session';
@@ -105,7 +106,11 @@ function Screener() {
   const importedDate = searchParams.get('date');
   const trading = useScreenDate(draft?.date ?? importedDate);
   const { value: asOf, change: setAsOf, calendar } = trading;
-  const [expr, setExpr] = useState(draft?.formula ?? 'CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
+  const community=useCommunityFormula('screen');
+  const [detached,setDetached]=useState(false);
+  const attached=community.active&&!detached;
+  const [draftExpr, setExpr] = useState(draft?.formula ?? 'CLOSE > MA(CLOSE,20) AND VOL > MA(VOL,5)');
+  const expr=attached?community.data?.expression??"":draftExpr;
   const [loadedVersionId, setLoadedVersionId] = useState(draft?.version ?? 0);
   const [mode, setMode] = useState<UniverseMode>(() =>
     draft?.mode ?? (importedStockCodes.length || pool ? 'manual' : 'filtered'),
@@ -163,7 +168,7 @@ function Screener() {
     staleTime: 300_000,
   });
 
-  const library = useFormulaChoices('stock_select', !hasStrategySource);
+  const library = useFormulaChoices('stock_select', !hasStrategySource&&!attached);
 
   const { data: sourceStrategy, refetch: reloadStrategy } = useQuery({
     queryKey: ['screener-source-strategy', userId, sourceStrategyId],
@@ -179,7 +184,7 @@ function Screener() {
     staleTime: 60_000,
   });
 
-  const profile = TDX_DAILY_PROFILE;
+  const profile = community.data?.formula_profile??TDX_DAILY_PROFILE;
   const sameVersion =
     validSource &&
     sourceStrategy?.id === sourceStrategyId &&
@@ -189,7 +194,7 @@ function Screener() {
     sameVersion &&
     !!sourceVersion.formula_text?.trim() &&
     resolveFormulaProfile(sourceVersion.formula_profile) === profile;
-  const sourceReady = !hasStrategySource || (matches && loadedVersionId === sourceVersionId);
+  const sourceReady = attached?!!community.data:!hasStrategySource || (matches && loadedVersionId === sourceVersionId);
   useEffect(() => {
     if (!matches || !sourceVersion || loadedVersionId === sourceVersionId) return;
     const formula = sourceVersion.formula_text?.trim();
@@ -227,7 +232,7 @@ function Screener() {
     ],
   );
   const universe = input.codes;
-  const session = useScreen(input, expr, restored);
+  const session = useScreen(input, expr, restored,attached?community.ref:undefined);
   const last = session.last;
   useLayoutEffect(() => {
     if (!last) return;
@@ -494,6 +499,10 @@ function Screener() {
                   description={`来源：${sourceStrategy?.title || `策略 #${sourceStrategyId}`} · ${sameVersion ? versionLabel(sourceVersion.version_no, sourceVersion.id) : '—'}`}
                 />
               )}
+              {attached?<CommunityFormula source={community} detach={()=>modal.confirm({
+                title:'离开社区来源模式？',content:'将当前公式复制到编辑器。修改后的草稿不再跟随原帖。',okText:'确认复制',cancelText:'取消',
+                onOk:()=>{setExpr(expr);setDetached(true)}
+              })}/>:<>
               {!hasStrategySource && (
                 <Select
                   placeholder="从公式库加载选股公式"
@@ -523,7 +532,7 @@ function Screener() {
               <Paragraph type="secondary" style={{ fontSize: 12, margin: 0 }}>
                 输入 MAIN_ 或 DAILY_ 可查看新增字段。示例筛选近 5 根日 K 线主力净流入合计为正、末日换手率超过 2%
                 的股票。
-              </Paragraph>
+              </Paragraph></>}
             </Space>
           </Card>
         </Col>

@@ -1,0 +1,54 @@
+.daily-vote,
+.daily-buttons,
+.daily-ratios > div:first-child {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.daily-vote {
+  gap: 8px 16px;
+  margin: 4px 0;
+  font-variant-numeric: tabular-nums;
+}
+.daily-ratios {
+  flex: 1 1 195px;
+  max-width: 520px;
+}
+.daily-ratios > div:first-child {
+  justify-content: space-between;
+}
+.daily-ratios span:first-child,
+.daily-buttons .daily-up {
+  color: #ff8587;
+}
+.daily-ratios span:last-child,
+.daily-buttons .daily-down {
+  color: #36d39b;
+}
+.daily-ratios > div:last-child {
+  height: 5px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: #19b983;
+  margin: 3px 0;
+}
+.daily-ratios i {
+  display: block;
+  height: 100%;
+  background: #f6646a;
+}
+.daily-buttons .daily-up {
+  border-color: #fa66695c;
+  background: #ff61611a;
+}
+.daily-buttons .daily-down {
+  border-color: #16c78469;
+  background: #16c78419;
+}
+.daily-buttons button {
+  min-width: 78px;
+}
+.daily-buttons button:disabled {
+  opacity: 0.55;
+}

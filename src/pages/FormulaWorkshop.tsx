@@ -564,6 +564,7 @@ function Library({ uid }: { uid: number }) {
                   onClick={() =>
                     setPublishTarget({
                       contentType: 'formula',
+                      formula: f,
                       objectId: Number.isInteger(Number(f.id)) ? Number(f.id) : undefined,
                       objectKey: example ? 'formula-example:' + f.id.slice(8) : 'formula:' + f.id,
                       visibility: f.visibility,

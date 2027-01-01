@@ -29,7 +29,7 @@ import { communityApi } from '@/api/community';
 import { ApiError } from '@/api/client';
 import { stockQuotePath } from '@/utils/stocks';
 import { safeAvatarUrl } from '@/utils/avatar';
-import { useLoginPath } from '@/utils/loginRedirect';
+import { loginPath, useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
 import type { CommunityContent } from '@/types';
 
@@ -67,7 +67,13 @@ export default function CommunityDetail() {
   const { message } = App.useApp();
   const meId = useTokenStore((state) => state.userId);
   const login = useLoginPath();
-  const { hash } = useLocation();
+  const { hash,search,pathname } = useLocation();
+  const params=new URLSearchParams(search);
+  const board=params.get('board');
+  const back=new URLSearchParams();
+  if(board&&['stock','general','research','training','formula'].includes(board))back.set('board',board);
+  if(params.get('scope')==='mine')back.set('scope','mine');
+  const list='/community'+(back.size?'?'+back:'');
   const commentsSection = useRef<HTMLDivElement>(null);
   const [body, setBody] = useState('');
 
@@ -111,6 +117,7 @@ export default function CommunityDetail() {
     onSuccess: () => {
       message.success('评论已发布');
       setBody('');
+      qc.invalidateQueries({queryKey:['community-feed']});
       qc.invalidateQueries({ queryKey: ['community-content', contentId] });
       qc.invalidateQueries({ queryKey: ['community-comments', contentId] });
     },
@@ -121,6 +128,7 @@ export default function CommunityDetail() {
     mutationFn: (commentId: number) => communityApi.deleteComment(commentId),
     onSuccess: () => {
       message.success('评论已删除');
+      qc.invalidateQueries({queryKey:['community-feed']});
       qc.invalidateQueries({ queryKey: ['community-content', contentId] });
       qc.invalidateQueries({ queryKey: ['community-comments', contentId] });
     },
@@ -129,7 +137,7 @@ export default function CommunityDetail() {
 
   if (contentQuery.isLoading) return <Skeleton active paragraph={{ rows: 8 }} />;
   if (contentQuery.error instanceof ApiError && [403, 404].includes(contentQuery.error.status)) {
-    return <Empty description="内容不存在或未公开" />;
+    return <Empty description="内容不存在或未公开"><Button onClick={()=>navigate(list)}>返回社区</Button></Empty>;
   }
   if (contentQuery.isError) return <Alert type="error" showIcon title="社区内容加载失败" action={<Button onClick={() => contentQuery.refetch()}>重试</Button>} />;
   if (!contentQuery.data) return <Empty description="内容不存在" />;
@@ -144,7 +152,7 @@ export default function CommunityDetail() {
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/community')} style={{ color: '#8b949e' }}>
+      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate(list)} style={{ color: '#8b949e' }}>
         返回社区
       </Button>
 
@@ -153,7 +161,7 @@ export default function CommunityDetail() {
           <Space style={{ justifyContent: 'space-between', width: '100%' }} align="start">
             <Space size={8} wrap>
               <Tag bordered={false} color={meta.color}>{meta.label}</Tag>
-              <Text type="secondary">用户 #{content.author_id}</Text>
+              <Text type="secondary">{content.author?.name || '社区用户'}</Text>
               <Text type="secondary">{dayjs.unix(content.created_at).format('YYYY-MM-DD HH:mm')}</Text>
               {target && <Tag bordered={false}>关联 #{content.object_id}</Tag>}
             </Space>
@@ -198,7 +206,7 @@ export default function CommunityDetail() {
               发布评论
             </Button>
           </Space>
-          </> : <Button onClick={() => navigate(login)}>登录后评论</Button>}
+          </> : <Button onClick={() => navigate(loginPath(pathname+search+'#comments'))}>登录后评论</Button>}
 
           {commentsQuery.isError ? <Alert type="error" showIcon title="评论加载失败" action={<Button onClick={() => commentsQuery.refetch()}>重试</Button>} /> : <List
             loading={commentsQuery.isLoading}
@@ -226,7 +234,7 @@ export default function CommunityDetail() {
                   avatar={<Avatar size={36} src={safeAvatarUrl(comment.author?.avatar)} icon={<UserOutlined />} />}
                   title={
                     <Space size={8} wrap>
-                      <Text>{comment.author?.name || `用户 #${comment.user_id}`}</Text>
+                      <Text>{comment.author?.name || '社区用户'}</Text>
                       <Text type="secondary">{dayjs.unix(comment.created_at).format('YYYY-MM-DD HH:mm')}</Text>
                     </Space>
                   }
