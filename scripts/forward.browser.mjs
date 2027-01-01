@@ -72,8 +72,8 @@ for (const [name, path] of [
       if (k === '/strategies') data.items = [{ id: 1, title: a.title, author_id: 71 },{id:9,title:'已归档测试',status:3,author_id:71}];
       if (k === '/strategies/1/versions')
         data.items = [
-          { id: 2, version_no: 'V3' },
-          { id: 1, version_no: 'V2' },
+          { id: 2, strategy_id: 1, version_no: 'V3' },
+          { id: 1, strategy_id: 1, version_no: 'V2' },
         ];
       if (k === '/forward/accounts') data = { items: [{ ...a, status: stopped ? 'stopped' : 'active' }] };
       if (k === '/forward/accounts/1') data = { ...a, status: stopped ? 'stopped' : 'active' };

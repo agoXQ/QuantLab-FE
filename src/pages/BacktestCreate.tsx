@@ -23,6 +23,9 @@ import {
 import { ArrowLeftOutlined, PlayCircleOutlined } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import { strategyApi } from '@/api/strategy';
+import { useTokenStore } from '@/store/auth';
+import { useStrategyVersions } from '@/features/research/useStrategyVersions';
+import { parseVersion } from '@/features/research/strategyReview';
 import { versionLabel } from '@/features/research/hub';
 import { backtestApi } from '@/api/backtest';
 import { ApiError } from '@/api/client';
@@ -56,26 +59,22 @@ export default function BacktestCreate({ strategyId }: { strategyId?: number }) 
   const qc = useQueryClient();
   const { message } = App.useApp();
   const sid = strategyId ?? Number(id);
-  const requestedVersion = strategyId ? dialogVersion : searchParams.get('version_id');
+  const uid = useTokenStore(state => state.userId);
+  const requestedVersion = strategyId ? (dialogVersion ? Number(dialogVersion) : undefined) : parseVersion(searchParams);
   const [form] = Form.useForm<RangeValues>();
 
   const { data: strategy, isLoading } = useQuery({
-    queryKey: ['strategy', sid],
+    queryKey: ['strategy', sid, uid],
     queryFn: () => strategyApi.get(sid),
     enabled: !!sid,
   });
 
-  const { data: versions, isLoading: versionsLoading, isError: versionsError, refetch: retryVersions } = useQuery({
-    queryKey: ['strategy-versions', sid],
-    queryFn: () => strategyApi.listVersions(sid),
-    enabled: !!sid,
-  });
-
-  const selectedVersion = requestedVersion === null
-    ? versions?.[0]
-    : versions?.find((version) => String(version.id) === requestedVersion);
-  const missingVersion = requestedVersion !== null && !!versions && !selectedVersion;
+  const { versions, active: selectedVersion, loading: versionsLoading, error, retry: retryVersions, pin } =
+    useStrategyVersions(sid, strategy, requestedVersion);
+  const versionsError = !!error && !(error instanceof ApiError && [401, 403, 404].includes(error.status));
+  const missingVersion = requestedVersion !== undefined && !versionsLoading && !selectedVersion;
   const changeVersion = (versionId: number) => {
+    pin();
     if (createMutation.isError) createMutation.reset();
     if (strategyId) return setDialogVersion(String(versionId));
     const params = new URLSearchParams(searchParams);
@@ -85,8 +84,8 @@ export default function BacktestCreate({ strategyId }: { strategyId?: number }) 
 
   const createMutation = useMutation({
     mutationFn: async (v: RangeValues) => {
-      if (!selectedVersion || versionsError) throw new Error('请选择可用的策略版本');
-      if (strategyId && requestedVersion === null) setDialogVersion(String(selectedVersion.id));
+      if (!selectedVersion || selectedVersion.can_execute_strategy === false || versionsError) throw new Error('请选择可用的策略版本');
+      if (strategyId && requestedVersion === undefined) setDialogVersion(String(selectedVersion.id));
       const start = v.range[0].format('YYYY-MM-DD');
       const end = v.range[1].format('YYYY-MM-DD');
       const jobId = await backtestApi.create({
@@ -105,6 +104,8 @@ export default function BacktestCreate({ strategyId }: { strategyId?: number }) 
     },
     onSuccess: (jobId) => {
       qc.invalidateQueries({ queryKey: ['backtests'] });
+      qc.invalidateQueries({ queryKey: ['strategy-backtests', sid, uid] });
+      qc.invalidateQueries({ queryKey: ['research-assets', uid] });
       message.success('回测任务已创建');
       navigate(`/backtests/${jobId}`);
     },
@@ -200,7 +201,7 @@ export default function BacktestCreate({ strategyId }: { strategyId?: number }) 
                   type="primary"
                   icon={<PlayCircleOutlined />}
                   loading={createMutation.isPending}
-                  disabled={!selectedVersion || versionsError}
+                  disabled={!selectedVersion || selectedVersion.can_execute_strategy === false || versionsError}
                   htmlType="submit"
                 >
                   开始回测
@@ -237,7 +238,7 @@ export default function BacktestCreate({ strategyId }: { strategyId?: number }) 
                 <Alert type="error" showIcon title="版本加载失败" action={<Button onClick={() => retryVersions()}>重试</Button>} />
               ) : missingVersion ? (
                 <Alert type="warning" showIcon title="链接中的策略版本不可用，请重新选择" />
-              ) : versions?.length === 0 && (
+              ) : !versionsLoading && versions.length === 0 && (
                 <Alert type="info" showIcon title="该策略尚无可用版本，请先保存一个版本" />
               )}
             </Space>
@@ -246,7 +247,7 @@ export default function BacktestCreate({ strategyId }: { strategyId?: number }) 
                 <Descriptions.Item label="公式口径">{formulaProfileLabel(selectedVersion.formula_profile)}</Descriptions.Item>
               </Descriptions>
             )}
-            {selectedVersion?.can_view_formula === false ? (
+            {selectedVersion && selectedVersion.can_view_formula !== true ? (
               <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
                 暂无权限查看该版本公式明文，但可以按版本权限创建回测任务。
               </Paragraph>

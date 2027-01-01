@@ -6,19 +6,23 @@ const latest = { ...original, id: 24, version_no: 'V2' };
 
 check('strategy-version-links', async ({ p, state, see }) => {
   state.versions = [latest, original];
-  state.jobs = [{ id: 9, strategy_id: 7, version_id: 12, status: 'COMPLETED' }];
+  state.jobs = [{ id: 9, user_id: 71, strategy_id: 7, version_id: 12, status: 'COMPLETED' }];
   await p.route('**/api/v1/strategies/versions/12', r =>
     r.fulfill({ json: { code: 0, data: { version: original } } }));
-  const row = p.locator('tr').filter({ has: p.getByRole('button', { name: '筛选' }) }).last();
+  const row = p.getByRole('button', { name: '切换到 v1' });
   for (const [action, path] of [['回测', '/strategies/7/backtest'], ['选股', '/formulas/screener'], ['训练', '/trainings']]) {
     await p.goto('/strategies/7');
     await row.waitFor();
-    assert.equal(await row.locator('td').first().innerText(), 'v1');
-    await row.getByRole('button', { name: '筛选' }).click();
-    await see('当前仅统计 v1');
-    await see('关联回测记录');
+    assert.equal(await row.locator('..').locator('.vername').innerText(), 'v1');
+    await row.click();
+    await p.waitForURL('**/strategies/7?version_id=12');
+    assert.equal(await row.getAttribute('aria-pressed'), 'true');
+    await p.locator('.records .context').getByText('v1', { exact: true }).waitFor();
+    await see('关联回测');
+    await see('#9');
     assert.equal(await p.getByText(/vv1/i).count(), 0);
-    await row.getByRole('button', { name: action, exact: true }).click();
+    await p.getByRole('button', {name: 'v1 操作'}).click();
+    await p.getByRole('menuitem', { name: action, exact: true }).click();
     await p.waitForURL(url => url.pathname === path && url.searchParams.get('version_id') === '12');
     if (action === '回测') await p.locator('.ant-select').getByText('v1', { exact: true }).waitFor();
     if (action === '选股') await see('来源：测试策略 · v1');

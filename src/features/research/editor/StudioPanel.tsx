@@ -5,6 +5,7 @@ import { formulaApi } from '@/api/formula';
 import { TDX_DAILY_PROFILE } from '@/dsl/profile';
 import {
   steps,
+  questions,
   modes,
   activeFields,
   fmt,
@@ -18,15 +19,6 @@ import {
 } from './studio';
 import './studio.css';
 
-const questions = [
-  '哪些股票可以入选？',
-  '先买哪一只？',
-  '如何建仓和加仓？',
-  '如何减仓和清仓？',
-  '每只股票分多少资金？',
-  '什么时候调整组合？',
-  '何时限制交易？',
-];
 const hints = [
   '填写筛选条件，或从公式库引用。',
   '按得分从高到低排列，同分按股票代码排序。',

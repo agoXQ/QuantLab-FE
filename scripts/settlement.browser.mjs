@@ -64,7 +64,7 @@ test('research settlement and retries on desktop and mobile', async () => {
       }
       const data = path.endsWith('/strategies') ? { items: [strategy] }
         : path.endsWith('/strategies/42') ? { strategy }
-        : path.endsWith('/versions') ? { items: denied ? [] : [{ id: 77, version_no: 3, formula_profile: 'tdx_daily_v1' }] } : { items: [] };
+        : path.endsWith('/versions') ? { items: denied ? [] : [{ id: 77, strategy_id: 42, version_no: 3, formula_profile: 'tdx_daily_v1' }] } : { items: [] };
       await route.fulfill({ json: { code: 0, data } });
     });
     for (const width of [1440, 390]) {

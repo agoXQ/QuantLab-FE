@@ -1,5 +1,5 @@
 import LoadState from '@/components/LoadState';
-import { jobLabel } from '@/features/research/shared/backtestLabels';
+import StrategyCard from '@/features/research/StrategyCard';
 import DeleteMenu from '@/features/research/DeleteMenu';
 import RunDialog, { type Target } from '@/features/research/RunDialog';
 import { useState } from 'react';
@@ -11,7 +11,7 @@ import { useTokenStore } from '@/store/auth';
 import { strategyApi } from '@/api/strategy';
 import { research, type Asset } from '@/api/researchHub';
 import { assetKey, initialTab, tabs, uniqueKey, versionLabel } from '@/features/research/hub';
-import { Metrics, colors } from '@/features/research/Metrics';
+import { colors } from '@/features/research/Metrics';
 import Backtests from './Backtests';
 import '@/features/research/hub.css';
 export default function StrategyList() {
@@ -28,7 +28,10 @@ export default function StrategyList() {
     q = params.get('q') || '',
     sort = params.get('sort') || 'updated',
     cursor = params.get('cursor') || '0';
-  const [target, open] = useState<Target>();
+  const [target, setTarget] = useState<Target & { owner: typeof uid }>();
+  function open(next?: Target) {
+    setTarget(next && { ...next, owner: uid });
+  }
   const [busy, pending] = useState('');
   function change(values: Record<string, string>, replace = false) {
     const p = new URLSearchParams(params);
@@ -65,7 +68,13 @@ export default function StrategyList() {
     await qc.cancelQueries({ queryKey });
     await qc.invalidateQueries({ queryKey, refetchType: 'none' });
     const result = await query.refetch();
-    if (deleted && result.isSuccess && !result.data.warnings?.length && !result.data.items.length && +cursor) {
+    if (
+      deleted &&
+      result.isSuccess &&
+      !result.data.warnings?.length &&
+      !result.data.items.length &&
+      +cursor
+    ) {
       change({}, true);
     }
   }
@@ -153,6 +162,52 @@ export default function StrategyList() {
                 {data.items.map((a) => {
                   const mix = a.kind === 'portfolio',
                     path = (mix ? '/portfolios/' : '/strategies/') + a.id;
+                  const remove = !square && (
+                    <DeleteMenu
+                      id={a.id}
+                      name={a.name}
+                      label={mix ? '删除组合策略' : '删除策略'}
+                      impact={
+                        mix
+                          ? '仅删除该组合，保留全部子策略。'
+                          : (a.published ? '此策略将从广场下架。' : '') +
+                            '策略将归档并转为私有，保留历史版本和回测。'
+                      }
+                      remove={async () => {
+                        await research.deleteAsset(a);
+                        if (mix) return;
+                        for (const key of [
+                          'strategy-backtests',
+                          'strategy-versions',
+                          'strategy-deep',
+                          'strategy',
+                        ]) {
+                          qc.removeQueries({ queryKey: [key, a.id, uid] });
+                        }
+                        const queryKey = ['forward', uid, 'picker'];
+                        await qc.cancelQueries({ queryKey });
+                        qc.removeQueries({ queryKey });
+                        try {
+                          localStorage.setItem('forward-removed-' + uid, String(a.id));
+                        } catch {
+                          /* A focused tab also revalidates with the server. */
+                        }
+                      }}
+                      refresh={refreshAssets}
+                    />
+                  );
+                  if (!square && !mix && uid)
+                    return (
+                      <StrategyCard
+                        key={uid + ':' + assetKey(a)}
+                        uid={uid}
+                        asset={a}
+                        warning={!!data.warnings?.includes('回测')}
+                        open={open}
+                      >
+                        {remove}
+                      </StrategyCard>
+                    );
                   return (
                     <article className="entry" key={assetKey(a)}>
                       <div>
@@ -183,22 +238,8 @@ export default function StrategyList() {
                       <div>
                         {square ? (
                           <small>公开 · {new Date(a.updated_at * 1000).toLocaleDateString()} 更新</small>
-                        ) : mix ? (
-                          <small>组合回测暂未开放</small>
-                        ) : a.summary?.has_report ? (
-                          <Metrics s={a.summary} />
                         ) : (
-                          <small>
-                            {data.warnings?.includes('回测')
-                              ? '摘要暂不可用'
-                              : !a.summary
-                                ? '当前版本未回测'
-                                : a.summary.status === 'COMPLETED'
-                                  ? '暂无报告'
-                                  : a.summary.status === 'FAILED'
-                                    ? '回测失败'
-                                    : <>回测状态 · {jobLabel(a.summary.status)}</>}
-                          </small>
+                          <small>组合回测暂未开放</small>
                         )}
                       </div>
                       <div className="flow">
@@ -221,27 +262,7 @@ export default function StrategyList() {
                         <Button type="text" onClick={() => nav(path)}>
                           详情
                         </Button>
-                        {!square && (
-                          <DeleteMenu
-                            id={a.id}
-                            name={a.name}
-                            label={mix ? '删除组合策略' : '删除策略'}
-                            impact={mix
-                              ? '仅删除该组合，保留全部子策略。'
-                              : (a.published ? '此策略将从广场下架。' : '') +
-                                '策略将归档并转为私有，保留历史版本和回测。'}
-                            remove={async () => {
-                              await research.deleteAsset(a);
-                              if (mix) return;
-                              const queryKey = ['forward', uid, 'picker'];
-                              await qc.cancelQueries({ queryKey });
-                              qc.removeQueries({ queryKey });
-                              try { localStorage.setItem('forward-removed-' + uid, String(a.id)); }
-                              catch { /* A focused tab also revalidates with the server. */ }
-                            }}
-                            refresh={refreshAssets}
-                          />
-                        )}
+                        {remove}
                       </div>
                     </article>
                   );
@@ -265,7 +286,7 @@ export default function StrategyList() {
           </LoadState>
         </>
       )}
-      {target && <RunDialog target={target} onClose={() => open(undefined)} />}
+      {target && target.owner === uid && <RunDialog target={target} onClose={() => open(undefined)} />}
     </section>
   );
 }

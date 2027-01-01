@@ -135,7 +135,7 @@ function ResearchSwitcher() {
 export default function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const navigate = useNavigate();
-  const { pathname, hash } = useLocation();
+  const { pathname, hash, state } = useLocation();
   const navigationType = useNavigationType();
   const { userId, logout } = useTokenStore();
   const { modal } = App.useApp();
@@ -195,8 +195,8 @@ export default function AppLayout() {
     : (sectionLabels[pathname] ?? (matches(pathname, '/u') ? '个人主页' : (selected?.label ?? '工作台')));
 
   useLayoutEffect(() => {
-    if (!hash && navigationType !== 'POP') window.scrollTo(0, 0);
-  }, [pathname, hash, navigationType]);
+    if (!state?.keepStrategyScroll && !hash && navigationType !== 'POP') window.scrollTo(0, 0);
+  }, [pathname, hash, navigationType, state?.keepStrategyScroll]);
 
   return (
     <Layout className="app-shell">

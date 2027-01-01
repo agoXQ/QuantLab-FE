@@ -7,7 +7,6 @@ type ScreenVisit = Session & {
   last: Completed;
   draft: Snapshot;
   page: number;
-  savedBatch?: number;
 };
 
 // Keep one visit in this tab. Browser Back resolves by history key, explicit links by run ID.

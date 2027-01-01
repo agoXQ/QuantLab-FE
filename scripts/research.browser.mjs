@@ -348,11 +348,14 @@ check('performance', async ({ p, btn, see }) => {
       );
       input.dispatchEvent(new Event('input', { bubbles: true }));
       await new Promise(requestAnimationFrame);
-      if (button.disabled !== (i % 2 === 0)) throw Error('stale selection');
+      // Even a return to the original input must stay read-only until a fresh run.
+      if (!button.disabled) throw Error('stale selection');
       if (i % 2 === 0) values.push(performance.now() - start);
     }
     return values.sort((a, b) => a - b);
   });
+  await btn('开始选股').click();
+  await p.locator('button:enabled').filter({ hasText: '全部加入自选' }).waitFor();
   console.log('1000 codes P95, max ms', samples[28], samples[29]);
   assert.ok(samples[28] <= 100);
 });
@@ -484,6 +487,11 @@ check('contrast', async ({ p, see }) => {
   ]) {
     await p.goto(path);
     await see(label);
+    if (path === screen) {
+      const ready = p.locator('button[aria-label="开始选股"]:enabled');
+      await ready.waitFor();
+      await ready.evaluate(button => Promise.all(button.getAnimations().map(a => a.finished)));
+    }
     const ratios = await p
       .locator('.research-page .ant-btn-primary:visible,.research-page .research-actions [role=status]')
       .evaluateAll((nodes) =>

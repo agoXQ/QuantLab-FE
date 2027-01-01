@@ -38,16 +38,18 @@ export function Metrics({ s }: { s: Summary }) {
         <div>
           <small>累计收益</small>
           <strong style={{ color: (s.total_return ?? 0) >= 0 ? colors[0] : colors[4] }}>
-            {((s.total_return ?? 0) * 100).toFixed(2)}%
+            {s.total_return == null ? '—' : (s.total_return * 100).toFixed(2) + '%'}
           </strong>
         </div>
         <div>
           <small>最大回撤</small>
-          <strong style={{ color: colors[4] }}>{(-Math.abs(s.max_drawdown ?? 0) * 100).toFixed(2)}%</strong>
+          <strong style={{ color: colors[4] }}>
+            {s.max_drawdown == null ? '—' : (-Math.abs(s.max_drawdown) * 100).toFixed(2) + '%'}
+          </strong>
         </div>
         <div>
           <small>夏普比率</small>
-          <strong>{(s.sharpe_ratio ?? 0).toFixed(2)}</strong>
+          <strong>{s.sharpe_ratio == null ? '—' : s.sharpe_ratio.toFixed(2)}</strong>
         </div>
       </div>
     </div>

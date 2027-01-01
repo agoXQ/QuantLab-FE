@@ -151,7 +151,7 @@ test('real gateway, browser, PostgreSQL and replay agree on the version and snap
     assert.equal((await evaluate(futureReference)).values?.[0]?.value, null);
 
     await page.getByRole('button',{name:'查看详情'}).click()
-    await page.getByRole('link', { name: '试算此版本' }).click();
+    await page.getByRole('link', { name: '试算选股' }).click();
     const date = page.getByPlaceholder('选择日期');
     await date.fill(signalDate);
     await date.press('Enter');

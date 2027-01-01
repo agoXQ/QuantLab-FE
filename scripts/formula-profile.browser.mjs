@@ -64,7 +64,7 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
             versions.unshift({ ...request.postDataJSON(), id: 12, version_no: 2, strategy_id: 7, created_at: createdAt });
             data = { version_id: 12 };
           } else {
-            data = { items: versions };
+            data = { items: versions.map(v => ({ ...v, can_view_formula: true })) };
           }
           break;
         case '/strategies/8/versions':
@@ -172,7 +172,7 @@ test('strategy profile survives library reuse, save, reopening, trial and backte
     await page.waitForFunction(() => document.querySelector('.cm-content')?.textContent === 'LONGCROSS(C,O,2)');
 
     await page.goto('/strategies/7');
-    await page.getByRole('link', { name: '试算此版本' }).click();
+    await page.getByRole('link', { name: '试算选股' }).click();
     await page.waitForURL('**/formulas/sandbox?**');
     await page.getByText('基于策略版本 #12').waitFor();
 
