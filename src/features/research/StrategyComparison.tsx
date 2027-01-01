@@ -1,4 +1,6 @@
-import { useState } from 'react';
+import StrategyFormulaDiff from './StrategyFormulaDiff';
+import { comparisonScope } from './strategyDiff';
+import { useState, useId } from 'react';
 import { Dropdown, Pagination, Tag } from 'antd';
 import { EllipsisOutlined } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
@@ -24,6 +26,11 @@ function label(v: StrategyVersion) {
   return versionLabel(v.version_no, v.id);
 }
 type Props = {
+  sid: number;
+  previewId?: number;
+  directorySize: number;
+  checking: boolean;
+  retryPinned?: () => void;
   versions: StrategyVersion[];
   current?: number;
   selected?: number | null;
@@ -31,9 +38,26 @@ type Props = {
   data?: IndexedRuns;
   retry?: () => void;
 };
-export function Comparison({ versions, current, selected, choose, data, retry }: Props) {
+export function Comparison({
+  sid,
+  previewId,
+  directorySize,
+  checking,
+  retryPinned,
+  versions,
+  current,
+  selected,
+  choose,
+  data,
+  retry,
+}: Props) {
   const nav = useNavigate();
   const size = 3;
+  const diffId = useId();
+  const [expanded, expand] = useState(false);
+  const scope = comparisonScope(versions, sid, checking ? undefined : previewId);
+  const pair = scope.pair;
+  if (expanded && !pair) expand(false);
   const startPage = Math.max(
     1,
     Math.floor(versions.findIndex((v) => v.id === (selected ?? current)) / size) + 1,
@@ -45,18 +69,38 @@ export function Comparison({ versions, current, selected, choose, data, retry }:
   const page = reset ? startPage : Math.min(cursor.page, Math.max(1, Math.ceil(versions.length / size)));
   return (
     <section className="comparison">
-      <div className="title">
+      <div className="title compare-heading">
         <h3>版本表现对比</h3>
         {retry ? (
           <button className="plain link" onClick={retry}>
             统计加载失败，重试
           </button>
         ) : (
-          <span className="faint">
+          <span className={data?.next_cursor ? 'faint history-limit' : 'faint recent-caption'}>
             {data?.next_cursor ? '仅统计最近 ' + data.items.length + ' 条' : '各版最近完成的回测'}
           </span>
         )}
-        <button className="scope push" aria-pressed={selected === undefined} onClick={() => choose()}>
+        {pair ? (
+          <button
+            type="button"
+            className="scope push diff-toggle"
+            aria-expanded={expanded}
+            aria-controls={diffId}
+            onClick={(e) => {
+              expand(!expanded);
+              e.currentTarget.focus();
+            }}
+          >
+            公式对比
+          </button>
+        ) : scope.notice ? (
+          <span className="diff-notice push">{scope.notice}</span>
+        ) : null}
+        <button
+          className={pair || scope.notice ? 'scope' : 'scope push'}
+          aria-pressed={selected === undefined}
+          onClick={() => choose()}
+        >
           全部版本
         </button>
       </div>
@@ -122,7 +166,12 @@ export function Comparison({ versions, current, selected, choose, data, retry }:
           </div>
         );
       })}
-      {versions.length >= 50 && (
+      {retryPinned && (
+        <button className="plain hint" onClick={retryPinned}>
+          链接版本加载失败，重试
+        </button>
+      )}
+      {directorySize >= 50 && (
         <div className="hint">目录仅列最近 50 个版本，另含链接指定的历史版本（如有）。</div>
       )}
       <Pagination
@@ -134,6 +183,11 @@ export function Comparison({ versions, current, selected, choose, data, retry }:
         showSizeChanger={false}
         onChange={(page) => setCursor({ selected, startPage, page })}
       />
+      {pair && (
+        <div id={diffId} hidden={!expanded}>
+          <StrategyFormulaDiff key={previewId} initial={pair} versions={scope.versions} expanded={expanded} />
+        </div>
+      )}
     </section>
   );
 }

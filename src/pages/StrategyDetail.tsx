@@ -83,11 +83,19 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
     retry: false,
   });
   const s = strategy.data;
-  const { current, versions, active, loading, error, pin, retry, requested } = useStrategyVersions(
-    sid,
-    s,
-    selected,
-  );
+  const {
+    current,
+    versions,
+    active,
+    loading,
+    error,
+    pin,
+    retry,
+    requested,
+    directorySize,
+    checking,
+    retryPinned,
+  } = useStrategyVersions(sid, s, selected);
   const all = useRuns(sid, s?.id === sid ? uid : undefined);
   const specific = useRuns(sid, selected && active ? uid : undefined, selected || undefined);
   const records = selected ? specific : all;
@@ -225,6 +233,11 @@ function Detail({ sid, uid }: { sid: number; uid?: number }) {
         </div>
         {(versions.length > 0 || selected !== undefined) && (
           <Comparison
+            sid={sid}
+            previewId={!error && !loading ? active?.id : undefined}
+            checking={checking || strategy.isFetching}
+            retryPinned={retryPinned}
+            directorySize={directorySize}
             versions={versions}
             current={current}
             selected={selected}

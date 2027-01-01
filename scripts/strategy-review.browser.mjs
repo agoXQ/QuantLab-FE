@@ -492,6 +492,8 @@ check('partial-counts', async (ctx) => {
   });
   await p.goto('/strategies/7');
   await ctx.see('仅统计最近 2 条');
+  await p.setViewportSize({ width: 375, height: 665 });
+  assert(await p.getByText('仅统计最近 2 条').isVisible(), 'keep the partial history warning on mobile');
   assert.equal(reads, 1);
   assert.equal(await p.locator('.strategy-trend').count(), 0);
   await ctx.see('1 / 2');
@@ -952,3 +954,287 @@ check('trend-user', async (ctx) => {
   assert.equal(await p.locator('.strategy-trend').count(), 0);
   assert.equal(reads, n);
 });
+
+const readable = (n, overrides = {}) => ({
+  ...version(n),
+  formula_text: 'CLOSE > MA(CLOSE,5) AND VOL > MA(VOL,20)',
+  ranking_rule: '',
+  position_rule: '',
+  rebalance_rule: '',
+  risk_rule: '',
+  buy_rule: '',
+  sell_rule: '',
+  trading_plan: {
+    version: 2,
+    entry_mode: 'direct',
+    exit_mode: 'external',
+    buy_steps: [{ ratio: 1 }],
+    position_mode: 'equal',
+    max_positions: 8,
+  },
+  ...overrides,
+});
+async function diffSetup(
+  ctx,
+  versions = [
+    readable(3, {
+      formula_text: 'CLOSE > MA(CLOSE,10) AND VOL > MA(VOL,30)',
+      ranking_rule: 'CLOSE / REF(CLOSE,20)',
+      trading_plan: { ...readable(3).trading_plan, max_positions: 5 },
+    }),
+    readable(2, { risk_rule: 'CLOSE < REF(CLOSE,1)*0.93' }),
+    readable(1),
+  ],
+  path = '/strategies/7',
+) {
+  await fixture(ctx);
+  ctx.state.versions = versions;
+  const { p } = ctx;
+  if (path.endsWith('version_id=12'))
+    await p.route('**/api/v1/strategies/versions/12', (r) => ok(r, { version: readable(1) }));
+  await p.goto(path);
+  await p.locator('.strategy-preview .source').first().waitFor();
+  return {
+    open: ctx.btn('公式对比'),
+    panel: p.locator('.formula-diff'),
+    base: p.getByRole('combobox', { name: '基准版' }),
+    target: p.getByRole('combobox', { name: '对比版' }),
+  };
+}
+check('diff-entry', async (ctx) => {
+  const { open, panel } = await diffSetup(ctx);
+  assert.equal(await open.count(), 1, 'formula comparison control');
+  assert.equal(await open.getAttribute('aria-expanded'), 'false');
+  assert.equal(await ctx.btn('全部版本').count(), 1);
+  assert(!(await panel.isVisible()));
+  await open.click();
+  await panel.waitFor();
+  ctx.state.versions = [readable(3), readable(2, { can_view_formula: false })];
+  await ctx.p.reload();
+  await ctx.see('暂无其他可比较版本');
+  assert.equal(await open.count(), 0);
+  ctx.state.versions = [readable(3), readable(2, { sell_rule: undefined })];
+  await ctx.p.reload();
+  await ctx.see('版本数据不完整');
+  assert.equal(await panel.count(), 0);
+});
+check('diff-pair', async (ctx) => {
+  const { p } = ctx;
+  const versions = Array.from({ length: 50 }, (_, i) => readable(51 - i));
+  const { open, base, target } = await diffSetup(ctx, versions, '/strategies/7?version_id=12');
+  assert.equal(await open.count(), 1, 'pair on oldest linked version');
+  await open.click();
+  assert.equal(await base.inputValue(), '12');
+  assert.equal(await target.inputValue(), '24');
+  assert.equal(await base.locator('option').count(), 51);
+  assert(await target.locator('option[value="12"]').evaluate((el) => el.disabled && el.matches(':disabled')));
+  await ctx.see('仅列最近 50');
+  const url = p.url();
+  await base.selectOption('612');
+  await target.selectOption('588');
+  assert.equal(p.url(), url);
+  assert.equal(await select(p, 1).getAttribute('aria-pressed'), 'true');
+  await ctx.btn('全部版本').click();
+  await p.locator('.strategy-preview .context').getByText('v3', { exact: true }).waitFor();
+  if ((await open.getAttribute('aria-expanded')) === 'false') await open.click();
+  assert.equal(await base.inputValue(), '24');
+  assert.equal(await target.inputValue(), '36');
+});
+
+check('diff-summary', async (ctx) => {
+  const { p } = ctx;
+  const { open, panel } = await diffSetup(ctx);
+  await ctx.see('#13');
+  const requests = [];
+  p.on('request', (r) => {
+    if (r.url().includes('/api/v1/')) requests.push(r.url());
+  });
+  const url = p.url();
+  await open.click();
+  assert.match(await panel.innerText(), /共 4 项变化/);
+  assert.equal(await panel.locator('.diff-group').count(), 4);
+  for (const s of ['修改 2', '新增 1', '移除 1', '未变化 4']) assert((await panel.innerText()).includes(s));
+  const sort = panel.locator('.diff-group').filter({ hasText: '排序' });
+  assert.match(await sort.innerText(), /新增/);
+  await ctx.btn('交换版本').click();
+  assert.match(await sort.innerText(), /移除/);
+  await p.getByLabel('只看差异').uncheck();
+  assert.equal(await panel.locator('.diff-group').count(), 8);
+  assert.equal(p.url(), url);
+  assert.deepEqual(requests, []);
+  await p.locator('.strategy-trend a[href="/backtests/13"]').waitFor();
+  assert.equal(await p.locator('.strategy-preview .context').innerText(), 'v3');
+  assert.match(await p.locator('.actions').innerText(), /v3/);
+});
+check('diff-plan', async (ctx) => {
+  const pair = [3, 2].map((n) =>
+    readable(n, {
+      buy_rule: 'BUY',
+      sell_rule: 'SELL',
+      trading_plan:
+        n === 3 ? { ...plan, buy_steps: [{ ratio: 0.5 }, { ratio: 0.5, expression: 'ADD_B' }] } : plan,
+    }),
+  );
+  const { open, panel } = await diffSetup(ctx, pair);
+  await open.click();
+  assert.match(await panel.innerText(), /加仓 1/);
+  for (const s of ['共 1 项变化', 'ADD_A', 'ADD_B', '40%', '50%'])
+    assert((await panel.innerText()).includes(s));
+  ctx.state.versions[1].trading_plan = { version: 9 };
+  await ctx.p.reload();
+  await open.click();
+  await ctx.see('交易计划未完整比较');
+  assert.doesNotMatch(await panel.innerText(), /无差异/);
+});
+check('diff-text', async (ctx) => {
+  const { open, panel } = await diffSetup(ctx);
+  await open.click();
+  const group = panel.locator('.diff-group').first();
+  assert.deepEqual(await group.locator('mark').allTextContents(), ['5', '20', '10', '30']);
+  await ctx.btn('交换版本').click();
+  assert.deepEqual(await group.locator('mark').allTextContents(), ['10', '30', '5', '20']);
+  ctx.state.versions = [readable(3, { formula_text: 'A\r\nB' }), readable(2, { formula_text: 'A\nB' })];
+  await ctx.p.reload();
+  await open.click();
+  await ctx.see('公式和交易参数无差异');
+});
+check('diff-refresh', async (ctx) => {
+  const { p } = ctx;
+  const { open, panel } = await diffSetup(ctx);
+  await open.click();
+  await panel.waitFor();
+  const gate = Promise.withResolvers();
+  const request = p.waitForRequest('**/strategies/7/versions');
+  await p.route(
+    '**/strategies/7/versions',
+    async (r) => {
+      await gate.promise;
+      await ok(r, { items: [readable(3), readable(2, { can_view_formula: false }), readable(1)] });
+    },
+    { times: 1 },
+  );
+  await p.evaluate(() => window.dispatchEvent(new Event('offline')));
+  await p.evaluate(() => window.dispatchEvent(new Event('online')));
+  await request;
+  try {
+    await panel.waitFor({ state: 'detached' });
+    assert(!(await panel.isVisible()), 'old diff must disappear during permission refresh');
+  } finally {
+    gate.resolve();
+  }
+  await open.waitFor();
+  assert.equal(await open.getAttribute('aria-expanded'), 'false');
+  await open.click();
+  assert.equal(await panel.locator('option[value="24"]').count(), 0);
+  assert.doesNotMatch(await panel.innerText(), /0\.93/);
+});
+check('diff-layout', async (ctx) => {
+  const { p } = ctx;
+  const { open, panel, base } = await diffSetup(ctx);
+  await open.press('Enter');
+  assert.equal((await panel.locator('.diff-side').count()) > 0, true, 'per-category comparison sides');
+  await base.selectOption('12');
+  await p.getByLabel('只看差异').uncheck();
+  for (const width of [375, 618, 1280, 1440]) {
+    await p.setViewportSize({ width, height: 665 });
+    const [a, b] = await panel
+      .locator('.diff-group')
+      .first()
+      .locator('.diff-side')
+      .evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect()));
+    assert(width >= 1280 ? a.y === b.y && a.x < b.x : a.y < b.y && a.x === b.x);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await open.press('Space');
+  assert(await open.evaluate((b) => document.activeElement === b));
+  await open.press('Enter');
+  assert.equal(await base.inputValue(), '12');
+  assert(!(await p.getByLabel('只看差异').isChecked()));
+});
+
+check('diff-session', async (ctx) => {
+  const { p, state } = ctx;
+  const { open, panel } = await diffSetup(ctx);
+  await open.click();
+  assert.match(await panel.innerText(), /0\.93/);
+  state.versions = [readable(3, { can_view_formula: false }), readable(2)];
+  const user = async (id) =>
+    p.evaluate(async (id) => {
+      const { useTokenStore } = await import(
+        performance
+          .getEntriesByType('resource')
+          .find((r) => new URL(r.name).pathname === '/src/store/auth.ts').name
+      );
+      const auth = useTokenStore.getState();
+      if (id) auth.login({ user_id: id, access_token: 'second', refresh_token: 'second' });
+      else auth.logout();
+    }, id);
+  await user(72);
+  await ctx.see('暂无权限查看此版本公式');
+  assert.equal(await panel.count(), 0);
+  assert.equal(await open.count(), 0);
+  state.versions = [readable(3), readable(2)];
+  await user(null);
+  await ctx.see('登录后复制策略');
+  await open.click();
+  await panel.getByText('公式和交易参数无差异').waitFor();
+  assert.doesNotMatch(await panel.innerText(), /0\.93/);
+});
+check('diff-retry', async (ctx) => {
+  const { p, state } = ctx;
+  await fixture(ctx);
+  state.versions = [readable(3), readable(2)];
+  await p.route('**/strategies/7/versions', (r) => failure(r, 500), { times: 1 });
+  await p.goto('/strategies/7');
+  const retry = ctx.btn('版本加载失败，重试');
+  await retry.waitFor();
+  assert.equal(await ctx.btn('公式对比').count(), 0);
+  await retry.click();
+  await ctx.btn('公式对比').click();
+  await ctx.see('公式和交易参数无差异');
+  await p.route('**/strategies/7/versions', (r) => failure(r), { times: 1 });
+  await p.reload();
+  await ctx.see('版本不可用');
+  assert.equal(await p.locator('.formula-diff').count(), 0);
+});
+check(
+  'diff-touch',
+  async (ctx) => {
+    const { p } = ctx;
+    await fixture(ctx);
+    const long = 'LONG'.repeat(200);
+    ctx.state.versions = [
+      readable(3, { formula_text: 'MA(C,10) AND ' + long + ' <img src=x>' }),
+      readable(2, { formula_text: 'MA(C,5) AND ' + long }),
+    ];
+    const items = Array.from({ length: 6 }, (_, i) => job(13 - i, 3));
+    await p.route('**/backtests?*', (r) => ok(r, { items, summaries: items.map((j) => report(j, 0.3)) }));
+    await p.goto('/strategies/7');
+    await p.locator('.records .ant-pagination-next').tap();
+    await ctx.see('#8');
+    const open = ctx.btn('公式对比');
+    await open.tap();
+    await ctx.btn('交换版本').tap();
+    assert.equal(await p.getByLabel('基准版').inputValue(), '36');
+    assert.equal(await p.locator('.formula-diff img').count(), 0);
+    assert(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await p.setViewportSize({ width: 1440, height: 820 });
+    for (const width of [549, 550, 551, 759, 760, 761, 999, 1000, 1001]) {
+      await p.locator('.strategy-detail').evaluate((el, w) => (el.style.width = w + 'px'), width);
+      const columns = await p
+        .locator('.diff-columns')
+        .first()
+        .evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').length);
+      assert.equal(columns, width <= 760 ? 1 : 2);
+      assert(
+        await p
+          .locator('.diff-group')
+          .first()
+          .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      );
+    }
+    await open.tap();
+    await p.locator('.records').getByText('#8').waitFor();
+  },
+  true,
+);

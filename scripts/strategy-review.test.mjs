@@ -1,3 +1,5 @@
+import { comparisonScope, compareVersions } from '../src/features/research/strategyDiff.ts';
+import { diffText } from '../src/features/research/formulaDiff.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -133,4 +135,132 @@ test('trend requires matching completed reports with intact asset samples', () =
   assert.deepEqual(assetTrend(data, 24), { job: task, points: [42, 42] });
   assert.equal(assetTrend(data, 12), undefined);
   assert.equal(assetTrend(undefined, 24), undefined);
+});
+
+const saved = (id, patch = {}) => ({
+  id,
+  strategy_id: 7,
+  version_no: 'v2',
+  can_view_formula: true,
+  formula_text: 'MA(C,5)',
+  buy_rule: '',
+  sell_rule: '',
+  risk_rule: '',
+  rebalance_rule: '',
+  position_rule: '',
+  ...patch,
+});
+const joinParts = (parts) => parts.map((p) => p.text).join('');
+const changedParts = (parts) => parts.filter((p) => p.changed).map((p) => p.text);
+test('4.2 directory order, not version labels or page, drives choices', () => {
+  const rows = [saved(90), saved(9), saved(5)];
+  assert.deepEqual(comparisonScope(rows, 7, 90).pair, [9, 90]);
+  assert.deepEqual(comparisonScope(rows, 7, 9).pair, [5, 9]);
+  assert.deepEqual(comparisonScope(rows, 7, 5).pair, [5, 9]);
+  for (const patch of [
+    { can_view_formula: false, can_execute_strategy: true },
+    { strategy_id: 8 },
+    { formula_text: null },
+    { risk_rule: undefined },
+    { id: -1 },
+    { can_view_formula: undefined },
+  ])
+    assert.equal(comparisonScope([rows[0], saved(12, patch)], 7, 90).pair, undefined);
+  assert.equal(comparisonScope([...rows, saved(90)], 7, 90).pair, undefined);
+  assert.equal(comparisonScope(rows, 7, 3).pair, undefined);
+});
+test('4.3 one count per category, directional changes and stored content only', () => {
+  const x = saved(1),
+    y = saved(2, { change_log: 'new', created_at: 100, version_no: 'v42', formula_profile: 'quantlab_v1' });
+  assert.equal(compareVersions(x, y).counts.未变化, 8);
+  const z = { ...y, ranking_rule: 'VOL' };
+  assert.equal(compareVersions(x, z).counts.新增, 1);
+  assert.equal(compareVersions(z, x).counts.移除, 1);
+  assert.equal(compareVersions(x, { ...y, formula_profile: 'tdx_daily_v1' }).groups[7].status, '修改');
+  assert.equal(compareVersions(x, { ...y, formula_profile: 'future' }).counts.未比较, 1);
+  assert.equal(compareVersions(x, { ...y, formula_text: 'ma(C,5)' }).changed, 1);
+});
+const planV2 = {
+  version: 2,
+  entry_mode: 'signal',
+  exit_mode: 'staged',
+  buy_steps: [{ ratio: 0.5 }, { ratio: 0.5, expression: 'ADD' }],
+  trim_steps: [{ ratio: 0.2, expression: 'TRIM' }],
+  position_mode: 'equal',
+  max_positions: 8,
+  rebalance: 'weight',
+  period: 'daily',
+  freeze_drawdown: 0.1,
+};
+const planned = (id, patch = {}) =>
+  saved(id, { buy_rule: 'BUY', sell_rule: 'SELL', trading_plan: { ...planV2, ...patch } });
+test('4.4 plan steps, precise ratios, independent exit, period and account limits', () => {
+  const x = planned(1);
+  for (const [patch, name] of [
+    [{ buy_steps: [{ ratio: 0.4 }, { ratio: 0.6, expression: 'ADD2' }] }, '买入'],
+    [{ trim_steps: [{ ratio: 0.21, expression: 'OTHER' }] }, '卖出'],
+    [{ max_positions: 9 }, '仓位'],
+    [{ period: 'weekly' }, '调仓'],
+    [{ freeze_drawdown: 0.1000000001 }, '风险'],
+  ]) {
+    const result = compareVersions(x, planned(2, patch));
+    assert.equal(result.changed, 1);
+    const group = result.groups.find((g) => g.status === '修改');
+    assert.equal(group.name, name);
+    const row = group.rows.find((r) => r.status === '修改');
+    assert.notEqual(joinParts(row.before), joinParts(row.after));
+  }
+  assert.equal(compareVersions(x, { ...planned(2), sell_rule: 'EXIT' }).groups[3].status, '修改');
+  const five = Array.from({ length: 5 }, (_, i) => ({ ratio: 0.2, expression: i ? 'ADD' + i : '' }));
+  const group = compareVersions(x, planned(2, { buy_steps: five })).groups[2];
+  assert.equal(group.rows.at(-1).label, '加仓 4 · 占单股预算');
+  assert.equal(
+    compareVersions(x, planned(2, { buy_steps: planV2.buy_steps.map((s) => ({ ...s, label: '描述' })) }))
+      .changed,
+    0,
+  );
+});
+test('4.4 invalid plan cannot masquerade as removed parameters', () => {
+  for (const patch of [
+    { version: 3 },
+    { unrecognized: 1 },
+    { buy_steps: [null] },
+    { trim_steps: [] },
+    { trim_steps: [{ ratio: NaN }] },
+    { buy_steps: [] },
+  ]) {
+    const data = compareVersions(planned(1), { ...planned(2, patch), buy_rule: 'NEW' });
+    assert.equal(data.counts.未比较, 5);
+    assert.equal(data.counts.移除, 0);
+    assert.equal(data.groups[2].rows.length, 1);
+    assert.equal(joinParts(data.groups[2].rows[0].after), 'NEW');
+  }
+});
+test('4.5 original text, whitespace, whole tokens, stable reversal and repeated conditions', () => {
+  const before = '均线: MA(C,5) >= 0.02 AND MA(C,5) < 1';
+  const after = '均线: MA(C,10) <= 0.03 AND MA(C,5) < 1';
+  const d = diffText(before, after);
+  assert.deepEqual(changedParts(d.before), ['5', '>=', '0.02']);
+  assert.deepEqual(changedParts(d.after), ['10', '<=', '0.03']);
+  assert.equal(joinParts(d.before), before);
+  assert.equal(joinParts(d.after), after);
+  assert.equal(diffText('a\r\nb', 'a\nb').whitespace, false);
+  assert(diffText('a \nb', 'a\t b').whitespace);
+  const a = saved(1, { formula_text: 'A+A+B' }),
+    b = saved(2, { formula_text: 'B+A+A' });
+  assert.deepEqual(
+    compareVersions(a, b).groups[0].rows[0].before,
+    compareVersions(b, a).groups[0].rows[0].after,
+  );
+});
+test('4.5 cell limit preserves anchors, original text and group counts', () => {
+  const a = 'X+'.repeat(2000) + '\n唯一相同行\nA',
+    b = 'Y-'.repeat(2000) + '\n唯一相同行\nB';
+  const data = compareVersions(saved(1, { formula_text: a }), saved(2, { formula_text: b }), 4);
+  const row = data.groups[0].rows[0];
+  assert(row.coarse && data.cells <= 4);
+  assert.equal(data.changed, 1);
+  assert.equal(joinParts(row.before), a);
+  assert.equal(joinParts(row.after), b);
+  assert(!changedParts(row.before).join('').includes('唯一相同行'));
 });
