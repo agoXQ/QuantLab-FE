@@ -81,7 +81,7 @@ export function PersonalResearch({ uid }: { uid: number }) {
           <BacktestCreate key={selected} strategyId={selected} />
         </Suspense>}
       </Modal>
-      <Row gutter={[16, 16]}>
+      <Row className="panel-pair" gutter={[16, 16]}>
         <Col xs={24} md={14}>
           <Card title="继续研究" className="resume-card">
             {rows.map(({ key, drafts, strategy }, i) =>

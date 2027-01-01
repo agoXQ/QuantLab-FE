@@ -195,7 +195,7 @@ export default function Dashboard() {
           }
         />
       ) : (
-        <Row gutter={24}>
+        <Row className="panel-pair" gutter={[24, 12]}>
           {/* Ranking table */}
           <Col xs={24} md={16}>
             <Card
@@ -234,6 +234,7 @@ export default function Dashboard() {
                   pagination={false}
                   size="middle"
                   tableLayout="fixed"
+                  scroll={{ x: rankColumns.reduce((sum, column) => sum + column.width, 0) }}
                   onRow={(r) => ({
                     onClick: () => navigate(`/strategies/${r.strategy_id}`),
                     style: { cursor: 'pointer' },
@@ -269,7 +270,7 @@ export default function Dashboard() {
                           </Tag>
                         )}
                       </div>
-                      <div style={{ marginTop: 8, display: 'flex', gap: 16 }}>
+                      <div style={{ marginTop: 8, display: 'flex', flexWrap: 'wrap', gap: '4px 16px' }}>
                         <Text style={{ fontSize: 11, color: '#8b949e' }}>收藏 {s.favorite_count}</Text>
                         <Text style={{ fontSize: 11, color: '#8b949e' }}>Fork {s.fork_count}</Text>
                         <Text style={{ fontSize: 11, color: '#8b949e' }}>浏览 {s.view_count}</Text>

@@ -122,8 +122,8 @@ export default function Rankings() {
 
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <Space>
+      <div className="responsive-toolbar" style={{ display: 'flex', flexWrap: 'wrap', gap: 12, justifyContent: 'space-between', alignItems: 'center' }}>
+        <Space style={{ flexShrink: 0, whiteSpace: 'nowrap' }}>
           <TrophyOutlined style={{ color: '#f0b90b', fontSize: 20 }} />
           <Title level={4} style={{ margin: 0 }}>排行榜</Title>
           {import.meta.env.VITE_FORWARD_ENABLED === "true" && <Link to="/forward/arena">策略竞技场</Link>}

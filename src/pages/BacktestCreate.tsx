@@ -125,7 +125,7 @@ export default function BacktestCreate({ strategyId }: { strategyId?: number }) 
         返回
       </Button>}
 
-      <Row gutter={24}>
+      <Row className="panel-pair" gutter={[24, 12]}>
         <Col xs={24} md={15}>
           <Card title={<Title level={5} style={{ margin: 0 }}>新建回测</Title>}>
             <Paragraph type="secondary" style={{ fontSize: 12 }}>

@@ -150,7 +150,7 @@ export default function FormulaSandbox() {
         </Button>
       </div>
 
-      <Row gutter={24}>
+      <Row className="panel-pair" gutter={[24, 12]}>
         <Col xs={24} md={14}>
           <Card title={<Space><ThunderboltOutlined /> 公式输入</Space>}>
             <Space direction="vertical" size={12} style={{ width: '100%' }}>
