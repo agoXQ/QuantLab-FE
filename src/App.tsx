@@ -95,6 +95,7 @@ function AppRoutes() {
         <Routes>
           <Route path="/login" element={<Login />} />
           <Route path="/settings/mcp" element={<Navigate replace to="/settings?tab=mcp" />} />
+          {forwardEnabled && <Route path="/admin/forward-seasons" element={<Protected><Admin /></Protected>} />}
           <Route path="/admin/password-reset" element={<Protected><Admin /></Protected>} />
           <Route path="/admin/sql" element={<Protected><SqlConsole /></Protected>} />
           <Route path="/admin" element={<Protected><Admin /></Protected>} />

@@ -75,7 +75,7 @@ for (const [name, path] of [
           { id: 2, strategy_id: 1, version_no: 'V3' },
           { id: 1, strategy_id: 1, version_no: 'V2' },
         ];
-      if (k === '/forward/accounts') data = { items: [{ ...a, status: stopped ? 'stopped' : 'active' }] };
+      if (k === '/forward/accounts') data = {items:(url.searchParams.get('group')==='stopped')===stopped?[{...a,status:stopped?'stopped':'active'}]:[],counts:{tracking:stopped?0:1,stopped:stopped?1:0},quota:{used:stopped?0:1,limit:10}};
       if (k === '/forward/accounts/1') data = { ...a, status: stopped ? 'stopped' : 'active' };
       if (k === '/forward/accounts/1/stop') {
         stopped = true;
@@ -172,7 +172,8 @@ for (const [name, path] of [
         assert.equal(await page.getByLabel('策略版本').inputValue(), '2');
         await page.locator('.desktop-sidebar .ant-menu-item').filter({ hasText: '策略模拟盘' }).click();
         await page.waitForURL('**/forward');
-        await see('已停止');
+        await click(/已停止/);
+        await page.locator('a.fw-row-main').click();
         await page.reload();
         await see('已停止');
         await page.getByRole('tab', { name: '成交记录' }).click();
@@ -199,6 +200,7 @@ for (const [name, path] of [
         await see('赛季净值');
         assert(!calls.some((k) => k.startsWith('/forward/accounts')));
       } else if (name === '账户明细') {
+        await page.locator('a.fw-row-main').click();
         await see('突破均线');
         await see('600001');
         assert.match(await page.locator('body').innerText(), /等待补数/);
@@ -270,6 +272,7 @@ test('策略加载失败、分页、无权链接、删除后保留金额及安�
         if(result===46002)return fail(400,result,'初始金额精度错误');
         return respond({digest:'x',version_no:'V2',first_close:'2026-12-28T15:00:00+08:00',earliest_open:'2026-12-29T09:30:00+08:00'});
       }
+      if(u.pathname.endsWith('/accounts')&&req.method()==='GET')return respond({items:[],counts:{tracking:0,stopped:0},quota:{used:0,limit:10}})
       if(u.pathname.endsWith('/accounts')&&req.method()==='POST'){
         keys.push(req.headers()['idempotency-key']);
         if(result===46008)return fail(503,result,'版本服务暂不可用');

@@ -1,3 +1,4 @@
+import { useContestAdmin } from '@/features/forward/api';
 import { useResetAccess } from '@/features/passwordReset/api';
 import { useSqlAccess } from '@/features/sqlConsole/api';
 import { useOpsAccess } from '@/features/ops/api';
@@ -186,6 +187,7 @@ export default function AppLayout() {
   const ops = useOpsAccess();
   const sql = useSqlAccess();
   const reset = useResetAccess();
+  const contest = useContestAdmin();
   const profilePath = `/u/${userId}`;
   const research = ['/strategies', '/formulas', '/portfolios', '/backtests'].some((path) =>
     matches(pathname, path),
@@ -251,7 +253,7 @@ export default function AppLayout() {
                   label: '设置',
                   onClick: () => navigate('/settings'),
                 },
-                ...((admin.data && !admin.isError) || (ops.data && !ops.isError) || sql.enabled || reset.enabled ? [{
+                ...((admin.data && !admin.isError) || (ops.data && !ops.isError) || sql.enabled || reset.enabled || contest.allowed ? [{
                   key: 'admin',
                   icon: <LockOutlined />,
                   label: '管理后台',
