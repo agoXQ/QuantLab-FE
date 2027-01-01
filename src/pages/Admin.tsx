@@ -1,3 +1,4 @@
+import { useContestAdmin } from '@/features/forward/api'
 import { useResetAccess } from '@/features/passwordReset/api'
 import { lazy, Suspense, useState, useCallback } from 'react'
 import { Link, useLocation } from 'react-router-dom'
@@ -16,6 +17,7 @@ import { useSqlAccess } from '@/features/sqlConsole/api'
 import { useOpsAccess } from '@/features/ops/api'
 import './admin.css'
 const QuotaEditor = lazy(() => import('@/features/mcp/QuotaAdmin'))
+const SeasonAdmin = lazy(() => import('@/features/forward/SeasonAdmin'))
 const ResetAdmin = lazy(() => import('@/features/passwordReset/Admin'))
 const Monitor = lazy(() => import('@/features/ops/Monitor'))
 const Grafana = lazy(() => import('@/features/ops/Grafana'))
@@ -29,6 +31,7 @@ export default function Admin() {
   )
 }
 function Content() {
+  const contest = useContestAdmin()
   const reset = useResetAccess()
   const sql = useSqlAccess()
   const quota = useAdminAccess(),
@@ -38,6 +41,7 @@ function Content() {
   const deny = useCallback(() => setRevoked(true), [])
   const path = pathname.replace(/\/$/, '')
   const home = path === '/admin',
+    seasons = path === '/admin/forward-seasons',
     recovery = path === '/admin/password-reset',
     mcp = path === '/admin/mcp'
   const view = ops.data && !ops.isError && !revoked,
@@ -51,9 +55,9 @@ function Content() {
   if (
     !revoked &&
     (home
-      ? !(view || edit || sql.enabled || reset.enabled) &&
-        (ops.isPending || quota.isPending || sql.pending || reset.pending)
-      : recovery
+      ? !(view || edit || sql.enabled || reset.enabled || contest.allowed) &&
+        (ops.isPending || quota.isPending || sql.pending || reset.pending || contest.pending)
+      : seasons ? contest.pending : recovery
         ? reset.pending
         : mcp
           ? quota.isPending
@@ -62,8 +66,8 @@ function Content() {
     return <Skeleton active />
   if (
     !(home
-      ? view || edit || sql.enabled || reset.enabled
-      : recovery
+      ? view || edit || sql.enabled || reset.enabled || contest.allowed
+      : seasons ? contest.allowed : recovery
         ? reset.enabled
         : mcp
           ? edit
@@ -110,6 +114,7 @@ function Content() {
           },
         ]
       : []),
+    ...(contest.allowed ? [{ url:'/admin/forward-seasons',name:'赛事管理',icon:<DashboardOutlined/>,info:'查看月赛排期，预览并发布人工赛。' }] : []),
     ...(reset.enabled
       ? [
           {
@@ -153,7 +158,7 @@ function Content() {
       </nav>
       <div className="admin-inner">
         <Suspense fallback={<Skeleton active />}>
-          {recovery ? (
+          {seasons && contest.query.data ? <SeasonAdmin schedule={contest.query.data}/> : recovery ? (
             <ResetAdmin />
           ) : grafana ? (
             <Grafana key={key} standalone={path.endsWith('/open')} />

@@ -1,7 +1,7 @@
 import { FilterNote } from '../FilterNote';
 import { useState, useEffect, useRef } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useSearchParams, Link } from 'react-router-dom';
+import { useNavigate, useLocation, useSearchParams, Link } from 'react-router-dom';
 import { Alert, Button, Card, Empty, Modal, Space, Spin, Tabs, Tag } from 'antd';
 import { LockOutlined, PlusOutlined } from '@ant-design/icons';
 import { useTokenStore } from '@/store/auth';
@@ -16,15 +16,20 @@ import {
   type Day,
   type Entry,
   type Order,
-  type Page,
-  type Season,
   type Preview,
 } from './api';
 import './forward.css';
-const money = (x: unknown) =>
-  x == null ? '—' : Number(x).toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-const sign = (x: unknown) => (Number(x) > 0 ? '+' : '');
-const pct = (x: unknown) => (x == null ? '—' : (Number(x) * 100).toFixed(2) + '%');
+import {
+  TrackingList,
+  ManageAccount,
+  useSyncAccounts,
+  notifyAccounts,
+  money,
+  pct,
+  signed,
+  status as accountStatus,
+} from './TrackingList';
+import { useSchedule, useAccounts } from './api';
 const cnTime = (s?: string) =>
   s
     ? new Date(s).toLocaleString('zh-CN', {
@@ -35,11 +40,7 @@ const cnTime = (s?: string) =>
       })
     : '—';
 const status: Record<string, string> = {
-  active: '运行中',
-  scheduled: '已预约',
-  stopped: '已停止',
-  withdrawn: '已退赛',
-  finished: '已结束',
+  ...accountStatus,
   PENDING: '待执行',
   FILLED: '已成交',
   REJECTED: '未成交',
@@ -58,12 +59,6 @@ const why: Record<string, string> = {
   rotate_out: '调仓卖出',
 };
 const explain = (s: string) => why[s] || s || '策略信号';
-const signed = (v: string, percent = false) => (
-  <span className={Number(v) > 0 ? 'fw-up' : Number(v) < 0 ? 'fw-down' : ''}>
-    {sign(v)}
-    {percent ? pct(v) : money(v)}
-  </span>
-);
 function Issue({ error }: { error: Error | null }) {
   return error ? (
     <Alert
@@ -164,48 +159,80 @@ function CreateForm() {
   const [params] = useSearchParams(),
     go = useNavigate();
   const owner = useTokenStore((s) => s.userId);
-  const initial = params.get('strategy') || '';
+  const location = useLocation(),
+    draftKey = ['forward', owner, 'draft', location.key];
+  const qc = useQueryClient();
+  const [draft] = useState(() =>
+    qc.getQueryData<{
+      strategy: string;
+      version: string;
+      season: string;
+      contest: boolean;
+      date: string;
+      capital: string;
+      nickname: string;
+      title: string;
+      consent: boolean;
+    }>(draftKey),
+  );
+  const initial = draft?.strategy ?? params.get('strategy') ?? '';
   const [strategy, setStrategy] = useState(/^[1-9]\d*$/.test(initial) ? initial : ''),
-    [version, setVersion] = useState(params.get('version') || '');
-  const [contest, setContest] = useState(params.has('season')),
-    [season, setSeason] = useState(params.get('season') || '');
-  const [date, setDate] = useState(new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' })),
-    [capital, setCapital] = useState('1000000');
-  const [nickname, setNick] = useState(''),
-    [title, setTitle] = useState(''),
-    [consent, setConsent] = useState(false);
+    [version, setVersion] = useState(draft?.version || params.get('version') || '');
+  const [contest, setContest] = useState(draft?.contest ?? params.has('season')),
+    [season, setSeason] = useState(draft?.season || params.get('season') || '');
+  const [date, setDate] = useState(
+      draft?.date ?? new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' }),
+    ),
+    [capital, setCapital] = useState(draft?.capital ?? '1000000');
+  const [nickname, setNick] = useState(draft?.nickname ?? ''),
+    [title, setTitle] = useState(draft?.title ?? ''),
+    [consent, setConsent] = useState(draft?.consent ?? false);
   const [preview, setPreview] = useState<Preview>(),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
   const key = useRef('');
-  const qc = useQueryClient();
+  const usage = useAccounts('tracking'),
+    quota = usage.data?.pages[0].quota;
+  const full = !!quota && quota.used >= quota.limit;
   const generation = useRef(0);
   const strategies = useInfiniteQuery({
     queryKey: ['forward', owner, 'picker', 'list'],
     initialPageParam: '',
     queryFn: ({ pageParam, signal }) => strategyApi.forwardList(owner!, pageParam, signal),
     getNextPageParam: (page) => page.next,
-    enabled: !!owner, retry: false, gcTime: 0, refetchOnMount: 'always',
+    enabled: !!owner,
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: 'always',
   });
   const versions = useQuery({
     queryKey: ['forward', owner, 'picker', 'versions', strategy],
     queryFn: ({ signal }) => strategyApi.forwardVersions(strategy, signal),
-    enabled: !!owner && !!strategy, retry: false, gcTime: 0, refetchOnMount: 'always',
+    enabled: !!owner && !!strategy,
+    retry: false,
+    gcTime: 0,
+    refetchOnMount: 'always',
   });
-  const options = strategies.data?.pages.flatMap(p => p.items) ?? [];
+  const options = strategies.data?.pages.flatMap((p) => p.items) ?? [];
   const loading = strategies.isFetching || versions.isFetching;
-  const valid = versions.data?.items.some(v => String(v.id) === version && v.can_execute_strategy !== false);
-  const unavailable = versions.error instanceof ApiError && [403,404].includes(versions.error.status);
+  const valid = versions.data?.items.some(
+    (v) => String(v.id) === version && v.can_execute_strategy !== false,
+  );
+  const unavailable = versions.error instanceof ApiError && [403, 404].includes(versions.error.status);
   function clearStrategy() {
     generation.current++;
-    setStrategy(''); setVersion(''); setPreview(undefined);
+    setStrategy('');
+    setVersion('');
+    setPreview(undefined);
     setError('策略已删除或不可用，请重新选择');
     void qc.invalidateQueries({ queryKey: ['forward', owner, 'picker', 'list'] });
   }
   useEffect(() => {
     if (strategy && unavailable) clearStrategy();
     else if (version && versions.isSuccess && !loading && !valid) {
-      setVersion(''); setPreview(undefined); setError('版本不可用，请重新选择版本');
+      setVersion('');
+      setPreview(undefined);
+      setError('版本不可用，请重新选择版本');
     }
   }, [strategy, unavailable, version, versions.isSuccess, loading, valid]);
   useEffect(() => {
@@ -217,10 +244,21 @@ function CreateForm() {
     window.addEventListener('storage', removed);
     return () => window.removeEventListener('storage', removed);
   }, [owner, strategy, qc]);
-  const seasons = useData<Page<Season>>('seasons', contest);
-  const chosen = seasons.data?.items.find((s) => s.season_id === season && s.status === 'scheduled');
+  const seasons = useSchedule(contest);
+  const chosen = seasons.available.find((s) => s.season_id === season);
   async function submit() {
-    if (!valid || loading || strategies.isError || versions.isError || busy) return;
+    if (
+      full ||
+      !quota ||
+      usage.isError ||
+      (contest && (!chosen || !consent)) ||
+      !valid ||
+      loading ||
+      strategies.isError ||
+      versions.isError ||
+      busy
+    )
+      return;
     const attempt = generation.current;
     setBusy(true);
     setError('');
@@ -246,18 +284,33 @@ function CreateForm() {
       } else {
         const a = await send<Account>('accounts', { ...body, digest: preview.digest }, key.current);
         if (generation.current !== attempt) return;
+        notifyAccounts(owner, a.account_id);
+        void qc.invalidateQueries({ queryKey: ['forward', owner, 'list'] });
+        qc.removeQueries({ queryKey: draftKey });
         go('/forward?id=' + a.account_id, { replace: true });
       }
     } catch (e) {
       if (attempt !== generation.current) return;
       if (e instanceof ApiError) {
-        if (e.code === 46011) { clearStrategy(); return; }
-        if (e.code === 46003) { setVersion(''); void versions.refetch(); }
-        if (e.code === 46006 && contest) { setSeason(''); void seasons.refetch(); }
+        if (e.code === 46014) void usage.refetch();
+        if (e.code === 46011) {
+          clearStrategy();
+          return;
+        }
+        if (e.code === 46003) {
+          setVersion('');
+          void versions.refetch();
+        }
+        if (e.code === 46006 && contest) {
+          setSeason('');
+          void seasons.refetch();
+        }
         if (e.status === 409 || e.status === 400) setPreview(undefined);
         if (e.code === 46001 || e.code === 46002) {
           const input = e.code === 46001 ? 'date' : 'number';
-          requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`.fw-create input[type="${input}"]`)?.focus());
+          requestAnimationFrame(() =>
+            document.querySelector<HTMLInputElement>(`.fw-create input[type="${input}"]`)?.focus(),
+          );
         }
         setError(e.message + (e.requestId && e.code < 46001 ? '（请求号 ' + e.requestId + '）' : ''));
       } else setError((e as Error).message);
@@ -267,15 +320,58 @@ function CreateForm() {
   }
   return (
     <Card title="开启模拟盘" className="fw-create" extra={<Link to="/forward">取消</Link>}>
+      <div className="fw-form-hint">
+        已用名额 {quota ? quota.used + '/' + quota.limit : '—'}
+        <Link
+          to="/forward"
+          onClick={() =>
+            qc.setQueryData(draftKey, {
+              strategy,
+              version,
+              contest,
+              season,
+              date,
+              capital,
+              nickname,
+              title,
+              consent,
+            })
+          }
+        >
+          管理跟踪
+        </Link>
+      </div>
+      {usage.isError && (
+        <Alert
+          type="warning"
+          title="名额读取失败"
+          action={<Button onClick={() => usage.refetch()}>重试</Button>}
+        />
+      )}
+      {full && <Alert type="warning" title="跟踪名额已满，请先停止跟踪或退出比赛" />}
+      {contest && season && !chosen && !seasons.isLoading && (
+        <Alert type="warning" title="该场次暂不可报名，请重新选择" />
+      )}
       <Issue error={strategies.error || versions.error || seasons.error} />
-      {(strategies.isError || versions.isError) && <Button onClick={() => {
-        void strategies.refetch();
-        if (strategy) void versions.refetch();
-      }}>重新加载策略</Button>}
+      {(strategies.isError || versions.isError) && (
+        <Button
+          onClick={() => {
+            void strategies.refetch();
+            if (strategy) void versions.refetch();
+          }}
+        >
+          重新加载策略
+        </Button>
+      )}
       {loading && <Spin />}
-      {strategies.isSuccess && !loading && !options.length && !strategies.hasNextPage && !strategy &&
-        <Link to="/strategies/new?blank=new">暂无可用策略，创建策略</Link>}
-      {strategies.hasNextPage && <Button disabled={loading} onClick={() => void strategies.fetchNextPage()}>加载更多策略</Button>}
+      {strategies.isSuccess && !loading && !options.length && !strategies.hasNextPage && !strategy && (
+        <Link to="/strategies/new?blank=new">暂无可用策略，创建策略</Link>
+      )}
+      {strategies.hasNextPage && (
+        <Button disabled={loading} onClick={() => void strategies.fetchNextPage()}>
+          加载更多策略
+        </Button>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -319,9 +415,15 @@ function CreateForm() {
               }}
             >
               <option value="">选择策略</option>
-              {!loading && !strategies.isError && versions.isSuccess && !options.some(x => String(x.id) === strategy) &&
-                <option value={strategy}>{versions.data.title}</option>}
-              {!loading && !strategies.isError && options.map((x) => (
+              {!loading &&
+                !strategies.isError &&
+                versions.isSuccess &&
+                !options.some((x) => String(x.id) === strategy) && (
+                  <option value={strategy}>{versions.data.title}</option>
+                )}
+              {!loading &&
+                !strategies.isError &&
+                options.map((x) => (
                   <option value={x.id} key={x.id}>
                     {x.title}
                   </option>
@@ -343,19 +445,28 @@ function CreateForm() {
             <>
               <label>
                 赛季
-                <select value={season} required onChange={(e) => setSeason(e.target.value)}>
+                <select
+                  aria-label="赛季"
+                  value={season}
+                  required
+                  onChange={(e) => {
+                    setSeason(e.target.value);
+                    setConsent(false);
+                    setPreview(undefined);
+                  }}
+                >
                   <option value="">选择可报名赛季</option>
-                  {seasons.data?.items
-                    .filter((s) => s.status === 'scheduled')
-                    .map((s) => (
-                      <option key={s.season_id} value={s.season_id}>
-                        {s.title}
-                      </option>
-                    ))}
+                  {seasons.available.map((s) => (
+                    <option key={s.season_id} value={s.season_id}>
+                      {s.title}
+                    </option>
+                  ))}
                 </select>
               </label>
               {chosen && (
                 <div>
+                  {chosen.title} · 报名截止 {cnTime(chosen.deadline)}
+                  <br />
                   {chosen.start_date} 至 {chosen.end_date} · ¥{money(chosen.capital)}
                   <br />
                   {chosen.rules}
@@ -404,7 +515,9 @@ function CreateForm() {
               <br />
               最早模拟成交 {cnTime(preview.earliest_open)}
               <div>{preview.rules}</div>
-              <div><FilterNote mode={preview.filter_mode} start={preview.filter_start} /></div>
+              <div>
+                <FilterNote mode={preview.filter_mode} start={preview.filter_start} />
+              </div>
             </div>
           )}
           {error && <Alert type="error" title={error} />}
@@ -412,7 +525,7 @@ function CreateForm() {
             htmlType="submit"
             type="primary"
             loading={busy}
-            disabled={!valid || (contest && (!chosen || !consent))}
+            disabled={full || !quota || usage.isError || !valid || (contest && (!chosen || !consent))}
           >
             {preview ? (contest ? '锁定版本并报名' : '锁定版本并开启') : '预览规则'}
           </Button>
@@ -436,7 +549,9 @@ function Grid({ heads, rows }: { heads: string[]; rows: React.ReactNode[][] }) {
           {rows.map((row, i) => (
             <tr key={i}>
               {row.map((x, j) => (
-                <td key={j}>{x}</td>
+                <td data-label={heads[j]} key={j}>
+                  {x}
+                </td>
               ))}
             </tr>
           ))}
@@ -453,79 +568,65 @@ const newLink = (
   </Link>
 );
 function Accounts() {
-  const [params, set] = useSearchParams();
-  const list = useData<Page<Account>>('accounts', true, true);
-  const id = params.get('id') || list.data?.items[0]?.account_id;
-  if (id && !/^[1-9]\d*$/.test(id)) return <Alert type="error" title="无效账户" />;
-  if (!id)
-    return (
-      <Card>
-        <div className="fw-line">
-          <strong>我的模拟盘</strong>
-          {newLink}
-        </div>
-        {list.isPending ? (
-          <Spin />
-        ) : list.error ? (
-          <Issue error={list.error} />
-        ) : (
-          <Empty description="尚未开启模拟盘" />
-        )}
-      </Card>
-    );
+  const [params] = useSearchParams(),
+    loc = useLocation(),
+    go = useNavigate();
+  const id = params.get('id');
+  if (id === null) return <TrackingList key={loc.key} newLink={newLink} />;
   return (
     <>
       <div className="fw-line">
-        <select aria-label="切换模拟盘" value={id} onChange={(e) => set({ id: e.target.value })}>
-          {list.data?.items.map((a) => (
-            <option key={a.account_id} value={a.account_id}>
-              #{a.account_id} {a.title} · {a.version_no} · {a.mode === 'contest' ? '参赛' : '私密'}
-            </option>
-          ))}
-        </select>
+        <Link
+          to={loc.state?.group === 'stopped' ? '/forward?group=stopped' : '/forward'}
+          onClick={(e) => {
+            if (loc.state?.fromList && window.history.state?.idx > 0 && !e.metaKey && !e.ctrlKey) {
+              e.preventDefault();
+              go(-1);
+            }
+          }}
+        >
+          返回列表
+        </Link>
         {newLink}
       </div>
-      <Detail key={id} id={id} />
+      {/^[1-9]\d*$/.test(id) ? <AccountGate key={id} id={id} /> : <Alert type="error" title="账户不可用" />}
     </>
   );
 }
-function Detail({ id }: { id: string }) {
-  const base = 'accounts/' + encodeURIComponent(id);
-  const account = useData<Account>(base, /^[1-9]\d*$/.test(id), true);
-  const a = account.data;
-  const running = a?.status === 'active' || a?.status === 'scheduled';
+function AccountGate({ id }: { id: string }) {
+  const query = useData<Account>('accounts/' + id, true, true);
+  if (query.error)
+    return (
+      <Alert
+        type="error"
+        title={
+          query.error instanceof ApiError && query.error.status === 404 ? '账户不可用' : query.error.message
+        }
+        action={<Button onClick={() => query.refetch()}>重试</Button>}
+      />
+    );
+  if (!query.data || !query.isFetchedAfterMount) return <Spin />;
+  return <Detail a={query.data} />;
+}
+function Detail({ a }: { a: Account }) {
+  const base = 'accounts/' + a.account_id;
+  const running = a.status === 'active' || a.status === 'scheduled';
   const orders = useHistory<Order>(base + '/orders', running),
     history = useHistory<Day>(base + '/daily', running);
-  const qc = useQueryClient(),
-    [confirm, set] = useState(false),
-    [error, fail] = useState(''),
-    [saving, save] = useState(false);
-  const request = useRef(token());
-  if (!a) return account.error ? <Issue error={account.error} /> : <Spin />;
+  const [confirm, set] = useState(false);
   const contest = a.mode === 'contest';
   const items = orders.data?.pages.flatMap((p) => p.items) ?? [],
     plans = items.filter((o) => o.status === 'PENDING'),
     past = items.filter((o) => o.status !== 'PENDING');
   const days = history.data?.pages.flatMap((p) => p.items) ?? [];
-  const stop = async () => {
-    save(true);
-    try {
-      await send(base + '/stop', {}, request.current);
-      await qc.invalidateQueries({ queryKey: ['forward'] });
-      set(false);
-    } catch (e) {
-      fail((e as Error).message);
-    } finally {
-      save(false);
-    }
-  };
+  const close = a.settlement;
   const baseNav = days[0]?.benchmark_nav;
   const stats = [
-    ['总资产（元）', money(a.equity)],
-    ['累计收益率', signed(a.return_rate, true)],
-    ['今日盈亏（元）', signed(a.daily_pnl)],
+    ['总资产（元）', money(close?.equity)],
+    ['累计收益率', signed(close?.return_rate, true)],
+    ['结算日盈亏（元）', signed(close?.daily_pnl)],
     ['超额收益（收盘）', baseNav ? signed(String(Number(days[0].nav) - Number(baseNav)), true) : '—'],
-    ['最大回撤', <span className="fw-risk">{pct(a.max_drawdown)}</span>],
+    ['最大回撤', <span className="fw-risk">{pct(close?.max_drawdown)}</span>],
   ];
   return (
     <>
@@ -537,15 +638,17 @@ function Detail({ id }: { id: string }) {
             <Tag color={running ? 'green' : 'default'}>{status[a.status]}</Tag>
           </Space>
           <div className="fw-muted">
-            {contest ? '公开参赛' : '仅自己可见'} · 首次收盘 {cnTime(a.first_close)} ·{' '}
-            最近结算 {cnTime(a.as_of)}
+            {contest ? '公开参赛' : '仅自己可见'} · 首次收盘 {cnTime(a.first_close)} · 最近结算{' '}
+            {close?.date ?? '尚未结算'} · 当前估值 ¥{money(a.equity)}
           </div>
         </div>
         {running && <Button onClick={() => set(true)}>{contest ? '退出比赛' : '停止跟踪'}</Button>}
       </div>
-      <Issue error={account.error || history.error || orders.error} />
+      <Issue error={history.error || orders.error} />
       {a.last_outcome === 'skipped' && <Alert type="warning" title="错过开盘执行时间，本轮已跳过，未补单" />}
-      <p className="fw-muted"><FilterNote mode={a.filter_mode} start={a.filter_start} /></p>
+      <p className="fw-muted">
+        <FilterNote mode={a.filter_mode} start={a.filter_start} />
+      </p>
       {(a.stale || a.blocked_reason) && (
         <Alert type="warning" title={a.blocked_reason || '等待补数，保留最近结算结果'} />
       )}
@@ -641,7 +744,17 @@ function Detail({ id }: { id: string }) {
               children: (
                 <>
                   <Grid
-                    heads={['模拟成交时间', '入账时间', '标的', '方向', '状态', '数量', '成交价', '费用', '原因']}
+                    heads={[
+                      '模拟成交时间',
+                      '入账时间',
+                      '标的',
+                      '方向',
+                      '状态',
+                      '数量',
+                      '成交价',
+                      '费用',
+                      '原因',
+                    ]}
                     rows={past.map((o) => [
                       cnTime(o.fills[0]?.filled_at),
                       cnTime(o.fills[0]?.booked_at),
@@ -677,48 +790,98 @@ function Detail({ id }: { id: string }) {
           ]}
         />
       </Card>
-      <Modal
-        open={confirm}
-        onCancel={() => set(false)}
-        confirmLoading={saving}
-        title={contest ? '确认退出比赛？' : '停止跟踪？'}
-        onOk={stop}
-        okText={contest ? '确认退赛' : '确认停止'}
-        cancelText="取消"
-      >
-        待执行计划将取消，持仓与估值冻结。{contest && '已有成绩保留公开，退出排名后本期不能重入。'}
-        {error && <Alert type="error" title={error} />}
-      </Modal>
+      {confirm && running && <ManageAccount account={a} onClose={() => set(false)} />}
     </>
   );
 }
 function Arena() {
-  const seasons = useData<Page<Season>>('seasons', true, true);
+  const seasons = useSchedule();
   const [id, choose] = useState(''),
     [entry, view] = useState('');
   const list = seasons.data?.items ?? [];
   const season = list.find((s) => s.season_id === id) ?? list.find((s) => s.status === 'active') ?? list[0];
-  const next = list.find((s) => s.status === 'scheduled');
+
   const base = 'seasons/' + season?.season_id;
-  const board = useData<{ date: string; waiting: boolean; items: Entry[] }>(base + '/board', !!season, true);
+  const board = useData<{
+    date: string | null;
+    close_reason?: string;
+    phase?: string;
+    waiting: boolean;
+    items: Entry[];
+  }>(base + '/board', !!season, true);
   const detail = useData<Entry>(base + '/entries/' + entry, !!entry && !!season);
   return (
     <>
       <div className="fw-line">
         <strong className="fw-name">策略竞技场</strong>
-        {next && (
-          <Link to={'/forward/new?season=' + next.season_id}>
-            <Button type="primary">报名 {next.title}</Button>
-          </Link>
-        )}
       </div>
       <Issue error={seasons.error || board.error} />
+      {board.error && <Button onClick={() => board.refetch()}>重试加载榜单</Button>}
+      {seasons.error && <Button onClick={() => seasons.refetch()}>重试加载赛事</Button>}
+      {seasons.data && !seasons.error && (
+        <>
+          {seasons.data.schedule_state === 'pending' && (
+            <Alert type="info" title="月赛待排期，正在等待交易日历补齐" />
+          )}
+          {!seasons.available.length && <span className="fw-muted">暂无开放报名</span>}
+          {(
+            [
+              ['报名中', seasons.available],
+              ['进行中', list.filter((s) => s.phase === 'active' || s.phase === 'settling')],
+              ['已结束', list.filter((s) => s.phase === 'finished')],
+            ] as const
+          ).map(
+            ([label, events]) =>
+              events.length > 0 && (
+                <section className="fw-season-list" key={label}>
+                  <h3>
+                    {label} · {events.length}
+                  </h3>
+                  {events.map((s) => (
+                    <div key={s.season_id} className="fw-fixture">
+                      <div>
+                        <strong>{s.title}</strong>{' '}
+                        <Tag>{s.kind === 'monthly' ? '月赛' : s.kind === 'manual' ? '人工赛' : '常规赛'}</Tag>
+                        {s.phase === 'settling' && <Tag>结算中</Tag>}
+                        <div className="fw-muted">
+                          {s.start_date} 至 {s.end_date} · ¥{money(s.capital)}
+                        </div>
+                        <div className="fw-muted">报名截止 {cnTime(s.deadline)}（上海时间）</div>
+                        <details>
+                          <summary>比赛规则</summary>
+                          {s.rules} · 每场同一策略限报一次，退出后不可重报。
+                        </details>
+                      </div>
+                      {label === '报名中' ? (
+                        <Link className="fw-link" to={'/forward/new?season=' + s.season_id}>
+                          报名 {s.title}
+                        </Link>
+                      ) : (
+                        <Button
+                          onClick={() => {
+                            choose(s.season_id);
+                            view('');
+                            document.getElementById('fw-board')?.scrollIntoView({ block: 'start' });
+                          }}
+                        >
+                          查看榜单
+                        </Button>
+                      )}
+                    </div>
+                  ))}
+                </section>
+              ),
+          )}
+        </>
+      )}
       {seasons.isPending ? (
         <Spin />
       ) : !season ? (
-        <Empty description="暂无赛季" />
+        seasons.error ? null : (
+          <Empty description={seasons.data?.schedule_state === 'pending' ? '排期待定' : '暂无赛季'} />
+        )
       ) : (
-        <Card>
+        <Card id="fw-board" title="赛事榜单">
           <div className="fw-line">
             <select
               aria-label="选择赛季"
@@ -739,13 +902,19 @@ function Arena() {
             </div>
           </div>
           <p className="fw-muted">{season.rules} · 按累计净收益率排名 · 仅公开已结算成绩</p>
+          {board.data?.close_reason === 'empty' && <p>无人参赛</p>}
+          {board.data?.close_reason === 'all_withdrawn' && <p>所有选手均已退赛，无有效排名</p>}
+          {board.data?.phase === 'settling' && <p>末日结算中</p>}
           {board.data?.waiting && (
             <Alert
               type="info"
-              title={'等待全部账户结算' + (board.data.date ? '，当前榜单截至 ' + board.data.date : '')}
+              title={
+                (board.data.date ? '等待全部账户结算' : '暂无成绩，等待首次共同结算') +
+                (board.data.date ? '，当前榜单截至 ' + board.data.date : '')
+              }
             />
           )}
-          {board.data && !board.data.waiting && <p>截至 {board.data.date}</p>}
+          {board.data?.date && !board.data.waiting && <p>截至 {board.data.date}</p>}
           {board.isPending ? (
             <Spin />
           ) : (
@@ -785,6 +954,7 @@ function Arena() {
 }
 export default function Forward({ view }: { view: 'account' | 'arena' | 'new' }) {
   const owner = useTokenStore((s) => s.userId);
+  useSyncAccounts();
   return (
     <section className="fw" key={owner}>
       <nav>
