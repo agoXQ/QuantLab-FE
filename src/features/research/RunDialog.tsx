@@ -28,6 +28,7 @@ export default function RunDialog({ target, onClose }: { target: Target; onClose
       ]);
       if (
         !v ||
+        v.can_execute_strategy === false ||
         v.strategy_id !== target.id ||
         v.id !== target.version ||
         (prev && (prev.job.version_id !== v.id || !prev.config))
@@ -97,6 +98,7 @@ export default function RunDialog({ target, onClose }: { target: Target; onClose
     onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: ['backtests'] });
       qc.invalidateQueries({ queryKey: ['research-assets'] });
+      qc.invalidateQueries({ queryKey: ['strategy-backtests', target.id, uid] });
       onClose();
       nav('/backtests/' + id);
     },

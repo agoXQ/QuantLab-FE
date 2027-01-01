@@ -51,7 +51,8 @@ test('2.3 exact allocation', () => {
 test('2.5 version-specific cards', () => {
   assert.equal(typeof hub.assetKey, 'function');
   assert.notEqual(hub.assetKey({ kind: 'strategy', id: 1 }), hub.assetKey({ kind: 'portfolio', id: 1 }));
-  assert.match(file('pages/StrategyList.tsx'), /当前版本未回测/);
+  assert.match(file('pages/StrategyList.tsx'), /<StrategyCard/);
+  assert.match(file('features/research/StrategyCard.tsx'), /当前版本未回测/);
 });
 test('3.1 late running event cannot replace finished job', () => {
   assert.equal(typeof hub.mergeRuns, 'function');

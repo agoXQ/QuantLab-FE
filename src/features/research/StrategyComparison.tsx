@@ -1,0 +1,213 @@
+import { useState } from 'react';
+import { Dropdown, Pagination, Tag } from 'antd';
+import { EllipsisOutlined } from '@ant-design/icons';
+import { Link, useNavigate } from 'react-router-dom';
+import dayjs from 'dayjs';
+import { formulaProfileLabel } from '@/dsl/profile';
+import type { StrategyVersion, BacktestJob } from '@/types';
+import type { RunPage } from '@/api/researchHub';
+import { versionLabel } from './hub';
+import { completed, newest, matchingReport } from './strategyReview';
+import { jobLabel, jobColor } from './shared/backtestLabels';
+
+export function destinations(sid: number, id: number) {
+  const query = '?strategy_id=' + sid + '&version_id=' + id;
+  return {
+    screen: '/formulas/screener' + query,
+    train: '/trainings' + query,
+    backtest: '/strategies/' + sid + '/backtest?version_id=' + id,
+  };
+}
+function pct(n?: number) {
+  return n == null ? '—' : (100 * n).toFixed(2) + '%';
+}
+function label(v: StrategyVersion) {
+  return versionLabel(v.version_no, v.id);
+}
+type Props = {
+  versions: StrategyVersion[];
+  current?: number;
+  selected?: number | null;
+  choose: (id?: number) => void;
+  data?: RunPage;
+};
+export function Comparison({ versions, current, selected, choose, data }: Props) {
+  const nav = useNavigate();
+  const size = 3;
+  const startPage = Math.max(
+    1,
+    Math.floor(versions.findIndex((v) => v.id === (selected ?? current)) / size) + 1,
+  );
+  // The requested row may arrive after the first render, including on a deep link.
+  const [cursor, setCursor] = useState({ selected, startPage, page: startPage });
+  const reset = cursor.selected !== selected || cursor.startPage !== startPage;
+  if (reset) setCursor({ selected, startPage, page: startPage });
+  const page = reset ? startPage : Math.min(cursor.page, Math.max(1, Math.ceil(versions.length / size)));
+  return (
+    <section className="comparison">
+      <div className="title">
+        <h3>版本表现对比</h3>
+        <span className="faint">
+          {data?.next_cursor ? '仅统计最近 ' + data.items.length + ' 条' : '各版最近完成的回测'}
+        </span>
+        <button className="scope push" aria-pressed={selected === undefined} onClick={() => choose()}>
+          全部版本
+        </button>
+      </div>
+      <div className="versionline header">
+        <span>版本</span>
+        <span className="created">创建日期</span>
+        <span className="profile">公式口径</span>
+        <span className="jobcount">完成 / 总数</span>
+        <span>累计收益</span>
+        <span>最大回撤</span>
+        <span>夏普</span>
+        <span />
+      </div>
+      {versions.slice((page - 1) * size, page * size).map((v) => {
+        const jobs = data?.items.filter((j) => j.version_id === v.id);
+        const best = jobs?.reduce<BacktestJob | undefined>(newest, undefined);
+        const report = best && !data?.next_cursor ? matchingReport(best, data?.summaries) : undefined;
+        const paths = destinations(v.strategy_id, v.id);
+        const date = v.created_at ? dayjs.unix(v.created_at).format('YYYY-MM-DD') : '—';
+        const profile = formulaProfileLabel(v.formula_profile);
+        const active = v.id === selected;
+        const name = label(v);
+        const disabled = v.can_execute_strategy === false;
+        return (
+          <div key={v.id} className={'versionline' + (active ? ' active' : '')}>
+            <span className="vername">
+              {name}
+              {current === v.id && <small>最新</small>}
+            </span>
+            <span className="created">{date}</span>
+            <span className="profile">{profile}</span>
+            <span className="jobcount">
+              {jobs ? jobs.filter((j) => completed(j.status)).length + ' / ' + jobs.length : '—'}
+            </span>
+            <span className={report?.total_return == null ? '' : report.total_return >= 0 ? 'mint' : 'neg'}>
+              {pct(report?.total_return)}
+            </span>
+            <span className={report?.max_drawdown == null ? '' : 'neg'}>
+              {pct(report?.max_drawdown == null ? undefined : -Math.abs(report.max_drawdown))}
+            </span>
+            <span>{report?.sharpe_ratio?.toFixed(2) ?? '—'}</span>
+            <button
+              className="choose"
+              aria-pressed={active}
+              aria-label={'切换到 ' + name}
+              onClick={() => choose(v.id)}
+            />
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  { key: 'info', label: date + ' · ' + profile, disabled: true },
+                  { key: paths.screen, label: '选股', disabled },
+                  { key: paths.train, label: '训练', disabled },
+                  { key: paths.backtest, label: '回测', disabled },
+                ],
+                onClick: ({ key }) => nav(key),
+              }}
+            >
+              <button className="more plain" aria-label={name + ' 操作'}>
+                <EllipsisOutlined />
+              </button>
+            </Dropdown>
+          </div>
+        );
+      })}
+      {versions.length >= 50 && (
+        <div className="hint">目录仅列最近 50 个版本，另含链接指定的历史版本（如有）。</div>
+      )}
+      <Pagination
+        size="small"
+        hideOnSinglePage
+        pageSize={size}
+        current={page}
+        total={versions.length}
+        showSizeChanger={false}
+        onChange={(page) => setCursor({ selected, startPage, page })}
+      />
+    </section>
+  );
+}
+export function Records({
+  data,
+  versions,
+  scope,
+  retry,
+}: {
+  data?: RunPage;
+  versions: StrategyVersion[];
+  scope: string;
+  retry?: () => void;
+}) {
+  const [page, setPage] = useState(1);
+  const rows = data?.items ?? [];
+  return (
+    <section className="records">
+      <div className="title">
+        <h3>关联回测</h3>
+        <span className="context">{scope}</span>
+        {data && (
+          <span className="push faint">
+            {data.next_cursor ? '最近' : '共'} <b>{rows.length}</b> 次 已完成{' '}
+            <b>{rows.filter((j) => completed(j.status)).length}</b> 次
+          </span>
+        )}
+      </div>
+      {retry ? (
+        <button className="plain hint" onClick={retry}>
+          加载失败，重试
+        </button>
+      ) : !rows.length ? (
+        <div className="hint">{data ? '暂无关联回测' : '正在加载回测…'}</div>
+      ) : (
+        <>
+          <table>
+            <thead>
+              <tr>
+                <th>任务</th>
+                <th>版本</th>
+                <th className="range">回测区间</th>
+                <th>状态</th>
+                <th>操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice((page - 1) * 5, page * 5).map((j) => (
+                <tr key={j.id}>
+                  <td>#{j.id}</td>
+                  <td>
+                    {versionLabel(versions.find((v) => v.id === j.version_id)?.version_no, j.version_id)}
+                  </td>
+                  <td className="range">
+                    {j.start_date} 至 {j.end_date}
+                  </td>
+                  <td>
+                    <Tag color={jobColor(j.status)}>{jobLabel(j.status)}</Tag>
+                  </td>
+                  <td>
+                    <Link className="link" to={'/backtests/' + j.id}>
+                      详情
+                    </Link>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          <Pagination
+            size="small"
+            hideOnSinglePage
+            pageSize={5}
+            current={page}
+            total={rows.length}
+            showSizeChanger={false}
+            onChange={setPage}
+          />
+        </>
+      )}
+    </section>
+  );
+}

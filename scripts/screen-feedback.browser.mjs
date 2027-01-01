@@ -124,13 +124,19 @@ test('3.1 timeout and 503 keep input and offer retry without a false diagnosis',
   await page.getByText('股票600001', { exact: true }).waitFor();
 });
 
-async function save(page) {
+async function save(page, valid = true) {
   await page.getByRole('button', { name: '保存公式' }).click();
   await page.getByPlaceholder('例如：价量趋势').fill('自选测试');
   await page
     .getByRole('dialog')
     .getByRole('button', { name: /^保\s*存$/ })
     .click();
+  if (!valid) {
+    await page.locator('.ant-message-error').filter({hasText:'MA 缺少第二个参数'}).waitFor();
+    await page.getByRole('dialog').locator('.ant-modal-close').click();
+    await page.getByRole('dialog').waitFor({state:'hidden'});
+    return;
+  }
   await page.getByText('选股公式已保存', { exact: true }).first().waitFor();
   await page.getByRole('dialog').waitFor({ state: 'hidden' });
 }
@@ -141,11 +147,13 @@ test('3.2 save never replaces a failed run, corrections stay read-only until suc
   await editor.fill('C>O');
   await run.click();
   await row.waitFor();
+  await save(page);
   await page.locator('.screening-results tr[data-row-key] input[type=checkbox]').first().check();
   await editor.fill(bad);
   await run.click();
   await error.waitFor();
-  await save(page);
+  await save(page, false);
+  assert.equal(calls.filter(c => c.path.endsWith('/formulas/library')).length, 1);
   assert.match(await error.innerText(), /MA 缺少第二个参数/);
   await editor.fill('C>O');
   assert.equal(await error.count(), 0, 'the previous error belongs to the invalid input');
@@ -184,7 +192,7 @@ test('3.2 returning to original conditions and quote history cannot restore writ
   await add.waitFor();
   assert.ok(await add.isDisabled());
   assert.equal(await page.getByText('用此公式新建策略').count(), 0);
-  assert.ok(calls.every((c) => c.path.endsWith('/screen') || c.path.endsWith('/validate')));
+  assert.ok(calls.every((c) => c.path === '/api/v1/admin/sql/access' || c.path.endsWith('/screen') || c.path.endsWith('/validate')));
   await run.click();
   await page.getByText('股票600022', { exact: true }).waitFor();
   assert.ok(await add.isEnabled());
@@ -225,7 +233,7 @@ for (const [name, reply, rerun] of [
     assert.match(text, rerun ? /股票600002/ : /公式已修改，尚未重新选股/);
   });
 
-test('3.2 owned source is trackable only after a fresh run of the original formula', async (t) => {
+test('3.2 owned runs and restored results no longer offer signal tracking', async (t) => {
   const { page, editor, run, calls } = await open(
     t,
     [success('600001'), success('600002')],
@@ -234,20 +242,16 @@ test('3.2 owned source is trackable only after a fresh run of the original formu
   await page.getByText('使用策略版本选股').waitFor();
   await run.click();
   const track = page.getByRole('button', { name: '保存本次选股并跟踪' });
-  await track.waitFor();
-  assert.ok(await track.isEnabled());
+  await page.getByText('股票600001', { exact: true }).waitFor();
+  assert.equal(await track.count(), 0);
   await editor.fill('C>O ');
-  assert.ok(await track.isDisabled());
+  assert.equal(await track.count(), 0);
   await editor.fill('C>O');
-  assert.ok(await track.isDisabled());
-  assert.equal(calls.filter((c) => c.path.endsWith('/signals')).length, 0);
   await run.click();
   await page.getByText('股票600002', { exact: true }).waitFor();
-  await track.click();
-  await page.getByText('查看信号跟踪').waitFor();
-  const writes = calls.filter((c) => c.path.endsWith('/signals'));
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].body.items[0].stock_code, '600002');
+  assert.equal(await track.count(), 0);
+  assert.equal(await page.getByText('查看信号跟踪').count(), 0);
+  assert.equal(calls.filter((c) => c.path.includes('/signals')).length, 0);
 });
 
 test('3.2 the first request cannot clear the next request’s lock', async (t) => {

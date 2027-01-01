@@ -1,441 +1,240 @@
-import Statistic from '@/components/ResponsiveStatistic';
-import { jobColor, jobLabel } from '@/features/research/shared/backtestLabels';
-import { useMemo, useState } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useStrategyVersions } from '@/features/research/useStrategyVersions';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient, useMutation } from '@tanstack/react-query';
+import { App, Alert, Button, Empty, Popover, Skeleton } from 'antd';
 import {
-  Row,
-  Alert,
-  Col,
-  Card,
-  Typography,
-  Tag,
-  Space,
-  Button,
-  Skeleton,
-  Empty,
-  Descriptions,
-  Divider,
-  App,
-  Table,
-  Select,
-  type TableColumnsType,
-} from 'antd';
-import { ArrowLeftOutlined, ForkOutlined, PlayCircleOutlined, EditOutlined, ThunderboltOutlined, ShareAltOutlined, FilterOutlined } from '@ant-design/icons';
+  ArrowLeftOutlined,
+  EditOutlined,
+  FilterOutlined,
+  InfoCircleOutlined,
+  LineChartOutlined,
+  PlayCircleOutlined,
+  ThunderboltOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
 import { strategyApi } from '@/api/strategy';
-import { versionLabel } from '@/features/research/hub';
-import { backtestApi } from '@/api/backtest';
-import { trainingApi } from '@/api/training';
+import { strategyRuns } from '@/api/researchHub';
 import { ApiError } from '@/api/client';
-import CommunityPublishModal from '@/components/CommunityPublishModal';
-import StrategySignals from '@/components/StrategySignals';
 import { useLoginPath } from '@/utils/loginRedirect';
 import { useTokenStore } from '@/store/auth';
-import type { BacktestJob, StrategyVersion, TrainingResult } from '@/types';
-import dayjs from 'dayjs';
-import { formulaProfileLabel } from '@/dsl/profile';
+import { versionLabel } from '@/features/research/hub';
+import { parseVersion } from '@/features/research/strategyReview';
+import { Comparison, Records, destinations } from '@/features/research/StrategyComparison';
+import StrategyPreview from '@/features/research/StrategyPreview';
+import StrategyShare from '@/features/research/StrategyShare';
+import '@/features/research/strategyDetail.css';
 
-const { Title, Paragraph, Text } = Typography;
-
-const statusLabels: Record<number, { text: string; color: string }> = {
-  1: { text: '草稿', color: 'default' },
-  2: { text: '已发布', color: 'green' },
-  3: { text: '已归档', color: 'orange' },
-};
-
-type VersionStats = {
-  version: StrategyVersion;
-  backtestCount: number;
-  completedBacktestCount: number;
-  trainingCount: number;
-  winCount: number;
-  winRate: number;
-  totalProfit: number;
-  avgReturn: number;
-  maxDrawdown: number;
-};
-
-function formatPercent(value?: number) {
-  return `${(((value ?? 0) * 100)).toFixed(2)}%`;
+function denied(error: unknown) {
+  return error instanceof ApiError && [401, 403, 404].includes(error.status);
 }
-
-function formatMoney(value?: number) {
-  const amount = value ?? 0;
-  return `${amount >= 0 ? '+' : ''}${amount.toFixed(2)}`;
-}
-
-function isCompletedBacktest(status?: string) {
-  return status === 'SUCCESS' || status === 'COMPLETED';
-}
-
-function calcTrainingStats(items: TrainingResult[]) {
-  const count = items.length;
-  const winCount = items.filter((item) => item.is_win).length;
-  const totalProfit = items.reduce((sum, item) => sum + (item.profit_amount ?? 0), 0);
-  const avgReturn = count ? items.reduce((sum, item) => sum + (item.return_rate ?? 0), 0) / count : 0;
-  const maxDrawdown = items.reduce((max, item) => Math.max(max, item.max_drawdown ?? 0), 0);
-  return { count, winCount, totalProfit, avgReturn, maxDrawdown, winRate: count ? winCount / count : 0 };
+function useRuns(sid: number, uid: number | undefined, version?: number) {
+  return useQuery({
+    queryKey: ['strategy-backtests', sid, uid, 'detail', version],
+    enabled: !!sid && !!uid,
+    retry: false,
+    queryFn: async ({ signal }) => {
+      const data = await strategyRuns(sid, version, 100, signal);
+      return {
+        ...data,
+        items: (data.items ?? []).filter(
+          (j) => j.user_id === uid && j.strategy_id === sid && (!version || j.version_id === version),
+        ),
+      };
+    },
+  });
 }
 
 export default function StrategyDetail() {
-  const { id } = useParams<{ id: string }>();
-  const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const signalBatch = Number(searchParams.get('signal_batch')) || undefined;
-  const qc = useQueryClient();
-  const { message } = App.useApp();
+  const { id } = useParams();
+  const uid = useTokenStore((s) => s.userId);
   const sid = Number(id);
-  const meId = useTokenStore((state) => state.userId);
-  const login = useLoginPath();
-  const [selectedVersionId, setSelectedVersionId] = useState<number | undefined>();
-  const [publishOpen, setPublishOpen] = useState(false);
+  if (!Number.isSafeInteger(sid) || sid < 1) return <Empty description="策略不存在" />;
+  return <Detail key={uid + ':' + sid} sid={sid} uid={uid || undefined} />;
+}
 
-  const forkMutation = useMutation({
-    mutationFn: () => strategyApi.fork(sid),
-    onSuccess: (newId) => {
-      if (!newId) {
-        message.error('Fork 成功但后端未返回新策略 ID，请刷新策略列表确认');
-        return;
-      }
-      message.success('已 Fork 到我的策略');
-      qc.invalidateQueries({ queryKey: ['strategies'] });
-      navigate(`/strategies/${newId}/edit`);
-    },
-    onError: (e) => message.error(e instanceof ApiError ? e.message : 'Fork 失败'),
-  });
-
-  const { data: strategy, isLoading, error, refetch } = useQuery({
-    queryKey: ['strategy', sid, meId],
-    queryFn: () => strategyApi.get(sid),
-    enabled: !!sid,
-  });
-
-  const { data: versions } = useQuery({
-    queryKey: ['strategy-versions', sid, meId],
-    queryFn: () => strategyApi.listVersions(sid),
-    enabled: !!sid,
-  });
-
-  const latestVersion = useMemo(() => versions?.[0], [versions]);
-  const activeVersion = useMemo(
-    () => selectedVersionId ? versions?.find((version) => version.id === selectedVersionId) : latestVersion,
-    [latestVersion, selectedVersionId, versions],
-  );
-
-  const { data: backtests } = useQuery({
-    queryKey: ['strategy-backtests', sid, meId],
-    queryFn: () => backtestApi.list({ strategy_id: sid, limit: 100 }),
-    enabled: !!sid && !!meId,
-    staleTime: 30_000,
-  });
-
-  const { data: trainingRecords } = useQuery({
-    queryKey: ['strategy-training-records', sid, meId],
-    queryFn: () => trainingApi.listRecords({ source_strategy_id: sid, page: 1, page_size: 100 }),
-    enabled: !!sid && !!meId,
-    staleTime: 30_000,
-  });
-
-  const backtestItems = backtests?.items ?? [];
-  const trainingItems = trainingRecords?.items ?? [];
-  const visibleBacktestItems = selectedVersionId ? backtestItems.filter((item) => item.version_id === selectedVersionId) : backtestItems;
-  const visibleTrainingItems = selectedVersionId ? trainingItems.filter((item) => item.source_version_id === selectedVersionId) : trainingItems;
-
-  const trainingStats = useMemo(() => calcTrainingStats(visibleTrainingItems), [visibleTrainingItems]);
-
-  const completedBacktests = useMemo(
-    () => visibleBacktestItems.filter((item) => isCompletedBacktest(item.status)),
-    [visibleBacktestItems],
-  );
-
-  const versionStats = useMemo<VersionStats[]>(() => (versions ?? []).map((version) => {
-    const versionBacktests = backtestItems.filter((item) => item.version_id === version.id);
-    const versionTraining = trainingItems.filter((item) => item.source_version_id === version.id);
-    const stats = calcTrainingStats(versionTraining);
-    return {
-      version,
-      backtestCount: versionBacktests.length,
-      completedBacktestCount: versionBacktests.filter((item) => isCompletedBacktest(item.status)).length,
-      trainingCount: stats.count,
-      winCount: stats.winCount,
-      winRate: stats.winRate,
-      totalProfit: stats.totalProfit,
-      avgReturn: stats.avgReturn,
-      maxDrawdown: stats.maxDrawdown,
-    };
-  }), [backtestItems, trainingItems, versions]);
-
-  const backtestColumns = useMemo<TableColumnsType<BacktestJob>>(() => [
-    { title: '任务', dataIndex: 'id', width: 80, render: (value: number) => `#${value}` },
-    { title: '版本', dataIndex: 'version_id', width: 80, render: (value: number) => versionLabel(versions?.find((item) => item.id === value)?.version_no, value) },
-    { title: '状态', dataIndex: 'status', width: 110, render: (value: string) => <Tag color={jobColor(value)}>{jobLabel(value)}</Tag> },
-    { title: '区间', render: (_, record) => `${record.start_date} → ${record.end_date}` },
-    { title: '进度', dataIndex: 'progress', width: 100, align: 'right' as const, render: (value?: number) => formatPercent(value ?? 0) },
-    { title: '创建时间', dataIndex: 'created_at', width: 120, render: (value: number) => value ? dayjs.unix(value).format('YYYY-MM-DD') : '--' },
-    { title: '操作', width: 80, render: (_, record) => <Button type="link" size="small" onClick={() => navigate(`/backtests/${record.id}`)}>详情</Button> },
-  ], [navigate, versions]);
-
-  const trainingColumns = useMemo<TableColumnsType<TrainingResult>>(() => [
-    { title: '训练标的', render: (_, record) => record.security_name || record.symbol || '--' },
-    { title: '版本', dataIndex: 'source_version_id', width: 80, render: (value: number) => versionLabel(versions?.find((item) => item.id === value)?.version_no, value) },
-    { title: '收益', dataIndex: 'profit_amount', width: 110, align: 'right' as const, render: (value: number) => <Text style={{ color: value >= 0 ? '#16c784' : '#ea3943' }}>{formatMoney(value)}</Text> },
-    { title: '收益率', dataIndex: 'return_rate', width: 100, align: 'right' as const, render: (value: number) => formatPercent(value) },
-    { title: '胜负', dataIndex: 'is_win', width: 80, render: (value: boolean) => <Tag color={value ? 'green' : 'red'}>{value ? '胜' : '负'}</Tag> },
-    { title: '训练日期', dataIndex: 'start_trade_date', width: 120 },
-    { title: '完成时间', dataIndex: 'completed_at', width: 120, render: (value: number) => value ? dayjs.unix(value).format('YYYY-MM-DD') : '--' },
-    { title: '操作', width: 80, render: () => <Button type="link" size="small" onClick={() => navigate('/trainings')}>去复盘</Button> },
-  ], [navigate, versions]);
-
-  const versionColumns = useMemo<TableColumnsType<VersionStats>>(() => [
-    {
-      title: '版本',
-      dataIndex: ['version', 'version_no'],
-      width: 90,
-      render: (_, record) => <Text strong>{versionLabel(record.version.version_no, record.version.id)}</Text>,
-    },
-    { title: '公式口径', width: 148, render: (_, record) => formulaProfileLabel(record.version.formula_profile) },
-    { title: '创建时间', width: 120, render: (_, record) => dayjs.unix(record.version.created_at).format('YYYY-MM-DD') },
-    { title: '回测', dataIndex: 'backtestCount', width: 80, align: 'right' as const, render: (_, record) => `${record.completedBacktestCount}/${record.backtestCount}` },
-    { title: '训练', dataIndex: 'trainingCount', width: 80, align: 'right' as const },
-    { title: '胜率', dataIndex: 'winRate', width: 90, align: 'right' as const, render: (value: number) => formatPercent(value) },
-    { title: '均收益', dataIndex: 'avgReturn', width: 90, align: 'right' as const, render: (value: number) => formatPercent(value) },
-    { title: '累计收益', dataIndex: 'totalProfit', width: 110, align: 'right' as const, render: (value: number) => <Text style={{ color: value >= 0 ? '#16c784' : '#ea3943' }}>{formatMoney(value)}</Text> },
-    { title: '最大回撤', dataIndex: 'maxDrawdown', width: 95, align: 'right' as const, render: (value: number) => formatPercent(value) },
-    {
-      title: '操作',
-      width: 260,
-      render: (_, record) => (
-        <Space size={4}>
-          <Button type="link" size="small" onClick={() => setSelectedVersionId(record.version.id)}>筛选</Button>
-          <Button type="link" size="small" disabled={record.version.can_execute_strategy === false} onClick={() => navigate(`/formulas/screener?strategy_id=${sid}&version_id=${record.version.id}`)}>选股</Button>
-          <Button type="link" size="small" onClick={() => navigate(`/strategies/${sid}/backtest?version_id=${record.version.id}`)}>回测</Button>
-          <Button type="link" size="small" disabled={record.version.can_execute_strategy === false} onClick={() => navigate(`/trainings?strategy_id=${sid}&version_id=${record.version.id}`)}>训练</Button>
-        </Space>
-      ),
-    },
-  ], [navigate, sid]);
-
-  if (isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
-  if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
-    return <Empty description={error.status === 404 ? '策略不存在或未公开' : '此策略需要访问权限'}>
-      {!meId && <Link to={login}>登录查看</Link>}
-    </Empty>;
+function Detail({ sid, uid }: { sid: number; uid?: number }) {
+  const login = useLoginPath(),
+    nav = useNavigate(),
+    qc = useQueryClient();
+  const { message } = App.useApp();
+  const [params, setParams] = useSearchParams();
+  const selected = parseVersion(params);
+  function choose(id?: number) {
+    pin();
+    const next = new URLSearchParams(params);
+    if (id) next.set('version_id', String(id));
+    else next.delete('version_id');
+    setParams(next, { preventScrollReset: true, state: { keepStrategyScroll: true } });
   }
-  if (error) return <Alert type="error" showIcon title="策略加载失败" action={<Button onClick={() => refetch()}>重试</Button>} />;
-  if (!strategy) return <Empty description="策略不存在" />;
-
-  const statusMeta = statusLabels[strategy.status] ?? { text: '未知', color: 'default' };
-  const isOwner = !!meId && meId === strategy.author_id;
-  const authorText = strategy.author_name || (strategy.author_id ? `用户 #${strategy.author_id}` : '匿名用户');
-  const activeScopeText = selectedVersionId
-    ? `当前仅统计 ${versionLabel(activeVersion?.version_no, activeVersion?.id)}`
-    : '当前统计全部版本';
-
-  return (
-    <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => navigate('/strategies')} style={{ color: '#8b949e' }}>
-        返回列表
-      </Button>
-
-      <Card>
-        <div className="responsive-toolbar" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'start' }}>
-          <div>
-            <Space align="center" size={12}>
-              <Title level={4} style={{ margin: 0 }}>{strategy.title}</Title>
-              <Tag bordered={false} color={statusMeta.color}>{statusMeta.text}</Tag>
-              {isOwner && <Tag bordered={false} color="blue">我的策略</Tag>}
-              {latestVersion?.can_view_formula === false && <Tag bordered={false} color="orange">公式受保护</Tag>}
-              {strategy.category && <Tag bordered={false}>{strategy.category}</Tag>}
-            </Space>
-            <Paragraph type="secondary" style={{ marginTop: 8, marginBottom: 0, maxWidth: 600 }}>
-              {strategy.description || '暂无描述'}
-            </Paragraph>
-          </div>
-          <Space wrap>
-            <Link to="/learn/backtest">示例回测</Link>
-            <Button icon={<ForkOutlined />} loading={forkMutation.isPending} onClick={() => meId ? forkMutation.mutate() : navigate(login)}>
-              {meId ? '复制到我的策略' : '登录后复制策略'}
-            </Button>
-            {import.meta.env.VITE_FORWARD_ENABLED === "true" && isOwner && activeVersion && <Button disabled={activeVersion.can_execute_strategy === false} onClick={() => navigate(`/forward/new?strategy=${sid}&version=${activeVersion.id}`)}>开启模拟盘</Button>}
-            {isOwner && (
-              <Button icon={<EditOutlined />} onClick={() => navigate(`/strategies/${sid}/edit`)}>
-                编辑
-              </Button>
-            )}
-            {meId && <Button icon={<ShareAltOutlined />} onClick={() => setPublishOpen(true)}>
-              发布到社区
-            </Button>}
-            <Button
-              icon={<FilterOutlined />}
-              disabled={!latestVersion || latestVersion.can_execute_strategy === false}
-              onClick={() => navigate(`/formulas/screener?strategy_id=${sid}&version_id=${latestVersion?.id}`)}
-            >
-              用此策略选股
-            </Button>
-            <Button
-              icon={<ThunderboltOutlined />}
-              disabled={!latestVersion || latestVersion.can_execute_strategy === false}
-              onClick={() => navigate(`/trainings?strategy_id=${sid}&version_id=${latestVersion?.id}`)}
-            >
-              用此策略选股训练
-            </Button>
-            <Button
-              type="primary"
-              icon={<PlayCircleOutlined />}
-              disabled={!latestVersion}
-              onClick={() => navigate(`/strategies/${sid}/backtest?version_id=${latestVersion!.id}`)}
-            >
-              用此策略回测
-            </Button>
-          </Space>
-        </div>
-        <Divider style={{ margin: '16px 0' }} />
-        <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 4 }}>
-          <Descriptions.Item label="作者">
-            {meId && strategy.author_id ? <a onClick={() => navigate(`/u/${strategy.author_id}`)}>{authorText}</a> : authorText}
-          </Descriptions.Item>
-          <Descriptions.Item label="收藏">{strategy.favorite_count}</Descriptions.Item>
-          <Descriptions.Item label="Fork">{strategy.fork_count}</Descriptions.Item>
-          <Descriptions.Item label="浏览">{strategy.view_count}</Descriptions.Item>
-          <Descriptions.Item label="创建时间">{dayjs.unix(strategy.created_at).format('YYYY-MM-DD')}</Descriptions.Item>
-        </Descriptions>
-      </Card>
-
-      {meId && <Card
-        title={<Space><Text strong>策略表现中心</Text><Tag color={selectedVersionId ? 'blue' : 'default'}>{activeScopeText}</Tag></Space>}
-        extra={
-          <Space>
-            <Select
-              allowClear
-              placeholder="筛选版本"
-              style={{ width: 180 }}
-              value={selectedVersionId}
-              onChange={setSelectedVersionId}
-              options={(versions ?? []).map((version) => ({ label: versionLabel(version.version_no, version.id), value: version.id }))}
-            />
-            {selectedVersionId && <Button size="small" onClick={() => setSelectedVersionId(undefined)}>查看全部</Button>}
-          </Space>
+  const fork = useMutation({
+    mutationFn: () => strategyApi.fork(sid),
+    onSuccess: (id) => {
+      if (!id) return message.error('未返回新策略 ID，请刷新列表确认');
+      void qc.invalidateQueries({ queryKey: ['research-assets', uid] });
+      nav('/strategies/' + id + '/edit');
+    },
+    onError: (e) => message.error(e.message || '复制失败'),
+  });
+  const strategy = useQuery({
+    queryKey: ['strategy', sid, uid],
+    queryFn: () => strategyApi.get(sid),
+    retry: false,
+  });
+  const s = strategy.data;
+  const { current, versions, active, loading, error, pin, retry, requested } = useStrategyVersions(
+    sid,
+    s,
+    selected,
+  );
+  const all = useRuns(sid, s?.id === sid ? uid : undefined);
+  const specific = useRuns(sid, selected && active ? uid : undefined, selected || undefined);
+  const records = selected ? specific : all;
+  if (strategy.isLoading) return <Skeleton active />;
+  if (denied(strategy.error))
+    return (
+      <Empty
+        description={
+          strategy.error instanceof ApiError && strategy.error.status === 404
+            ? '策略不存在或未公开'
+            : '此策略需要访问权限'
         }
       >
-        <Row gutter={16}>
-          <Col xs={12} md={4}><Statistic title="关联回测" value={visibleBacktestItems.length} /></Col>
-          <Col xs={12} md={4}><Statistic title="完成回测" value={completedBacktests.length} /></Col>
-          <Col xs={12} md={4}><Statistic title="关联训练" value={trainingStats.count} /></Col>
-          <Col xs={12} md={4}><Statistic title="训练胜率" value={trainingStats.winRate * 100} precision={2} suffix="%" /></Col>
-          <Col xs={12} md={4}><Statistic title="训练累计收益" value={trainingStats.totalProfit} precision={2} valueStyle={{ color: trainingStats.totalProfit >= 0 ? '#16c784' : '#ea3943' }} /></Col>
-          <Col xs={12} md={4}><Statistic title="训练最大回撤" value={trainingStats.maxDrawdown * 100} precision={2} suffix="%" valueStyle={{ color: '#ea3943' }} /></Col>
-        </Row>
-        <Paragraph type="secondary" style={{ margin: '12px 0 0' }}>
-          表现中心可按版本过滤，用于判断每次公式修改后的回测验证和人工训练执行效果。
-        </Paragraph>
-      </Card>}
-
-      {isOwner && meId && <StrategySignals key={String(selectedVersionId) + ':' + String(signalBatch)} strategy={sid}
-        owner={meId} version={selectedVersionId} screenVersion={activeVersion?.id} initialBatch={signalBatch} />}
-
-      <Row gutter={24} align="stretch">
-        {meId && <Col xs={24} md={14} style={{ display: 'flex' }}>
-          <Card title={<Text strong>版本表现对比</Text>} style={{ width: '100%' }}>
-            <Table
-          scroll={{ x: 'max-content' }}
-              rowKey={(record) => record.version.id}
-              size="small"
-              columns={versionColumns}
-              dataSource={versionStats}
-              pagination={false}
-              locale={{ emptyText: '暂无版本' }}
-            />
-          </Card>
-        </Col>}
-        <Col xs={24} md={meId ? 10 : 24} style={{ display: 'flex' }}>
-          <Card
-            title={<Text strong>公式预览</Text>}
-            extra={activeVersion?.formula_text && activeVersion.can_view_formula !== false && (
-              <Link to={`/formulas/sandbox?version_id=${activeVersion.id}`}>试算此版本</Link>
-            )}
-            style={{ width: '100%', height: '100%', display: 'flex', flexDirection: 'column' }}
-            styles={{ body: { display: 'flex', flex: 1, minHeight: 0 } }}
-          >
-            {activeVersion?.can_view_formula === false ? (
-              <Empty
-                description={
-                  <Space direction="vertical" size={4}>
-                    <Text>暂无权限查看完整公式</Text>
-                    <Text type="secondary" style={{ fontSize: 12 }}>你仍可在权限允许时使用该版本进行回测或训练，公式明文不会返回前端。</Text>
-                  </Space>
-                }
-              />
-            ) : activeVersion ? (
-              <pre
-                style={{
-                  background: '#0d1117',
-                  border: '1px solid #21262d',
-                  borderRadius: 6,
-                  padding: 16,
-                  fontSize: 13,
-                  fontFamily: "'JetBrains Mono', monospace",
-                  color: '#16c784',
-                  overflow: 'auto',
-                  margin: 0,
-                  width: '100%',
-                  boxSizing: 'border-box',
-                  flex: 1,
-                  whiteSpace: 'pre-wrap',
-                  minHeight: 0,
-                  maxHeight: 360,
-                }}
-              >
-                {activeVersion.formula_text || '// 暂无公式'}
-              </pre>
+        {!uid && <Link to={login}>登录查看</Link>}
+      </Empty>
+    );
+  if (strategy.isError)
+    return (
+      <Alert
+        type="error"
+        title="策略加载失败"
+        action={<Button onClick={() => strategy.refetch()}>重试</Button>}
+      />
+    );
+  if (!s || s.id !== sid) return <Empty description="策略不存在" />;
+  const notice = loading ? (
+    '正在加载版本…'
+  ) : error && !denied(error) ? (
+    <button className="plain" onClick={retry}>
+      版本加载失败，重试
+    </button>
+  ) : selected === null || requested || error ? (
+    '版本不可用，请重新选择'
+  ) : undefined;
+  const owner = !!uid && uid === s.author_id;
+  const currentLabel = versionLabel(versions.find((v) => v.id === current)?.version_no, current);
+  const label = versionLabel(active?.version_no, active?.id);
+  const editing = active && active.id !== current ? '编辑最新版' : '编辑';
+  const paths = destinations(sid, active?.id ?? 0);
+  const disabled = !active || active.can_execute_strategy === false;
+  const author = s.author_name || (s.author_id ? '用户 #' + s.author_id : '匿名用户');
+  return (
+    <div className="strategy-detail">
+      <div className="workspace">
+        <div className="toolbar">
+          <div className="row back">
+            <button className="plain return" aria-label="返回列表" onClick={() => nav('/strategies')}>
+              <ArrowLeftOutlined />
+            </button>
+            <h2>{s.title}</h2>
+            <Popover
+              trigger="click"
+              title={s.title}
+              content={
+                <div style={{ maxWidth: 'min(340px,78vw)', overflowWrap: 'anywhere' }}>
+                  <p>{s.description || '暂无描述'}</p>
+                  <p>
+                    作者 {uid && s.author_id ? <Link to={'/u/' + s.author_id}>{author}</Link> : author} ·{' '}
+                    {dayjs.unix(s.created_at).format('YYYY-MM-DD')}
+                  </p>
+                  <p>
+                    收藏 {s.favorite_count ?? 0} Fork {s.fork_count ?? 0} 浏览 {s.view_count ?? 0}
+                  </p>
+                  <Button loading={fork.isPending} onClick={() => (uid ? fork.mutate() : nav(login))}>
+                    {uid ? '复制到我的策略' : '登录后复制策略'}
+                  </Button>
+                  <Link style={{ marginLeft: 12 }} to="/learn/backtest">
+                    示例回测
+                  </Link>
+                </div>
+              }
+            >
+              <button className="plain" aria-label="策略信息与复制">
+                <span className="badge">{['', '草稿', '已发布', '已归档'][s.status]}</span>
+                <InfoCircleOutlined />
+              </button>
+            </Popover>
+            {owner ? (
+              <>
+                <button
+                  className="plain"
+                  aria-label={editing}
+                  title={'当前版本 ' + currentLabel}
+                  onClick={() => nav('/strategies/' + sid + '/edit')}
+                >
+                  <EditOutlined />
+                  <span>{editing}</span>
+                </button>
+                <StrategyShare
+                  compact
+                  sid={sid}
+                  currentId={current}
+                  currentLabel={currentLabel}
+                  version={active?.id}
+                  onCurrent={() => choose(current)}
+                />
+              </>
             ) : (
-              <Empty description="暂无公式" />
+              <Button loading={fork.isPending} onClick={() => (uid ? fork.mutate() : nav(login))}>
+                {uid ? '复制到我的策略' : '登录后复制策略'}
+              </Button>
             )}
-          </Card>
-        </Col>
-      </Row>
-
-      {meId && <Row gutter={24}>
-        <Col xs={24} md={12}>
-          <Card title={<Text strong>关联回测记录</Text>}>
-            <Table
-          scroll={{ x: 'max-content' }}
-              rowKey="id"
-              size="small"
-              columns={backtestColumns}
-              dataSource={visibleBacktestItems}
-              pagination={{ pageSize: 5, showSizeChanger: false }}
-              locale={{ emptyText: '暂无关联回测记录' }}
+          </div>
+          <div className="actions">
+            <button disabled={disabled} onClick={() => nav(paths.screen)}>
+              <FilterOutlined aria-hidden />
+              选股
+            </button>
+            <button disabled={disabled} onClick={() => nav(paths.train)}>
+              <ThunderboltOutlined aria-hidden />
+              选股训练
+            </button>
+            {owner && import.meta.env.VITE_FORWARD_ENABLED === 'true' && (
+              <button
+                disabled={disabled}
+                onClick={() => nav('/forward/new?strategy=' + sid + '&version=' + active!.id)}
+              >
+                <LineChartOutlined aria-hidden />
+                开启模拟盘
+              </button>
+            )}
+            <button disabled={disabled} className="primary" onClick={() => nav(paths.backtest)}>
+              <PlayCircleOutlined aria-hidden />
+              回测 {active && <small>{label}</small>}
+            </button>
+          </div>
+        </div>
+        {(versions.length > 0 || selected !== undefined) && (
+          <Comparison
+            versions={versions}
+            current={current}
+            selected={selected}
+            choose={choose}
+            data={all.isSuccess ? all.data : undefined}
+          />
+        )}
+        <div className="lower">
+          <StrategyPreview version={active} notice={notice} />
+          {uid && (selected === undefined || active) && (
+            <Records
+              key={selected ?? 'all'}
+              versions={versions}
+              scope={selected ? label : '全部版本'}
+              data={records.data}
+              retry={records.isError ? () => records.refetch() : undefined}
             />
-          </Card>
-        </Col>
-        <Col xs={24} md={12}>
-          <Card title={<Text strong>关联训练记录</Text>}>
-            <Table
-          scroll={{ x: 'max-content' }}
-              rowKey="result_id"
-              size="small"
-              columns={trainingColumns}
-              dataSource={visibleTrainingItems}
-              pagination={{ pageSize: 5, showSizeChanger: false }}
-              locale={{ emptyText: '暂无关联训练记录' }}
-            />
-          </Card>
-        </Col>
-      </Row>}
-      {meId && <CommunityPublishModal
-        open={publishOpen}
-        onOpenChange={setPublishOpen}
-        initialTarget={{
-          contentType: 'strategy',
-          objectId: strategy.id,
-          visibility: strategy.visibility,
-          currentVersionId: strategy.current_version_id,
-          label: strategy.title,
-          title: `分享策略：${strategy.title}`,
-          summary: strategy.description || `我分享了策略 #${strategy.id}，欢迎一起讨论它的公式、回测和训练表现。`,
-        }}
-        onPublished={(contentId) => navigate(`/community/${contentId}`)}
-      />}
-    </Space>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

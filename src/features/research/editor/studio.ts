@@ -2,6 +2,15 @@ import type { PlanStep, TradingPlan } from '@/types';
 import type { Settings } from './policy';
 import { RULE_TYPES } from '@/dsl/ruleTypes';
 export const steps = [0, 6, 1, 2, 3, 4, 5].map((i) => RULE_TYPES[i]);
+export const questions = [
+  '哪些股票可以入选？',
+  '先买哪一只？',
+  '如何建仓和加仓？',
+  '如何减仓和清仓？',
+  '每只股票分多少资金？',
+  '什么时候调整组合？',
+  '何时限制交易？',
+];
 export const modes = [
   [],
   ['默认排序', '公式排序'],

@@ -375,6 +375,8 @@ function Editor({ uid }: { uid: number }) {
         }
         void qc.invalidateQueries({ queryKey: ['workbench', uid, targetId, 'history'] });
         void qc.invalidateQueries({ queryKey: ['backtests'] });
+        void qc.invalidateQueries({ queryKey: ['strategy-backtests', targetId, uid] });
+        void qc.invalidateQueries({ queryKey: ['research-assets', uid] });
         return;
       }
       if (!isEdit || search) {

@@ -5,7 +5,7 @@ import { useScreen } from '@/features/research/screening/useScreen';
 import { ResearchActions } from '@/features/research/shared/ResearchActions';
 import Statistic from '@/components/ResponsiveStatistic';
 import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Grid,
   Alert,
@@ -43,7 +43,6 @@ import { formulaApi, type ScreenResult } from '@/api/formula';
 import { TDX_DAILY_PROFILE, resolveFormulaProfile, type FormulaProfile } from '@/dsl/profile';
 import { marketApi, type MarketBar } from '@/api/market';
 import { strategyApi } from '@/api/strategy';
-import { researchApi } from '@/api/research';
 import { useTokenStore } from '@/store/auth';
 import { requireAccount, stashOnFailure, useFormulaChoices } from '@/features/research/formulaLibrary';
 import { preferences, putDraft, transfer, type Draft } from '@/features/research/editor/draftDb';
@@ -121,7 +120,6 @@ function Screener() {
   );
   const [saveOpen, setSaveOpen] = useState(false);
   const [selectedCodes, setSelectedCodes] = useState<string[]>([]);
-  const [savedBatch, setSavedBatch] = useState(restored?.savedBatch);
   const [selectedStock, setSelectedStock] = useState<ScreenerRow | null>(null);
   const [form] = Form.useForm<SaveFormulaForm>();
   const hasStrategySource = searchParams.has('strategy_id') || searchParams.has('version_id');
@@ -234,12 +232,12 @@ function Screener() {
   useLayoutEffect(() => {
     if (!last) return;
     remember({
-      userId, source, key, last, page, savedBatch,
+      userId, source, key, last, page,
       error: session.error, phase: session.phase, modified: session.modified,
       draft: { ...input, formula: expr, manual: manualCodes, exchange, industry },
     });
   }, [
-    userId, source, key, last, page, savedBatch, session.error, session.phase, session.modified,
+    userId, source, key, last, page, session.error, session.phase, session.modified,
     input, expr, manualCodes, exchange, industry,
   ]);
   const quoteState = { stockQuoteReturn: source, screenerRunId: last?.runId };
@@ -262,7 +260,6 @@ function Screener() {
       return;
     }
     setSelectedCodes([]);
-    setSavedBatch(undefined);
     setPage(1);
     void session.run(trading.reject);
   };
@@ -292,9 +289,6 @@ function Screener() {
     success: rows.length ? '执行完成' : '本次返回 0 只，可放宽条件',
   }[session.phase];
   const selectedDate = executed?.date || input.date;
-  const ownedStrategy =
-    !!userId && sourceStrategy?.author_id === userId && sourceVersion?.strategy_id === sourceStrategyId;
-  const originalFormula = sourceVersion?.formula_text?.trim();
   const active = session.active && sourceReady && trading.valid;
   const runId = session.last?.id;
   const validRun = useRef<number | undefined>(undefined);
@@ -307,40 +301,6 @@ function Screener() {
       confirmRef.current?.destroy();
     };
   }, [active, runId]);
-  const canTrack =
-    active &&
-    ownedStrategy &&
-    !!executed &&
-    !!originalFormula &&
-    executed.formula === originalFormula &&
-    executed.profile === resolveFormulaProfile(sourceVersion?.formula_profile) &&
-    ['FILTER', 'SORT', 'SIGNAL'].includes(result?.plan_type ?? '');
-  const tracking = useMutation({
-    mutationFn: (_requestId: number) => {
-      if (validRun.current !== runId || savedBatch || !result || !executed?.date || !canTrack)
-        throw new Error('请从策略原版本运行选股后再保存');
-      return researchApi.saveSignals(sourceStrategyId, {
-        version_id: sourceVersionId,
-        trade_date: executed.date,
-        formula_hash: result.formula_hash,
-        data_version: result.data_version,
-        universe_size: result.universe_size,
-        universe_filter:
-          executed.mode === 'manual'
-            ? { stock_codes: executed.codes }
-            : { exchange: executed.exchange, industry: executed.industry },
-        items: rows,
-      });
-    },
-    onSuccess: ({ batch_id, created }, requestId) => {
-      if (validRun.current !== requestId) return;
-      setSavedBatch(batch_id);
-      void qc.invalidateQueries({ queryKey: ['strategy-signals', userId, sourceStrategyId] });
-      message.success(created ? '已保存本次信号，将按后续收盘数据更新' : '该版本当天已有批次，保留了原记录');
-    },
-    onError: (error) => message.error(error instanceof Error ? error.message : '保存未完成，请重试'),
-  });
-
   const navigate = useNavigate();
   const reusable = active && result?.plan_type === 'FILTER' && !!executed?.formula;
   async function convert() {
@@ -744,24 +704,6 @@ function Screener() {
                 : '全部加入自选（' + rows.length + '）'}
             </Button>
             <Link to="/markets/watchlist">查看自选</Link>
-            {ownedStrategy && (
-              <Button
-                type="primary"
-                disabled={!canTrack || !!savedBatch}
-                loading={tracking.isPending}
-                onClick={() => tracking.mutate(runId!)}
-              >
-                保存本次选股并跟踪
-              </Button>
-            )}
-            {ownedStrategy && !canTrack && (
-              <Text type="secondary">请用该版本原公式运行筛选或排序，再保存信号。</Text>
-            )}
-            {savedBatch && (
-              <Link to={'/strategies/' + sourceStrategyId + '?signal_batch=' + savedBatch + '#signal-tracking'}>
-                查看信号跟踪
-              </Link>
-            )}
           </Space>
         )}
         <Table

@@ -320,12 +320,7 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
             />
           </Form.Item>
         )}
-        <Form.Item name="title" label="标题" rules={[{ required: true, message: '请输入标题' }, { max: 120 }]}>
-          <Input showCount maxLength={120} placeholder="一句话说清楚你要分享什么" />
-        </Form.Item>
-        <Form.Item name="summary" label="摘要">
-          <Input.TextArea rows={6} showCount maxLength={1500} placeholder="补充背景、结论、参数或你的思考" />
-        </Form.Item>
+        <CommunityPostFields />
         {selectedObject && !selectedObject.objectId && (
           <Text type="secondary" style={{ fontSize: 12 }}>
             当前对象不是数字 ID，本次会把对象信息写入摘要；后端补充 object_ref 后可升级为真实深链。
@@ -333,5 +328,18 @@ export default function CommunityPublishModal({ open, onOpenChange, initialTarge
         )}
       </Form>
     </Modal>
+  );
+}
+
+export function CommunityPostFields() {
+  return (
+    <>
+      <Form.Item name="title" label="标题" rules={[{ required: true, message: '请输入标题' }, { max: 120 }]}>
+        <Input showCount maxLength={120} placeholder="一句话说清楚你要分享什么" />
+      </Form.Item>
+      <Form.Item name="summary" label="摘要">
+        <Input.TextArea rows={6} showCount maxLength={1500} placeholder="补充背景、结论、参数或你的思考" />
+      </Form.Item>
+    </>
   );
 }
