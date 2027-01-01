@@ -578,6 +578,159 @@
   .records-note {
     display: none;
   }
+  .records tr[data-selectable] {
+    cursor: pointer;
+  }
+  .records tr[data-selectable]:hover {
+    background: #183139;
+  }
+  .records tr.trend-source {
+    box-shadow: inset 3px 0 var(--mint);
+  }
+  .records .pick,
+  .records .unavailable {
+    font: inherit;
+    margin-right: 10px;
+    color: var(--soft);
+  }
+  .records button.pick,
+  .trend-body button.plain {
+    color: var(--mint);
+    cursor: pointer;
+    min-height: 28px;
+  }
+  .records button.pick[aria-pressed='true'] {
+    color: var(--fg);
+    font-weight: 650;
+  }
+  .strategy-trend .title .locate {
+    padding-inline: 7px;
+    font-size: 12px;
+  }
+  .strategy-trend .locate .anticon {
+    font-size: 11px;
+  }
+  .trend-key {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 16px;
+    padding: 4px 0 10px;
+  }
+  .trend-key b {
+    color: var(--fg);
+  }
+  .trend-key .mint {
+    color: var(--mint);
+  }
+  .trend-key .neg {
+    color: #ff8997;
+  }
+  .asset-key,
+  .baseline {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .asset-key:before,
+  .baseline:before {
+    content: '';
+    width: 18px;
+    border-top: 3px solid var(--mint);
+  }
+  .baseline {
+    color: #fac26b;
+    font-weight: 600;
+  }
+  .baseline:before {
+    border-top: 2px dashed currentColor;
+  }
+  .baseline:has(option[value='off']:checked):before {
+    display: none;
+  }
+  .baseline select {
+    cursor: pointer;
+    background: #141c26;
+    color: inherit;
+    border: 1px solid #344355;
+    border-radius: 5px;
+    font: inherit;
+    padding: 4px 2px;
+  }
+  .trend-canvas {
+    position: relative;
+    min-width: 0;
+  }
+  .trend-plot {
+    display: block;
+    touch-action: pan-y;
+    cursor: crosshair;
+    overflow: visible;
+  }
+  .trend-plot text {
+    font-size: 11px;
+    fill: var(--soft);
+    user-select: none;
+  }
+  .trend-plot:focus-visible,
+  .baseline select:focus-visible {
+    outline: 2px solid var(--mint);
+    outline-offset: 1px;
+  }
+  .trend-plot [data-interval] {
+    cursor: help;
+  }
+  .sr-trend {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .trend-tip {
+    position: absolute;
+    pointer-events: none;
+    z-index: 1;
+    max-width: calc(100% - 12px);
+    line-height: 1.65;
+    border: 1px solid #41556c;
+    background: #0b131eee;
+    color: var(--fg);
+    padding: 8px 12px;
+    border-radius: 6px;
+    box-shadow: 0 6px 20px #0004;
+  }
+  .trend-body summary {
+    cursor: pointer;
+    margin-top: 10px;
+    width: fit-content;
+  }
+  @container (max-width:550px) {
+    .trend-key {
+      gap: 5px 10px;
+    }
+    .end-dd {
+      display: none;
+    }
+    .records .pick,
+    .records .unavailable {
+      margin-right: 5px;
+    }
+    .strategy-trend .title {
+      gap: 5px;
+    }
+  }
+  @container (max-width:395px) {
+    .records .unavailable,
+    .records button.pick {
+      display: block;
+      margin: 0 0 0 auto;
+    }
+    .records td:last-child {
+      padding-right: 7px;
+    }
+  }
+
   .trend-body {
     padding: 8px var(--panel-pad) 12px;
     color: var(--soft);
@@ -594,6 +747,12 @@
     justify-content: space-between;
     gap: 4px;
     font-size: clamp(10px, 3cqi, 12px);
+  }
+  @container (min-width:1000px) and (max-width:1220px) {
+    .records td.range {
+      white-space: normal;
+      max-width: 9em;
+    }
   }
   @container (max-width:1140px) {
     .records td,

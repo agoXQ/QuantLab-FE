@@ -829,6 +829,7 @@ check('row-returns', async (ctx) => {
 
 check('trend-view', async (ctx) => {
   const { p } = ctx;
+  await p.route('**/backtests/*/report', (r) => failure(r, 503));
   await fixture(ctx);
   await p.goto('/strategies/7');
   await ctx.see('13.00%');
@@ -841,7 +842,7 @@ check('trend-view', async (ctx) => {
   assert.equal(await trend.locator('a').getAttribute('href'), '/backtests/13');
   await p.setViewportSize({ width: 618, height: 665 });
   await chart.waitFor({ state: 'hidden' });
-  await trend.getByRole('button').press('Space');
+  await trend.getByRole('button', { name: /资产走势/ }).press('Space');
   await chart.waitFor();
   assert.equal(new URL(p.url()).search, '');
   await select(p, 2).click();
@@ -904,7 +905,9 @@ check('trend-scope', async (ctx) => {
   await ctx.see('#10');
   await target(14);
   assert.equal(await p.locator('.records .trend-source').count(), 0);
-  assert(!ctx.calls.some((c) => c.path.includes('/report')));
+  const reads = ctx.calls.filter((c) => c.path.endsWith('/report'));
+  assert(reads.length > 0 && reads.length <= 4);
+  assert(reads.every((c) => /^\/backtests\/(13|14|15)\/report$/.test(c.path)));
 });
 
 check('trend-denied', async (ctx) => {

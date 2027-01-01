@@ -335,7 +335,19 @@ export interface PortfolioAnalytics {
   win_rate: number;
 }
 
+export interface Benchmark {
+  job_id: number;
+  strategy_id: number;
+  version_id: number;
+  initial_capital: number | null;
+  code: string;
+  status: 'ok' | 'no_data' | 'unsupported' | 'invalid_capital' | 'not_ready';
+  points: { trade_date: string; close: number }[];
+}
+
 export interface EquityPoint {
+  total_asset?: number;
+  drawdown?: number;
   trade_date: string;
   nav: number;
   return_rate: number;
